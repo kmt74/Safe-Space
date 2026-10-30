@@ -1,0 +1,138 @@
+import time
+import uuid
+from sqlalchemy import String, Text, Integer, Float, JSON, ForeignKey, UniqueConstraint, Index
+from sqlalchemy.orm import Mapped, mapped_column
+from .db import Base
+
+def uid(): return str(uuid.uuid4())
+
+class User(Base):
+    __tablename__ = 'users'
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    email: Mapped[str] = mapped_column(String(180), unique=True)
+    name: Mapped[str] = mapped_column(String(80))
+    password_hash: Mapped[str] = mapped_column(Text)
+    role: Mapped[str] = mapped_column(String(20), default='author')
+
+class LoginSession(Base):
+    __tablename__ = 'sessions'
+    token_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    user_id: Mapped[str] = mapped_column(ForeignKey('users.id'))
+    expires: Mapped[float] = mapped_column(Float)
+
+class Policy(Base):
+    __tablename__ = 'policies'
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    name: Mapped[str] = mapped_column(String(120))
+    clauses: Mapped[list] = mapped_column(JSON)
+    created: Mapped[float] = mapped_column(Float, default=time.time)
+
+class Comment(Base):
+    __tablename__ = 'comments'
+    __table_args__ = (UniqueConstraint('author_id', 'idempotency_key'),)
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    author_id: Mapped[str] = mapped_column(ForeignKey('users.id'))
+    text: Mapped[str] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(String(32), default='PENDING_ANALYSIS', index=True)
+    content_version: Mapped[int] = mapped_column(Integer, default=1)
+    idempotency_key: Mapped[str] = mapped_column(String(100))
+    created: Mapped[float] = mapped_column(Float, default=time.time, index=True)
+
+class Prediction(Base):
+    __tablename__ = 'predictions'
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    comment_id: Mapped[str] = mapped_column(ForeignKey('comments.id'), unique=True)
+    scores: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    model_version: Mapped[str] = mapped_column(String(120))
+    threshold_version: Mapped[str] = mapped_column(String(120))
+    thresholds: Mapped[dict] = mapped_column(JSON)
+    policy_version: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    content_version: Mapped[int] = mapped_column(Integer)
+    duration_ms: Mapped[float] = mapped_column(Float)
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    mode: Mapped[str] = mapped_column(String(40))
+
+class ReviewCase(Base):
+    __tablename__ = 'review_cases'
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    comment_id: Mapped[str] = mapped_column(ForeignKey('comments.id'), unique=True)
+    status: Mapped[str] = mapped_column(String(30), default='OPEN', index=True)
+    kind: Mapped[str] = mapped_column(String(20), default='review')
+    reason: Mapped[str] = mapped_column(String(200))
+    priority: Mapped[int] = mapped_column(Integer, default=1)
+    version: Mapped[int] = mapped_column(Integer, default=1)
+    context_version: Mapped[str] = mapped_column(String(36), default=uid)
+    policy_version: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    assigned_to: Mapped[str | None] = mapped_column(ForeignKey('users.id'), nullable=True)
+    created: Mapped[float] = mapped_column(Float, default=time.time)
+
+class Decision(Base):
+    __tablename__ = 'decisions'
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    case_id: Mapped[str] = mapped_column(ForeignKey('review_cases.id'), index=True)
+    actor_id: Mapped[str] = mapped_column(ForeignKey('users.id'))
+    action: Mapped[str] = mapped_column(String(40))
+    reason: Mapped[str] = mapped_column(Text)
+    versions: Mapped[dict] = mapped_column(JSON)
+    created: Mapped[float] = mapped_column(Float, default=time.time)
+
+class Appeal(Base):
+    __tablename__ = 'appeals'
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    case_id: Mapped[str] = mapped_column(ForeignKey('review_cases.id'))
+    decision_id: Mapped[str] = mapped_column(ForeignKey('decisions.id'), unique=True)
+    author_id: Mapped[str] = mapped_column(ForeignKey('users.id'))
+    reason: Mapped[str] = mapped_column(Text)
+    outcome: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    created: Mapped[float] = mapped_column(Float, default=time.time)
+
+class Report(Base):
+    __tablename__ = 'reports'
+    __table_args__ = (UniqueConstraint('comment_id', 'user_id'),)
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    comment_id: Mapped[str] = mapped_column(ForeignKey('comments.id'))
+    user_id: Mapped[str] = mapped_column(ForeignKey('users.id'))
+    reason: Mapped[str] = mapped_column(Text)
+    created: Mapped[float] = mapped_column(Float, default=time.time)
+
+class BriefJob(Base):
+    __tablename__ = 'brief_jobs'
+    __table_args__ = (UniqueConstraint('case_id','context_version'),)
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    case_id: Mapped[str] = mapped_column(ForeignKey('review_cases.id'))
+    context_version: Mapped[str] = mapped_column(String(36))
+    snapshot: Mapped[dict] = mapped_column(JSON)
+    status: Mapped[str] = mapped_column(String(20), default='QUEUED', index=True)
+    result: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    provider: Mapped[str] = mapped_column(String(40))
+    model: Mapped[str] = mapped_column(String(100), default='')
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    attempts: Mapped[int] = mapped_column(Integer, default=0)
+    lease: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    updated: Mapped[float] = mapped_column(Float, default=time.time)
+    duration_ms: Mapped[float | None] = mapped_column(Float, nullable=True)
+    created: Mapped[float] = mapped_column(Float, default=time.time)
+
+class Outbox(Base):
+    __tablename__ = 'outbox'
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    job_id: Mapped[str] = mapped_column(ForeignKey('brief_jobs.id'), unique=True)
+    last_sent: Mapped[float] = mapped_column(Float, default=0)
+
+class Audit(Base):
+    __tablename__ = 'audit'
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    actor_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    event: Mapped[str] = mapped_column(String(60))
+    object_id: Mapped[str] = mapped_column(String(36), index=True)
+    details: Mapped[dict] = mapped_column(JSON)
+    created: Mapped[float] = mapped_column(Float, default=time.time)
+
+class Notification(Base):
+    __tablename__ = 'notifications'
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    user_id: Mapped[str] = mapped_column(ForeignKey('users.id'), index=True)
+    comment_id: Mapped[str] = mapped_column(ForeignKey('comments.id'))
+    message: Mapped[str] = mapped_column(Text)
+    read: Mapped[int] = mapped_column(Integer, default=0)
+    created: Mapped[float] = mapped_column(Float, default=time.time)

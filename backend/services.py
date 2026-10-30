@@ -1,0 +1,128 @@
+import json
+import math
+import time
+from pathlib import Path
+import httpx
+from fastapi import HTTPException
+from sqlalchemy import select, update
+from .config import settings
+from .db import Session
+from .models import *
+from .schemas import LABELS
+
+OPEN = ('OPEN','UNDER_REVIEW','NEEDS_MORE_REVIEW','APPEALED')
+
+def active_policy(db): return db.scalar(select(Policy).order_by(Policy.id.desc()).limit(1))
+def audit(db, actor, event, obj, **details): db.add(Audit(actor_id=actor,event=event,object_id=obj,details=details))
+def notify(db,c,message): db.add(Notification(user_id=c.author_id,comment_id=c.id,message=message))
+
+def release_config():
+    if settings.ml_mode=='demo':
+        return {'model_version':'demo-rules-v1','threshold_version':'demo-thresholds-v1','thresholds':{k:0.5 for k in LABELS}}
+    manifest=json.loads((Path(settings.model_dir)/'manifest.json').read_text())
+    thresholds=manifest['thresholds']
+    if set(thresholds)!=set(LABELS) or any(not 0<float(v)<=1 for v in thresholds.values()): raise ValueError('Invalid thresholds')
+    return manifest
+
+def ensure_case(db,c,reason,priority=1,kind='review'):
+    case=db.scalar(select(ReviewCase).where(ReviewCase.comment_id==c.id))
+    policy=active_policy(db)
+    if not case:
+        case=ReviewCase(comment_id=c.id,reason=reason,priority=priority,kind=kind,policy_version=policy.id if policy else None)
+        db.add(case); db.flush()
+    else:
+        case.version+=1; case.context_version=uid(); case.status='APPEALED' if kind=='appeal' else 'OPEN'
+        case.kind=kind; case.reason=reason; case.priority=max(priority,case.priority); case.assigned_to=None
+        case.policy_version=policy.id if policy else None
+    return case
+
+def analyze(comment_id):
+    started=time.perf_counter()
+    with Session() as db:
+        c=db.get(Comment,comment_id)
+        if not c or c.status!='PENDING_ANALYSIS': return
+        text,version=c.text,c.content_version
+    scores=None; error=None; model='unavailable'; mode=settings.ml_mode; config={}; unsupported=False
+    try:
+        config=release_config()
+        for attempt in range(2):
+            try:
+                with httpx.Client(timeout=settings.ml_timeout_seconds) as client:
+                    r=client.post(settings.ml_url+'/predict',json={'comment_id':comment_id,'content_version':version,'text':text},headers={'Authorization':'Bearer '+settings.ml_service_token})
+                if r.status_code==422:
+                    unsupported=True; raise ValueError('ML_INPUT_UNSUPPORTED')
+                r.raise_for_status(); data=r.json()
+                scores=data['scores']; model=data['model_version']; mode=data['mode']
+                if set(scores)!=set(LABELS) or any(not isinstance(v,(float,int)) or not math.isfinite(v) or not 0<=v<=1 for v in scores.values()): raise ValueError('INVALID_ML_SCORES')
+                if model!=config['model_version']: raise ValueError('MODEL_THRESHOLD_VERSION_MISMATCH')
+                break
+            except (httpx.HTTPError,ValueError,KeyError):
+                scores=None
+                if attempt or unsupported: raise
+    except Exception as exc:
+        error='ML_INPUT_UNSUPPORTED' if unsupported else ('MODEL_THRESHOLD_VERSION_MISMATCH' if str(exc)=='MODEL_THRESHOLD_VERSION_MISMATCH' else 'ML_OR_MODEL_UNAVAILABLE')
+    with Session() as db:
+        # Compare-and-set serializes recovery/request races, without holding a transaction over HTTP.
+        locked=db.execute(update(Comment).where(Comment.id==comment_id,Comment.status=='PENDING_ANALYSIS',Comment.content_version==version).values(status='ANALYZING')).rowcount
+        if not locked: db.rollback(); return
+        c=db.get(Comment,comment_id); policy=active_policy(db)
+        if not policy:
+            error='POLICY_UNAVAILABLE'
+        hit=[label for label in LABELS if scores and scores[label]>=config['thresholds'][label]]
+        matched_clauses=[clause['id'] for clause in policy.clauses if set(clause.get('labels',[]))&set(hit)] if policy else []
+        covered={label for clause in policy.clauses for label in clause.get('labels',[])} if policy else set()
+        if hit and not set(hit).issubset(covered): error='POLICY_LABEL_COVERAGE_MISSING'
+        if error:
+            c.status='UNANALYZED'; case=ensure_case(db,c,error,3)
+        elif hit:
+            c.status='HELD'; case=ensure_case(db,c,'ML: '+', '.join(hit),3 if any(x in hit for x in ['threat','severe_toxic','identity_hate']) else 2)
+        else: c.status='PUBLISHED'
+        db.add(Prediction(comment_id=c.id,scores=scores,model_version=model,threshold_version=config.get('threshold_version','unavailable'),thresholds=config.get('thresholds',{}),policy_version=policy.id if policy else None,content_version=version,duration_ms=round((time.perf_counter()-started)*1000,2),error=error,mode=mode))
+        audit(db,None,'COMMENT_ROUTED',c.id,status=c.status,model=model,policy=policy.id if policy else None,error=error,matched_clauses=matched_clauses)
+        notify(db,c,'Bình luận đã được đăng.' if c.status=='PUBLISHED' else 'Bình luận đang chờ người kiểm duyệt xem xét.')
+        db.commit()
+
+def make_job(db, case, retry=False):
+    existing=db.scalar(select(BriefJob).where(BriefJob.case_id==case.id,BriefJob.context_version==case.context_version))
+    if existing:
+        if retry and existing.status=='FAILED':
+            existing.status='QUEUED';existing.attempts=0;existing.error=None;existing.updated=time.time()
+            outbox=db.scalar(select(Outbox).where(Outbox.job_id==existing.id));outbox.last_sent=0
+        return existing
+    c=db.get(Comment,case.comment_id); p=db.get(Policy,case.policy_version) if case.policy_version else None
+    if not p: raise HTTPException(503,'Policy không có sẵn. Vẫn có thể review thủ công.')
+    prediction=db.scalar(select(Prediction).where(Prediction.comment_id==c.id))
+    snapshot={'text':c.text,'scores':prediction.scores if prediction else None,'policy':{'version':p.id,'clauses':p.clauses},'metadata':{'content_version':c.content_version,'model_version':prediction.model_version if prediction else None,'threshold_version':prediction.threshold_version if prediction else None,'case_reason':case.reason}}
+    job=BriefJob(case_id=case.id,context_version=case.context_version,snapshot=snapshot,provider=settings.llm_provider)
+    db.add(job);db.flush();db.add(Outbox(job_id=job.id))
+    return job
+
+def case_lock(db,case_id,expected):
+    changed=db.execute(update(ReviewCase).where(ReviewCase.id==case_id,ReviewCase.version==expected,ReviewCase.status.in_(OPEN)).values(version=ReviewCase.version+1)).rowcount
+    if not changed: db.rollback();raise HTTPException(409,'Case đã thay đổi hoặc đã đóng. Hãy tải lại trước khi quyết định.')
+    db.expire_all()
+    return db.get(ReviewCase,case_id)
+
+def comment_view(db,c,full=False):
+    author=db.get(User,c.author_id)
+    result={'id':c.id,'text':c.text,'status':c.status,'author':author.name,'author_id':c.author_id,'created':c.created}
+    if full:
+        pred=db.scalar(select(Prediction).where(Prediction.comment_id==c.id))
+        result['prediction']=None if not pred else {k:getattr(pred,k) for k in ['scores','model_version','threshold_version','policy_version','duration_ms','error','mode','thresholds']}
+        case=db.scalar(select(ReviewCase).where(ReviewCase.comment_id==c.id))
+        result['case_id']=case.id if case else None
+        result['decisions']=[{'id':d.id,'action':d.action,'reason':d.reason,'created':d.created,'versions':d.versions} for d in db.scalars(select(Decision).where(Decision.case_id==case.id).order_by(Decision.created))] if case else []
+    return result
+
+def case_view(db,case):
+    c=db.get(Comment,case.comment_id)
+    result={k:getattr(case,k) for k in ['id','status','kind','reason','priority','version','context_version','policy_version','assigned_to','created']}
+    result['comment']=comment_view(db,c,True)
+    job=db.scalar(select(BriefJob).where(BriefJob.case_id==case.id,BriefJob.context_version==case.context_version))
+    result['brief']=None if not job else {k:getattr(job,k) for k in ['id','status','provider','model','result','error','attempts','duration_ms']}
+    if result['brief'] and case.status=='CLOSED': result['brief']['status']='STALE'
+    policy=db.get(Policy,case.policy_version) if case.policy_version else None
+    result['policy']= {'version':policy.id,'clauses':policy.clauses} if policy else None
+    result['appeals']=[{'id':a.id,'reason':a.reason,'outcome':a.outcome,'created':a.created} for a in db.scalars(select(Appeal).where(Appeal.case_id==case.id).order_by(Appeal.created))]
+    result['reports']=[{'reason':r.reason,'created':r.created} for r in db.scalars(select(Report).where(Report.comment_id==c.id))]
+    return result
