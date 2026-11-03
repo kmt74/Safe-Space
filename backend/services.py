@@ -4,7 +4,7 @@ import time
 from pathlib import Path
 import httpx
 from fastapi import HTTPException
-from sqlalchemy import select, update
+from sqlalchemy import select, update, func
 from .config import settings
 from .db import Session
 from .models import *
@@ -103,16 +103,39 @@ def case_lock(db,case_id,expected):
     db.expire_all()
     return db.get(ReviewCase,case_id)
 
-def comment_view(db,c,full=False):
-    author=db.get(User,c.author_id)
-    result={'id':c.id,'text':c.text,'status':c.status,'author':author.name,'author_id':c.author_id,'created':c.created}
-    if full:
-        pred=db.scalar(select(Prediction).where(Prediction.comment_id==c.id))
-        result['prediction']=None if not pred else {k:getattr(pred,k) for k in ['scores','model_version','threshold_version','policy_version','duration_ms','error','mode','thresholds']}
-        case=db.scalar(select(ReviewCase).where(ReviewCase.comment_id==c.id))
-        result['case_id']=case.id if case else None
-        result['decisions']=[{'id':d.id,'action':d.action,'reason':d.reason,'created':d.created,'versions':d.versions} for d in db.scalars(select(Decision).where(Decision.case_id==case.id).order_by(Decision.created))] if case else []
-    return result
+def comments_view(db, comments, full=False, user_id=None):
+    if not comments: return []
+    comment_ids = [c.id for c in comments]
+    like_counts = dict(db.execute(select(CommentLike.comment_id, func.count(CommentLike.id)).where(CommentLike.comment_id.in_(comment_ids)).group_by(CommentLike.comment_id)).all())
+    my_likes = set()
+    if user_id:
+        my_likes = set(db.scalars(select(CommentLike.comment_id).where(CommentLike.comment_id.in_(comment_ids), CommentLike.user_id == user_id)).all())
+    author_ids = list(set(c.author_id for c in comments))
+    authors = {u.id: u.name for u in db.scalars(select(User).where(User.id.in_(author_ids))).all()}
+    results = []
+    for c in comments:
+        res = {
+            'id': c.id,
+            'text': c.text,
+            'status': c.status,
+            'author': authors.get(c.author_id, 'Ẩn danh'),
+            'author_id': c.author_id,
+            'created': c.created,
+            'likes_count': like_counts.get(c.id, 0),
+            'liked_by_me': c.id in my_likes
+        }
+        if full:
+            pred = db.scalar(select(Prediction).where(Prediction.comment_id == c.id))
+            res['prediction'] = None if not pred else {k: getattr(pred, k) for k in ['scores', 'model_version', 'threshold_version', 'policy_version', 'duration_ms', 'error', 'mode', 'thresholds']}
+            case = db.scalar(select(ReviewCase).where(ReviewCase.comment_id == c.id))
+            res['case_id'] = case.id if case else None
+            res['decisions'] = [{'id': d.id, 'action': d.action, 'reason': d.reason, 'created': d.created, 'versions': d.versions} for d in db.scalars(select(Decision).where(Decision.case_id == case.id).order_by(Decision.created))] if case else []
+        results.append(res)
+    return results
+
+def comment_view(db, c, full=False, user_id=None):
+    if not c: return None
+    return comments_view(db, [c], full=full, user_id=user_id)[0]
 
 def case_view(db,case):
     c=db.get(Comment,case.comment_id)

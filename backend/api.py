@@ -87,11 +87,46 @@ def logout(request:Request,response:Response,db=Depends(get_db)):
 def me(u=Depends(current_user)): return public_user(u)
 
 @app.get('/api/comments')
-def feed(offset:int=0,db=Depends(get_db)):
-    return [comment_view(db,c) for c in db.scalars(select(Comment).where(Comment.status=='PUBLISHED').order_by(Comment.created.desc()).offset(max(0,offset)).limit(50))]
+def feed(offset:int=0,u=Depends(current_user_optional),db=Depends(get_db)):
+    comments = list(db.scalars(select(Comment).where(Comment.status=='PUBLISHED').order_by(Comment.created.desc()).offset(max(0,offset)).limit(50)))
+    return comments_view(db, comments, full=False, user_id=u.id if u else None)
+
 @app.get('/api/comments/mine')
 def mine(u=Depends(current_user),db=Depends(get_db)):
-    return [comment_view(db,c,True) for c in db.scalars(select(Comment).where(Comment.author_id==u.id).order_by(Comment.created.desc()).limit(100))]
+    comments = list(db.scalars(select(Comment).where(Comment.author_id==u.id).order_by(Comment.created.desc()).limit(100)))
+    return comments_view(db, comments, full=True, user_id=u.id)
+
+@app.get('/api/comments/favorites')
+def favorites(u=Depends(current_user),db=Depends(get_db)):
+    comments = list(db.scalars(
+        select(Comment)
+        .join(CommentLike, Comment.id == CommentLike.comment_id)
+        .where(CommentLike.user_id == u.id, Comment.status == 'PUBLISHED')
+        .order_by(CommentLike.created.desc())
+        .limit(100)
+    ))
+    return comments_view(db, comments, full=False, user_id=u.id)
+
+@app.post('/api/comments/{comment_id}/like')
+def toggle_like(comment_id:str,u=Depends(current_user),db=Depends(get_db)):
+    c = db.get(Comment, comment_id)
+    if not c or c.status != 'PUBLISHED':
+        raise HTTPException(404, 'Không tìm thấy bình luận.')
+    existing = db.scalar(select(CommentLike).where(CommentLike.comment_id == comment_id, CommentLike.user_id == u.id))
+    if existing:
+        db.delete(existing)
+        db.commit()
+        liked = False
+    else:
+        db.add(CommentLike(comment_id=comment_id, user_id=u.id))
+        try:
+            db.commit()
+            liked = True
+        except IntegrityError:
+            db.rollback()
+            liked = True
+    likes_count = db.scalar(select(func.count(CommentLike.id)).where(CommentLike.comment_id == comment_id)) or 0
+    return {'ok': True, 'liked': liked, 'likes_count': likes_count}
 
 @app.post('/api/comments',status_code=201)
 def submit(data:Submit,idempotency_key:str=Header(min_length=8,max_length=100),u=Depends(current_user),db=Depends(get_db)):
