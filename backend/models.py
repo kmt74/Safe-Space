@@ -136,3 +136,11 @@ class Notification(Base):
     message: Mapped[str] = mapped_column(Text)
     read: Mapped[int] = mapped_column(Integer, default=0)
     created: Mapped[float] = mapped_column(Float, default=time.time)
+
+class CommentLike(Base):
+    __tablename__ = 'comment_likes'
+    __table_args__ = (UniqueConstraint('comment_id', 'user_id', name='uq_comment_user_like'),)
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    comment_id: Mapped[str] = mapped_column(ForeignKey('comments.id'), index=True)
+    user_id: Mapped[str] = mapped_column(ForeignKey('users.id'), index=True)
+    created: Mapped[float] = mapped_column(Float, default=time.time)

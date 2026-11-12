@@ -5,7 +5,7 @@ test('moderator reviews a real saved case, brief loads, and UI adapts to mobile'
  const submit=await request.post('/api/comments',{data:{text:`You are an idiot. Test case ${id}.`},headers:{'Idempotency-Key':`browser-${id}`}});expect(submit.ok()).toBeTruthy();
  const comment=await submit.json();expect(comment.status).toBe('HELD');
  await page.goto('/');await page.getByLabel('Email',{exact:true}).fill('moderator@safespace.local');await page.getByLabel('Mật khẩu',{exact:true}).fill(process.env.DEMO_PASSWORD||'LocalDemo-ChangeMe42!');await page.getByRole('button',{name:'Đăng nhập',exact:true}).click();
- await expect(page.getByRole('heading',{name:'Cùng nhau, trò chuyện tốt hơn.'})).toBeVisible();
+ await expect(page.getByRole('button',{name:'Tổng quan',exact:true})).toBeVisible();
  await page.getByRole('button',{name:'Tổng quan',exact:true}).click();await page.screenshot({path:'../logs/ui-dashboard.png',fullPage:true});
  await page.getByRole('button',{name:/^Kiểm duyệt/}).click();await page.getByLabel('Tìm case').fill(String(id));await page.getByRole('button',{name:'Mở case'}).click();
  await expect(page.getByRole('heading',{name:'Bình luận gốc'})).toBeVisible();await expect(page.getByText('Bản minh họa: đọc bình luận gốc và kiểm tra các điểm được gắn cờ.')).toBeVisible({timeout:20000});

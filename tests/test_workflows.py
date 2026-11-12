@@ -128,3 +128,51 @@ def test_pending_recovery_only_applies_once(client):
     login(client);c=comment(client,'Thanks for helping everyone.')
     analyze(c['id']);analyze(c['id'])
     with Session() as db:assert len(list(db.scalars(select(Prediction).where(Prediction.comment_id==c['id']))))==1
+
+def test_comment_likes_and_favorites(client):
+    login(client)
+    c = comment(client, 'This is a great day for community.')
+    assert c['status'] == 'PUBLISHED'
+    assert c['likes_count'] == 0
+    assert c['liked_by_me'] is False
+
+    # Like comment
+    r = client.post(f"/api/comments/{c['id']}/like")
+    assert r.status_code == 200
+    data = r.json()
+    assert data['liked'] is True
+    assert data['likes_count'] == 1
+
+    # In feed
+    feed = client.get('/api/comments').json()
+    matched = [item for item in feed if item['id'] == c['id']][0]
+    assert matched['likes_count'] == 1
+    assert matched['liked_by_me'] is True
+
+    # In favorites
+    favs = client.get('/api/comments/favorites').json()
+    assert len(favs) == 1
+    assert favs[0]['id'] == c['id']
+
+    # Another user checks feed
+    login(client, 'other@test.local')
+    feed_other = client.get('/api/comments').json()
+    matched_other = [item for item in feed_other if item['id'] == c['id']][0]
+    assert matched_other['likes_count'] == 1
+    assert matched_other['liked_by_me'] is False
+    assert client.get('/api/comments/favorites').json() == []
+
+    # Second user also likes comment
+    r2 = client.post(f"/api/comments/{c['id']}/like")
+    assert r2.status_code == 200
+    assert r2.json()['likes_count'] == 2
+    assert r2.json()['liked'] is True
+    assert len(client.get('/api/comments/favorites').json()) == 1
+
+    # First user unlikes comment
+    login(client)
+    r_unlike = client.post(f"/api/comments/{c['id']}/like")
+    assert r_unlike.status_code == 200
+    assert r_unlike.json()['liked'] is False
+    assert r_unlike.json()['likes_count'] == 1
+    assert client.get('/api/comments/favorites').json() == []

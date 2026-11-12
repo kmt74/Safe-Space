@@ -7,16 +7,18 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI,HTTPException,Header,Depends
 from pydantic import BaseModel,Field
 from backend.config import settings
-from backend.schemas import LABELS
+from backend.schemas import LABELS, MLResponse
+from backend.releases import load_release, fingerprint
 
 model=None;tokenizer=None;manifest={};load_error=None
 @asynccontextmanager
 async def lifespan(app):
     global model,tokenizer,manifest,load_error
+    model=None;tokenizer=None;manifest={};load_error=None
     try:
+        manifest=load_release(settings.ml_mode,str(Path(settings.model_dir).resolve()),True)
         if settings.ml_mode!='demo':
-            path=Path(settings.model_dir);manifest=json.loads((path/'manifest.json').read_text())
-            if manifest['labels']!=LABELS: raise ValueError('Label mapping mismatch')
+            path=Path(settings.model_dir)
             if settings.ml_mode=='baseline':
                 import joblib
                 model=joblib.load(path/'model.joblib')
@@ -25,6 +27,7 @@ async def lifespan(app):
                 tokenizer=AutoTokenizer.from_pretrained(path,local_files_only=True)
                 model=AutoModelForSequenceClassification.from_pretrained(path,local_files_only=True);model.eval()
             else: raise ValueError('Unsupported ML_MODE')
+        MLResponse.model_validate(predict(Input(comment_id='startup-probe',content_version=1,text='A respectful discussion.')))
     except Exception as exc: load_error=type(exc).__name__
     yield
 
@@ -38,7 +41,7 @@ def service_auth(authorization:str=Header(default='')):
 @app.get('/health')
 def health():
     if load_error: raise HTTPException(503,'Model failed to load; check artifact and mode')
-    return {'status':'ok','mode':settings.ml_mode,'model_version':manifest.get('model_version','demo-rules-v1')}
+    return {'status':'ok','mode':settings.ml_mode,'model_version':manifest['model_version'],'release_id':fingerprint(manifest)}
 
 @app.post('/predict',dependencies=[Depends(service_auth)])
 def predict(data:Input):
@@ -58,4 +61,4 @@ def predict(data:Input):
         if inputs['input_ids'].shape[1]>manifest.get('max_tokens',512): raise HTTPException(422,'Token limit exceeded; text was not truncated')
         with torch.inference_mode(): values=torch.sigmoid(model(**inputs).logits)[0].tolist()
         scores=dict(zip(LABELS,values));version=manifest['model_version']
-    return {'scores':scores,'model_version':version,'content_version':data.content_version,'inference_ms':round((time.perf_counter()-start)*1000,2),'mode':settings.ml_mode}
+    return {'scores':scores,'model_version':version,'threshold_version':manifest['threshold_version'],'release_id':fingerprint(manifest),'content_version':data.content_version,'inference_ms':round((time.perf_counter()-start)*1000,2),'mode':settings.ml_mode}

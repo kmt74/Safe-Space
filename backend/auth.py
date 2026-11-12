@@ -29,3 +29,10 @@ def moderator(user=Depends(current_user)):
 def admin(user=Depends(current_user)):
     if user.role != 'admin': raise HTTPException(403,'Chỉ admin được truy cập.')
     return user
+
+def current_user_optional(request: Request, db=Depends(get_db)):
+    tok = request.cookies.get('ss_session')
+    if not tok: return None
+    session = db.get(LoginSession, token_hash(tok))
+    if not session or session.expires < time.time(): return None
+    return db.get(User, session.user_id)

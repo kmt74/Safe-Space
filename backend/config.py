@@ -14,8 +14,12 @@ class Settings(BaseSettings):
     llm_provider: str = 'demo'
     anthropic_api_key: str = ''
     anthropic_model: str = ''
+    gemini_api_key: str = ''
+    gemini_model: str = 'gemini-3.6-flash'
     allowed_origins: str = 'http://localhost:5173,http://127.0.0.1:5173'
     cookie_secure: bool = False
+    registration_enabled: bool = True
+    rate_limit_backend: str = 'memory'
     demo_seed: bool = True
     demo_password: str = 'LocalDemo-ChangeMe42!'
     max_comment_chars: int = 1000

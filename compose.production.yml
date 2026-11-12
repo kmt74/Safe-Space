@@ -1,0 +1,105 @@
+# Standalone HTTPS deployment with a clean persistent SQLite volume on ONE host.
+name: safespace-production
+x-app: &app
+  build:
+    context: .
+    target: app
+  environment: &environment
+    APP_ENV: production
+    DATABASE_URL: sqlite:////app/data/safespace.db
+    WORKER_DATABASE_URL: ''
+    REDIS_URL: redis://redis:6379/0
+    RATE_LIMIT_BACKEND: redis
+    REGISTRATION_ENABLED: 'false'
+    JOB_MODE: celery
+    ML_URL: http://ml:8001
+    ML_MODE: ${ML_MODE:-baseline}
+    ML_SERVICE_TOKEN: ${ML_SERVICE_TOKEN:?Set a random token of at least 32 characters}
+    MODEL_DIR: /models
+    LLM_PROVIDER: gemini
+    GEMINI_MODEL: ${GEMINI_MODEL:?Select your accessible Gemini model}
+    ALLOWED_ORIGINS: https://${PUBLIC_DOMAIN:?Set PUBLIC_DOMAIN to your hostname}
+    COOKIE_SECURE: 'true'
+    DEMO_SEED: 'false'
+    ML_TIMEOUT_SECONDS: ${ML_TIMEOUT_SECONDS:-1.2}
+    LLM_TIMEOUT_SECONDS: ${LLM_TIMEOUT_SECONDS:-40}
+    JOB_MAX_ATTEMPTS: ${JOB_MAX_ATTEMPTS:-3}
+  volumes:
+    - production_data:/app/data
+    - ${MODEL_BUNDLE_DIR:-./artifacts/current}:/models:ro
+  restart: unless-stopped
+  logging: &logging
+    driver: json-file
+    options: {max-size: '10m', max-file: '3'}
+services:
+  redis:
+    image: redis:7-alpine
+    command: ['redis-server', '--appendonly', 'yes']
+    volumes: [production_redis:/data]
+    healthcheck: {test: ['CMD', 'redis-cli', 'ping'], interval: 5s, retries: 20}
+    restart: unless-stopped
+    logging: *logging
+  ml:
+    <<: *app
+    environment:
+      ML_MODE: ${ML_MODE:-baseline}
+      ML_SERVICE_TOKEN: ${ML_SERVICE_TOKEN:?Set ML_SERVICE_TOKEN}
+      MODEL_DIR: /models
+    volumes: ['${MODEL_BUNDLE_DIR:-./artifacts/current}:/models:ro']
+    command: ['uvicorn', 'ml_service.app:app', '--host', '0.0.0.0', '--port', '8001']
+    healthcheck:
+      test: ['CMD', 'python', '-c', "import urllib.request; urllib.request.urlopen('http://localhost:8001/health')"]
+      interval: 5s
+      retries: 30
+  init:
+    <<: *app
+    command: ['python', 'scripts/init_db.py']
+    restart: 'no'
+    depends_on: {ml: {condition: service_healthy}}
+  api:
+    <<: *app
+    # Only the private web proxy can reach this port; it overwrites forwarded headers.
+    command: ['uvicorn', 'backend.api:app', '--host', '0.0.0.0', '--port', '8000', '--proxy-headers', '--forwarded-allow-ips', '*']
+    depends_on:
+      init: {condition: service_completed_successfully}
+      redis: {condition: service_healthy}
+    healthcheck:
+      test: ['CMD', 'python', '-c', "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/health')"]
+      interval: 5s
+      retries: 20
+  worker:
+    <<: *app
+    environment:
+      <<: *environment
+      GEMINI_API_KEY: ${GEMINI_API_KEY:?Set GEMINI_API_KEY on the deployment host}
+    command: ['celery', '-A', 'backend.tasks:celery', 'worker', '--loglevel=info', '--concurrency=2']
+    depends_on:
+      init: {condition: service_completed_successfully}
+      redis: {condition: service_healthy}
+  dispatcher:
+    <<: *app
+    command: ['python', '-m', 'backend.dispatcher']
+    depends_on:
+      init: {condition: service_completed_successfully}
+      redis: {condition: service_healthy}
+  web:
+    build: ./frontend
+    volumes: ['./frontend/nginx.production.conf:/etc/nginx/conf.d/default.conf:ro']
+    depends_on: {api: {condition: service_healthy}}
+    restart: unless-stopped
+    logging: *logging
+  edge:
+    image: caddy:2-alpine
+    environment:
+      PUBLIC_DOMAIN: ${PUBLIC_DOMAIN:?Set PUBLIC_DOMAIN}
+      ACME_EMAIL: ${ACME_EMAIL:?Set certificate contact email}
+    ports: ['80:80', '443:443', '443:443/udp']
+    volumes: ['./deploy/Caddyfile:/etc/caddy/Caddyfile:ro', 'caddy_data:/data', 'caddy_config:/config']
+    depends_on: [web]
+    restart: unless-stopped
+    logging: *logging
+volumes:
+  production_data:
+  production_redis:
+  caddy_data:
+  caddy_config:
