@@ -1,155 +1,79 @@
 # SafeSpace
 
-Ứng dụng theo bản chốt kiến trúc Chủ đề 2 / Nhóm 4: React + TypeScript, FastAPI, ML Inference riêng, Redis/Celery và worker tạo brief. Môi trường hiện tại dùng baseline và Gemini thật với SQLite local; PostgreSQL là topology trong bản kiến trúc và cấu hình Compose mặc định.
+Ứng dụng hỗ trợ kiểm duyệt bình luận tiếng Anh: mô hình phân loại sáu nhãn độc hại, LLM tạo brief có dẫn chứng, moderator quyết định cuối cùng. Dự án thuộc **Chủ đề 2 — Nhóm 4**.
 
-Phân chia code chức năng và đánh giá: [PLAN.md](PLAN.md). Chạy local, phát hành model, backup/restore và production HTTPS: [DEPLOYMENT.md](DEPLOYMENT.md). Kết quả kiểm tra theo từng lần: [VALIDATION.md](VALIDATION.md).
+**Hai tài liệu chính:** README hướng dẫn kiến trúc, cài đặt và vận hành; [PLAN.md](PLAN.md) ghi việc còn lại, phân công 4 người và điều kiện nghiệm thu.
 
-## Các chức năng vừa hoàn thiện
+## 1. Trạng thái hiện tại
 
-- ML response được kiểm tra đủ sáu scores, content/model/threshold/mode và fingerprint release; lỗi chuyển review thủ công, không publish như phân tích thành công.
-- Bình luận của tôi, queue, thông báo và audit có phân trang; tìm/lọc trên server. Thông báo mở trực tiếp comment của chủ sở hữu, kể cả comment cũ cần appeal. API `/api/decisions` tra cứu actor/action/reason/policy version.
-- Gửi lại sau lỗi mạng giữ idempotency key; brief rỗng hoặc HIDE không có evidence/policy match bị từ chối. Kiểm tra này không thay đánh giá ý nghĩa brief.
-- Snapshot brief có report/appeal context, lý do và quyết định được khiếu nại; provider/model/prompt được pin theo job. Lịch sử brief có nhãn hiện hành/hết hiệu lực; thiếu policy vẫn review thủ công được.
-- Model bundle có checksum, startup inference và đối chiếu dependency được khai báo; training có seed/config/provenance và chọn checkpoint DistilBERT trên validation. Chưa huấn luyện DistilBERT vì thiếu splits chung.
-- Migration mới `003`, công cụ SQLite backup/restore, đóng gói source kèm model, quản lý tài khoản qua CLI và production HTTPS với Redis rate limit dùng chung.
+- Đã có đăng nhập/phân quyền, đăng bình luận, publish/hold, report, quyết định kèm lý do, notification, appeal, policy version và audit.
+- Baseline **TF-IDF word/char + Logistic Regression** và **Gemini thật** đang được dùng trong stack local với SQLite, Redis, Celery và worker riêng.
+- Đã bổ sung strict ML contract/version, retry chống trùng, truy cập comment cũ, phân trang, lịch sử brief và pin provider/model/prompt theo job.
+- Có code huấn luyện DistilBERT, release/checksum, backup/restore, quản lý tài khoản và cấu hình production. **Chưa có bundle DistilBERT, đánh giá nghiệm thu đầy đủ hoặc triển khai domain thật.**
 
-Admin được phép review như moderator. `assigned_to` ghi người mở case gần nhất, không cấp khóa độc quyền; moderator/admin khác vẫn được xử lý bằng optimistic version check. Quyết định cuối cùng luôn do người có quyền gửi.
+Kết quả kiểm chứng gần nhất **12/11/2026**, code `7baec88`, merge vào `main` tại `f228a73`:
 
-## Chạy ngay trên Windows
+| Kiểm tra | Kết quả | Phạm vi |
+| --- | --- | --- |
+| Pytest | 41 passed | SQLite tạm, HTTP/provider mock, workflow/contract và synthetic baseline training |
+| Playwright `product.spec.ts` | 3 passed trên Edge | API mock: retry giữ key, comment cũ/notification, unavailable/history; có kiểm tra mobile overflow |
+| Frontend | Build PASS | TypeScript + Vite |
+| Baseline/Gemini | Preflight thật PASS | Một brief tổng hợp qua adapter; chưa chứng minh chất lượng ngữ nghĩa hoặc end-to-end bản mới |
+| Docker/backup | Stack chạy; Celery ping qua; upgrade 002→003 và SQLite backup/restore qua | Bản restore giữ hash và số bản ghi; chưa hoàn tất fault/race/rollback campaign |
+| Production | Compose, Nginx/Caddy validate và Redis rate-limit smoke qua | Chưa deploy/DNS/cấp certificate/nghiệm thu HTTPS |
 
-Yêu cầu Python 3.12 và Node.js 22 trở lên. Từ thư mục này:
+Manifest baseline lưu **test recall 83,97%**, **ML-review rate 11,40%**; chưa tái tính vì thiếu CSV. Recall còn dưới mục tiêu 85%. Chưa có bằng chứng brief phù hợp ≥90% hoặc routing p95 ≤3 giây. Các test xanh không thay thế đánh giá chất lượng trong PLAN.
+
+## 2. Kiến trúc và luồng xử lý
+
+```mermaid
+flowchart LR
+    Web["C1 · React/TypeScript"] --> API["C2 · FastAPI"]
+    API -->|predict HTTP| ML["C3 · ML Inference"]
+    ML -->|scores + versions| API
+    API --> DB["C7 · DB: comments, cases, jobs, outbox"]
+    DB --> Dispatcher[Dispatcher]
+    Dispatcher -->|job_id| Redis["C4 · Redis"]
+    Redis --> Worker["C5 · Celery Worker"]
+    Worker <-->|brief request/result| LLM["C6 · Gemini adapter"]
+    Worker -->|validated brief| DB
+    Training["C8 · Training"] --> Artifacts["C9 · Versioned bundle"]
+    Artifacts --> ML
+    Artifacts --> API
+```
+
+1. API commit comment ở `PENDING_ANALYSIS` trước khi gọi ML; response phải khớp content/model/threshold/mode và fingerprint release.
+2. Backend áp thresholds và policy: publish, hold hoặc `UNANALYZED` để review thủ công khi phân tích lỗi. Review queue nằm trong **DB**, Redis dùng cho job tạo brief.
+3. Mở case tạo snapshot và outbox trong transaction; dispatcher gửi `job_id`; worker claim job, gọi LLM và kiểm tra schema/quote/clause trước khi lưu. Có lease/retry/dedupe và đánh dấu kết quả cũ khi context đổi.
+4. Moderator đọc nguồn và quyết định với reason/version; status, decision, audit và notification được commit cùng nhau. LLM không có quyền quyết định cuối. Tác giả có thể appeal quyết định ẩn.
+
+**So với bản kiến trúc:** C3 hiện dùng baseline, chưa hoàn thành DistilBERT đã chọn; C7 đang giữ **ngoại lệ SQLite theo yêu cầu**, khác PostgreSQL trong PDF và không có DB role riêng cho worker. Gemini qua adapter phù hợp lựa chọn provider. Admin được review như moderator; `assigned_to` ghi người mở gần nhất, không khóa độc quyền.
+
+## 3. Chạy local bằng Docker — baseline + Gemini + SQLite
+
+Yêu cầu **Docker Desktop** đang chạy. Cách này không cần cài Python/Node trên host. Baseline đã được lưu tại `artifacts/current`; dataset và Gemini key không kèm repo.
+
+**Bước 1 — Chuẩn bị cấu hình.** Tại thư mục repo, chỉ tạo `.env` nếu chưa có:
 
 ```powershell
-.\Start-Local.ps1
+if (-not (Test-Path .env)) { Copy-Item .env.example .env }
 ```
 
-Launcher dùng `requirements-lock-windows.txt` để cài đúng phiên bản thư viện, tránh lỗi không tương thích với model đã lưu. Chạy nền bằng `.\Start-Local.ps1 -Detach`; dừng bằng `.\Start-Local.ps1 -Stop`.
-
-Nếu PowerShell chặn script, chạy trực tiếp các lệnh tương đương, không cần đổi execution policy:
-
-```powershell
-python -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r requirements-lock-windows.txt
-cd frontend
-npm.cmd ci
-cd ..
-.\.venv\Scripts\python.exe scripts/local.py
-```
-
-Web: **http://localhost:5173**. API và tài liệu tương tác: **http://localhost:8000/docs**. ML: `http://127.0.0.1:8001/health`. Ctrl+C dừng các dịch vụ. Chạy nền bằng `scripts/local.py --detach`; dừng bằng `scripts/local.py --stop`. Log nằm trong `logs/`.
-
-Chế độ này dùng **SQLite + một worker đọc job trong DB**, để chạy ngay trên Windows không cần Docker. Đây là chế độ phát triển, không phải cách triển khai PostgreSQL/Redis/Celery trong bản chốt. ML vẫn là một HTTP service riêng. Để chạy đúng toàn bộ các component, dùng Docker bên dưới.
-
-Nếu chưa có `.env`, launcher tự tạo từ `.env.example` và sinh token nội bộ. `.env` không được đưa vào Git. Các file dữ liệu local ở `data/`; đóng các dịch vụ rồi sao lưu cả thư mục này.
-
-### Tài khoản demo
-
-| Vai trò | Email |
-| --- | --- |
-| Author | `author@safespace.local` |
-| Moderator | `moderator@safespace.local` |
-| Admin | `admin@safespace.local` |
-
-Mật khẩu ban đầu: `LocalDemo-ChangeMe42!` (giá trị `DEMO_PASSWORD` trong `.env` khi seed lần đầu). Đổi biến sau khi seed **không** đổi mật khẩu các tài khoản đã tồn tại. Có thể đăng ký thêm author trên web. Không dùng tài khoản demo trên Internet.
-
-### Thử workflow
-
-1. Đăng nhập author, đăng `Thank you for the thoughtful explanation.` → PUBLISHED.
-2. Đăng `You are an idiot.` → HELD trong chế độ demo. Xem tại Bình luận của tôi.
-3. Đăng nhập moderator → Kiểm duyệt → Mở case. Brief chạy nền; không cần đợi brief để quyết định.
-4. Nhập lý do rồi duyệt, ẩn hoặc yêu cầu xem xét thêm.
-5. Author có thể khiếu nại bình luận HIDDEN; moderator chọn UPHELD hoặc OVERTURNED ở case appeal.
-6. Author khác report bình luận PUBLISHED → HELD, tạo/mở lại case.
-7. Admin xem audit, tạo phiên bản policy mới. Case đang mở đổi context/version; brief cũ không dùng làm brief hiện hành.
-
-## Chạy đầy đủ bằng Docker Compose
-
-Mở Docker Desktop và chờ engine sẵn sàng. Dừng bản native trước nếu đang dùng cổng 8000.
-
-```powershell
-Copy-Item .env.example .env  # chỉ khi chưa có .env; không ghi đè key hiện có
-docker compose up --build -d
-docker compose ps
-docker compose logs -f api dispatcher worker
-```
-
-Web: **http://localhost:8080**. CSDL và Redis chỉ ở mạng Docker nội bộ. Cổng web/API bind vào loopback. PostgreSQL và Redis dùng named volumes; `docker compose down` giữ dữ liệu. **Không thêm `-v` nếu muốn giữ dữ liệu.**
-
-Compose chạy PostgreSQL 16, Redis 7, API, ML, Celery worker, dispatcher/recovery và Nginx phục vụ frontend. Service `init` chạy Alembic, tạo quyền DB worker và seed demo. Worker chỉ có SELECT trên `brief_jobs`/`review_cases` và UPDATE trên `brief_jobs`; không có quyền sửa comments/decisions. Snapshot đầy đủ nằm trong job, nên worker không cần truy cập trực tiếp dữ liệu người dùng.
-
-Mật khẩu DB trong `.env` nên dùng ký tự URL-safe (chữ, số, `_`, `-`) vì được ghép vào connection URL. Đặt `POSTGRES_PASSWORD`, `WORKER_DB_PASSWORD`, `ML_SERVICE_TOKEN` riêng. Quyền chủ DB ở cấu hình local chỉ phục vụ migrations/seed; khi đưa lên cloud cần tách migration owner và runtime role.
-
-## ML thật và pipeline thực nghiệm
-
-**Mặc định `ML_MODE=demo` dùng các quy tắc minh họa; không phải mô hình huấn luyện, không đạt/khẳng định bất kỳ chỉ tiêu REQ-01/REQ-02 nào.** Giao diện luôn ghi rõ demo. Điểm demo không dùng trong báo cáo thực nghiệm.
-
-Chưa kèm Jigsaw hoặc checkpoint fine-tuned vì người dùng chưa cung cấp. Pipeline hỗ trợ baseline TF-IDF word+char / Logistic Regression OvR và fine-tune DistilBERT 6 sigmoid. Mô hình toxicity có sẵn không được dùng để thay phần tự huấn luyện.
-
-CSV cần `comment_text` và sáu cột `toxic,severe_toxic,obscene,threat,insult,identity_hate` (0/1). Dùng train/validation/test riêng do giảng viên chốt. Script từ chối overlap nội dung giữa các split và nhãn test chưa gán (-1).
-
-```powershell
-.\.venv\Scripts\python.exe training/train.py --mode baseline --train data/train.csv --validation data/validation.csv --test data/test.csv --output artifacts/baseline-v1
-```
-
-Để fine-tune DistilBERT (CPU chạy được nhưng chậm, GPU phù hợp hơn):
-
-```powershell
-.\.venv\Scripts\python.exe -m pip install -r requirements-ml.txt
-.\.venv\Scripts\python.exe training/train.py --mode distilbert --train data/train.csv --validation data/validation.csv --test data/test.csv --output artifacts/distilbert-v1 --epochs 3 --batch-size 8
-```
-
-Script không âm thầm cắt text dài ở training/inference. Với DistilBERT, các dòng quá giới hạn tokenizer sẽ báo lỗi: phải lọc/chia đoạn theo quy trình được giảng viên duyệt và ghi rõ số dòng bị loại. API giới hạn 1000 ký tự; tokenizer vẫn kiểm tra số token. Phát hiện ngôn ngữ dùng heuristic và langdetect, có thể sai với text ngắn hoặc trộn ngôn ngữ.
-
-`manifest.json` chứa label map, model/threshold version, ngưỡng, kết quả validation/test, kích thước và hash các split. Thresholds chỉ chọn trên validation; quá trình tìm ngưỡng thử đáp ứng đồng thời Recall any-toxic ≥85% và review ≤30%, ghi `validation_targets_met=false` nếu không tìm được. Không sửa kết quả để giả đạt mục tiêu. Rare labels có Recall/FN riêng. Không có tự động phát hành model sau huấn luyện.
-
-Sau khi đánh giá, chọn bundle bằng `.env`:
-
-```dotenv
-ML_MODE=baseline
-MODEL_DIR=./artifacts/baseline-v1
-```
-
-Khởi động lại ML và API cùng cấu hình. Backend đọc cùng manifest và từ chối model_version không khớp. Docker mount `artifacts/current`: sao chép bundle được chọn vào thư mục này trước khi chạy. Với DistilBERT, đặt `ML_MODE=distilbert` và:
-
-```powershell
-docker compose -f compose.yml -f compose.ml.yml up --build -d
-```
-
-Có `training/split.py` để chia ngẫu nhiên 80/10/10 cho thử nghiệm phát triển. **Không dùng thay protocol giảng viên** và cần kiểm tra support nhãn hiếm. Chỉ tải model artifact từ nguồn tin cậy vì joblib chứa dữ liệu có thể thực thi khi nạp.
-
-## Chạy AI thật và giữ SQLite local
-
-Model baseline trong `artifacts/current` là model đã huấn luyện. Đặt `ML_MODE=baseline`, `MODEL_DIR=./artifacts/current`; SQLite vẫn lưu dữ liệu thật trên máy, không phải mock.
-
-Để tạo brief thật bằng Gemini, tạo key tại [Google AI Studio](https://aistudio.google.com/apikey), rồi điền trực tiếp trên máy:
+Điền trực tiếp trong `.env`; giữ key/model hiện có nếu đã cấu hình:
 
 ```dotenv
 ML_MODE=baseline
 MODEL_DIR=./artifacts/current
 LLM_PROVIDER=gemini
-GEMINI_API_KEY=your-key
-GEMINI_MODEL=gemini-3.6-flash
+GEMINI_API_KEY=your-key-on-this-machine
+GEMINI_MODEL=your-accessible-model-id
+ML_SERVICE_TOKEN=your-random-service-token-at-least-32-characters
 DEMO_SEED=false
 ```
 
-Chọn model tài khoản của bạn truy cập được; có thể đổi `GEMINI_MODEL`. Không gửi key vào chat hoặc Git. `DEMO_SEED=false` dừng tạo dữ liệu/tài khoản mẫu ở các lần khởi động sau; không xóa dữ liệu đã có. `APP_ENV=development` vẫn phù hợp khi chạy trên localhost với HTTP.
+Các giá trị `your-...` là placeholder cần thay. Token nội bộ phải giống giữa API và ML. `.env` bị bỏ qua Git; không đặt secret trong biến `VITE_*`. `compose.sqlite.yml` cố định baseline/Gemini/Celery và tắt seed, chỉ worker nhận Gemini key.
 
-```powershell
-.\Start-Local.ps1 -Stop
-.\Start-Local.ps1 -Detach
-# Gửi một brief với dữ liệu giả lập để kiểm tra API thật; dùng quota/API cost của tài khoản.
-.\.venv\Scripts\python.exe scripts/check_ai.py --provider gemini --check-llm
-```
-
-Lệnh check không sửa DB hoặc `.env`. Nếu chưa có key, nó báo `NOT_CONFIGURED` và không gọi LLM. Kiểm tra kết nối không chứng minh đạt chất lượng brief 90%. Brief demo cũ giữ nguyên trong lịch sử; tạo/mở case mới để kiểm tra provider thật. Test E2E hiện tại kiểm tra brief demo, vì vậy chạy nó trên môi trường test riêng khi app dùng Gemini.
-
-`JOB_MODE=local` thực thi job nền thật bằng dispatcher đọc DB, nhưng không dùng Redis/Celery. Muốn nghiệm thu đúng các component C4/C5 phải chạy Redis và Celery; Compose đầy đủ hiện dùng PostgreSQL. Không cần chuyển lên cloud để dùng ML/LLM thật.
-
-### Redis và Celery thật với SQLite
-
-Đã có `compose.sqlite.yml` để chạy baseline, Gemini, Redis, Celery, API và frontend, cùng SQLite trong `data/safespace.db`. Chỉ worker nhận Gemini key. File này cố định AI thật và tắt seed; nó không tạo PostgreSQL và không chuyển dữ liệu ra cloud. SQLite không cung cấp role DB riêng để giới hạn quyền worker như PostgreSQL.
-
-Sau khi điền Gemini key/model, mở Docker Desktop và chờ engine sẵn sàng:
+**Bước 2 — Khởi động.** Dừng bản native trước nếu đang dùng cùng cổng/DB:
 
 ```powershell
 .\Start-Local.ps1 -Stop
@@ -157,82 +81,141 @@ docker compose -f compose.sqlite.yml up --build -d
 docker compose -f compose.sqlite.yml ps
 ```
 
-Web ở **http://localhost:8080**, API vẫn ở **http://localhost:8000/docs**. Không chạy đồng thời bản native vì hai bản dùng chung cổng và SQLite. Tài khoản/dữ liệu hiện có được giữ trong thư mục `data`; dữ liệu mẫu cũ không tự biến thành dữ liệu người dùng thật. Dừng bằng `docker compose -f compose.sqlite.yml down`.
+| Dịch vụ | Địa chỉ |
+| --- | --- |
+| Web | http://localhost:8080 |
+| API docs / health | http://localhost:8000/docs · http://localhost:8080/api/health |
+| ML health | http://localhost:8001/health |
 
-Cấu hình này cần kiểm thử tích hợp trên Docker sau khi engine và key sẵn sàng; xác nhận file Compose hợp lệ chưa có nghĩa đã xác nhận provider hoặc worker chạy thành công.
+DB nằm tại `data/safespace.db`, Redis có volume riêng; `init` chạy migration tới `003`. Không chạy native và Docker cùng DB/cổng. Các thao tác thường dùng:
 
-## Kết nối Claude
-
-Điền trên máy trong `.env`, không gửi key vào chat hoặc frontend:
-
-```dotenv
-LLM_PROVIDER=anthropic
-ANTHROPIC_API_KEY=your-key
-ANTHROPIC_MODEL=your-supported-model-id
+```powershell
+docker compose -f compose.sqlite.yml logs -f api dispatcher worker
+docker compose -f compose.sqlite.yml exec api python -m backend.create_admin
+docker compose -f compose.sqlite.yml down
 ```
 
-Khởi động lại API/dispatcher/worker. Adapter dùng Messages API với `output_config.format` JSON schema; phải chọn model hỗ trợ structured outputs. Không hard-code model ID vì quyền truy cập/model khả dụng thay đổi theo tài khoản. Schema, clause_id và trích dẫn được kiểm tra trước khi ghi kết quả. Kiểm tra này **không** chứng minh ý nghĩa brief đúng; cần moderator đánh giá rubric. Timeout/retry có giới hạn; brief lỗi không chặn quyết định. Dữ liệu được gửi tới Claude chỉ gồm comment, scores, policy và version/reason cần thiết, không gồm email hay tên author.
+Dùng tài khoản hiện có hoặc tạo admin thật qua CLI. `DEMO_SEED=false` không xóa tài khoản/dữ liệu đã tồn tại; đổi `DEMO_PASSWORD` không đổi mật khẩu tài khoản cũ. `down` giữ dữ liệu; không dùng `down -v` nếu cần giữ volumes.
 
-Mặc định `LLM_PROVIDER=demo` tạo bản template minh họa, có nhãn DEMO TEMPLATE; không gửi dữ liệu ra ngoài hoặc gọi API trả phí. Không âm thầm chuyển từ Claude lỗi về demo.
+<details>
+<summary>Các chế độ khác: native Windows, PostgreSQL, DistilBERT, Anthropic</summary>
 
-## Cấu trúc và ánh xạ component
+**Native Windows:** cần Python 3.12, Node.js ≥22. Đặt `.env` với `JOB_MODE=local`, DB SQLite và origins cổng 5173. Launcher cài dependency từ lockfile, chạy ML/API/Vite và dispatcher đọc DB; chế độ này không chạy Redis/Celery.
 
-| Component | Mã nguồn |
+```powershell
+.\Start-Local.ps1 -Detach
+# Web http://localhost:5173; dừng bằng:
+.\Start-Local.ps1 -Stop
+```
+
+Nếu PowerShell chặn script, dùng lệnh tương đương:
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements-lock-windows.txt
+npm.cmd --prefix frontend ci
+.\.venv\Scripts\python.exe scripts/local.py --detach
+```
+
+**PostgreSQL:** `docker compose -f compose.yml up --build -d` dùng PostgreSQL/Redis/Celery; cần cấu hình password DB/worker và AI trong `.env`. Worker được cấp quyền trên jobs/cases; phân tách đầy đủ migration owner/API runtime và nghiệm thu quyền DB vẫn thuộc PLAN. Không chạy song song với stack local dùng cùng cổng.
+
+**DistilBERT:** cần bundle đã fine-tune và dependency phù hợp. Với Compose PostgreSQL, chọn `ML_MODE=distilbert`, đặt bundle tại `artifacts/current` rồi dùng `-f compose.yml -f compose.ml.yml`. Stack SQLite hiện cố định baseline; cần điều chỉnh cấu hình ML/build target `transformer` trước khi dùng DistilBERT.
+
+**Anthropic:** adapter có sẵn với `LLM_PROVIDER=anthropic`, `ANTHROPIC_API_KEY`, `ANTHROPIC_MODEL`; phải chọn model có hỗ trợ output schema. Stack SQLite/production hiện cố định Gemini nên cần đổi cấu hình tương ứng. Không fallback ngầm từ provider lỗi sang demo.
+
+</details>
+
+## 4. Tài khoản và kiểm tra workflow
+
+```powershell
+# Password được nhập ẩn; không truyền trên command line.
+docker compose -f compose.sqlite.yml exec api python -m backend.manage_user create --email moderator@example.com --name Moderator --role moderator
+docker compose -f compose.sqlite.yml exec api python -m backend.manage_user password --email moderator@example.com
+```
+
+CLI hỗ trợ tạo `author`, `moderator`, `admin`; đổi password hủy session cũ. Tài khoản demo chỉ có khi đã seed; mật khẩu là `DEMO_PASSWORD` lúc seed lần đầu, chỉ dùng local.
+
+Để kiểm tra luồng: author đăng comment → xem routing/trạng thái → moderator mở case và đọc brief → quyết định kèm lý do → author xem notification; nếu HIDDEN thì appeal → moderator UPHELD/OVERTURNED. Một author khác có thể report nội dung đang PUBLISHED. Với model thật, kết quả hold/publish theo thresholds, không mặc định mọi câu thử đều có kết quả như demo.
+
+## 5. Cấu trúc mã nguồn và kiểm thử
+
+| Thư mục / file | Trách nhiệm |
 | --- | --- |
-| C1 Web App | `frontend/src/` |
-| C2 Backend | `backend/api.py`, `auth.py`, `services.py`, `models.py` |
-| C3 ML Inference | `ml_service/app.py` |
-| C4 Redis | `compose.yml`, `backend/tasks.py` |
-| C5 Brief Worker | `backend/jobs.py`, `dispatcher.py` |
-| C6 LLM API | `backend/jobs.py::generate` |
-| C7 PostgreSQL | `backend/models.py`, `migrations/`, Docker volume |
-| C8 Training | `training/train.py`, `split.py` |
-| C9 Model Artifacts | `artifacts/<version>/manifest.json`, model/tokenizer |
+| `frontend/src/`, `frontend/e2e/` | C1 UI và browser tests |
+| `backend/api.py`, `services.py`, `models.py`, `auth.py` | C2 nghiệp vụ, routing, quyền, persistence |
+| `ml_service/app.py` | C3 inference HTTP, xác thực service, startup smoke |
+| `backend/tasks.py`, `dispatcher.py`, `jobs.py`, `brief_config.py` | C4/C5/C6 broker, outbox/recovery, provider adapter và prompt |
+| `migrations/`, `training/`, `artifacts/` | C7 schema, C8 train/tune, C9 model/tokenizer/manifest |
+| `scripts/`, `compose*.yml`, `deploy/` | Công cụ, môi trường local/production và HTTPS |
 
-Review Queue là dữ liệu PostgreSQL/SQLite, **không phải** Redis queue. Comment luôn commit PENDING_ANALYSIS trước khi gọi ML; HTTP ML không nằm trong transaction ghi. `case.version` kiểm tra quyết định cũ; comment status, decision, audit, notification commit cùng nhau. Brief snapshot và outbox commit trước publish; task trùng được claim bằng CAS và job_id. Recovery kiểm tra pending sau 30 giây, lease job sau 120 giây, tối đa 3 lần gọi. Hệ thống không tuyên bố exactly-once delivery.
-
-## Kiểm thử
+Các lệnh Python dưới đây dùng `.venv` đã cài `requirements-lock-windows.txt`; Linux dùng `requirements-lock-linux.txt`. Frontend dùng `npm ci` và `package-lock.json`.
 
 ```powershell
 .\.venv\Scripts\python.exe -m pytest -q
-cd frontend
-npm.cmd run build
-npm.cmd exec playwright -- install chromium
-npm.cmd exec playwright -- test
+npm.cmd --prefix frontend run build
+.\.venv\Scripts\python.exe scripts/check_ai.py
+# Tùy chọn: một request Gemini thật, có dùng quota/chi phí:
+.\.venv\Scripts\python.exe scripts/check_ai.py --provider gemini --check-llm
 ```
 
-Pytest dùng DB tạm riêng, bao phủ quyền, idempotency, ML lỗi, report/appeal, optimistic concurrency, rollback khi ghi notification lỗi, late brief, validator và retry; thêm kiểm thử train/load baseline với dữ liệu tổng hợp chỉ để kiểm tra mã. Browser tests cần bản native đang chạy trên 5173 và demo accounts. Có thể dùng Edge đã cài bằng `$env:PLAYWRIGHT_CHANNEL='msedge'`; kiểm thử Docker bằng `$env:TEST_BASE_URL='http://localhost:8080'`. Hai file `requirements-lock-windows.txt` và `requirements-lock-linux.txt` ghi lại phiên bản dependency đã chạy kiểm thử trên từng môi trường; `package-lock.json` khóa dependency frontend. Lệnh benchmark dùng một workspace đánh giá riêng vì sẽ tạo comment thật:
+Browser mock tests chỉ cần Vite ở cổng 5173. Ở terminal khác, sau `npm ci` và cài browser một lần:
 
 ```powershell
-.\.venv\Scripts\python.exe scripts/benchmark.py --csv data/test.csv --email author@safespace.local --count 30 --concurrency 1
+cd frontend
+npm.cmd exec playwright -- install chromium
+npm.cmd run dev
+# Terminal khác, cũng tại frontend/:
+npm.cmd exec playwright -- test e2e/product.spec.ts
 ```
 
-p95 được đo từ HTTP submit đến phản hồi cuối, riêng thời gian brief. Báo cáo phần cứng, concurrency, model, length và tỷ lệ lỗi cùng số đo. Rate limit demo là 40 POST/phút/IP/endpoint; điều chỉnh có kiểm soát khi benchmark tải lớn.
+Có thể chọn Edge đã cài bằng `$env:PLAYWRIGHT_CHANNEL='msedge'`. `workflow.spec.ts` là bài tích hợp riêng cần backend/worker và demo accounts; không chạy mặc định trên DB người dùng hoặc mong đợi template demo khi dùng Gemini. `scripts/benchmark.py` còn cần sửa cách phân nhóm kết quả trước nghiệm thu p95 — xem PLAN.
 
-## Chuyển lên domain/cloud sau này
+## 6. Huấn luyện và phát hành model
 
-Giữ frontend và API cùng origin, ví dụ `https://community.example.com` và `/api`, để session cookie hoạt động đơn giản. Nginx/Caddy ở ngoài cung cấp HTTPS. Cấu hình `ALLOWED_ORIGINS` đúng domain, `COOKIE_SECURE=true`, `APP_ENV=production`, `DEMO_SEED=false`, ML và LLM thật. Production từ chối khởi động nếu còn demo AI/seed hoặc token ML quá ngắn.
+Cần CSV train/validation/test chung gồm `comment_text` và sáu cột 0/1: `toxic`, `severe_toxic`, `obscene`, `threat`, `insult`, `identity_hate`. Không tự random split thay protocol giảng viên; không tune trên test. API giới hạn 1000 ký tự, tokenizer kiểm tra số token; không âm thầm cắt text hoặc loại mẫu không khai báo.
 
-- PostgreSQL: chuyển `DATABASE_URL` và `WORKER_DATABASE_URL` sang DB riêng/managed, dùng TLS theo nhà cung cấp, sao lưu định kỳ; chạy migrations trước khi triển khai.
-- Redis: chuyển `REDIS_URL` sang endpoint riêng; không public Redis. Dùng `rediss://` và xác minh TLS khi nhà cung cấp yêu cầu.
-- ML: chạy container CPU trước, đo tải rồi mới cấp GPU. `ML_URL` trỏ service private; token nội bộ riêng. Model artifacts mount read-only. Có thể lưu bundle trên object storage rồi tải về volume trước khi khởi động, không cần registry cho MVP.
-- Secrets: lấy từ secret manager hoặc biến môi trường server, không đưa `.env` vào image/Git. Session không nằm trong localStorage; cookie HttpOnly có thời hạn 24 giờ.
-- LLM: chỉ worker được phép gọi outbound; API key không xuất hiện trong React. Không cung cấp quyền sửa nội dung cho LLM.
-- Tạo admin thật bằng `python -m backend.create_admin`; tài khoản demo chỉ phục vụ local. Cần thêm quy trình reset mật khẩu/email verification trước khi mở đăng ký công khai.
+```powershell
+.\.venv\Scripts\python.exe training/train.py --mode baseline --train data/train.csv --validation data/validation.csv --test data/test.csv --output artifacts/baseline-v2
+.\.venv\Scripts\python.exe -m pip install -r requirements-ml.txt
+.\.venv\Scripts\python.exe training/train.py --mode distilbert --train data/train.csv --validation data/validation.csv --test data/test.csv --output artifacts/distilbert-v1 --epochs 3 --batch-size 8
+.\.venv\Scripts\python.exe scripts/model_release.py verify artifacts/current
+```
 
-## Giới hạn hiện tại
+Training ghi config/seed/dependency/provenance, model/tokenizer, labels, thresholds, split hashes, metrics và checksum. Chọn checkpoint/threshold bằng validation. `validation_targets_met=true` không chứng minh test đạt. Chỉ nạp artifact tin cậy; joblib có thể thực thi mã khi load.
 
-- Demo không chứng minh chất lượng ML/LLM; cần dữ liệu, model, API key và đánh giá thực tế để hoàn thành phần thực nghiệm.
-- Chế độ native SQLite + DB worker dành cho phát triển, không thay kiểm thử PostgreSQL/Celery thực tế.
-- Rate limiting hiện ở bộ nhớ từng API process; cần shared store/reverse-proxy khi scale nhiều replica.
-- Một report hợp lệ tạm giữ nội dung theo workflow chốt; có dedupe và rate limit nhưng vẫn cần cơ chế chống lạm dụng khi mở cho nhiều người thật.
-- Các danh sách mine/queue/audit/notifications đã có offset/limit và bộ lọc; chưa có full-text search/index chuyên dụng cho quy mô lớn. Feed/favorites vẫn giới hạn theo màn hình hiện tại.
-- Chưa có email, push notification, upload media, full social network, tài khoản tổ chức, reset password, tự retrain hoặc phạt khóa tài khoản.
-- Bộ migration đầu tiên tạo schema từ ORM hiện tại; các thay đổi schema tiếp theo phải dùng Alembic revision mới, không sửa revision 001 đã áp dụng.
+Phát hành bằng `model_release.py prepare <bundle> --output <new-directory>` rồi chọn `MODEL_BUNDLE_DIR` cho Compose SQLite/production hoặc `MODEL_DIR` cho native. Compose PostgreSQL mặc định mount `artifacts/current`. Dừng API/dispatcher/worker/ML trước đổi release, khởi động lại đồng bộ; không ghi đè file trong bundle đang phục vụ. Rollback trỏ về release cũ và kiểm tra workflow. `seal` chỉ dành cho bundle legacy đã tin cậy chưa có checksum, không dùng để bỏ qua artifact bị sửa.
 
-## Tài liệu kỹ thuật đã đối chiếu
+## 7. Backup, production và bàn giao
 
-- Claude structured outputs: https://platform.claude.com/docs/en/build-with-claude/structured-outputs
-- Celery tasks và idempotency: https://docs.celeryq.dev/en/stable/userguide/tasks.html
-- Hugging Face Transformers: https://huggingface.co/docs/transformers/tasks/sequence_classification
-- Bản PDF chốt của nhóm là nguồn yêu cầu chức năng; mã nguồn không tự công nhận đã đạt chỉ tiêu định lượng.
+```powershell
+.\.venv\Scripts\python.exe scripts/sqlite_backup.py backup --source data/safespace.db --output backups/snapshot-01.db
+.\.venv\Scripts\python.exe scripts/sqlite_backup.py restore --source backups/snapshot-01.db --output data/restored-01.db
+.\.venv\Scripts\python.exe scripts/package_source.py --output ../outputs/SafeSpace-release-01.zip --model artifacts/current
+```
+
+Backup API lấy dữ liệu WAL đã commit; restore chỉ vào file mới, kiểm tra integrity/FK, SHA-256 và counts. Chạy migration/health/workflow trên môi trường khôi phục trước khi chuyển sang dùng. Package có tùy chọn kèm bundle verified, loại `.env`/DB/logs; dataset và kết quả đánh giá bàn giao riêng có hash.
+
+<details>
+<summary>Production HTTPS trên một host</summary>
+
+`compose.production.yml` dùng Caddy → Nginx → API, model/broker/worker private, SQLite trên **volume production mới**. Cần máy chủ Docker, DNS trỏ về host, cổng 80/443 và `.env` riêng với `PUBLIC_DOMAIN` (hostname không có scheme), `ACME_EMAIL`, `MODEL_BUNDLE_DIR`, `ML_MODE=baseline`, token nội bộ ≥32 ký tự, Gemini key/model hợp lệ.
+
+```powershell
+docker compose -f compose.production.yml config --quiet
+docker compose -f compose.production.yml up --build -d
+docker compose -f compose.production.yml exec api python -m backend.create_admin
+```
+
+Cấu hình bật Secure cookie/HTTPS origins, không seed demo, tắt đăng ký public, dùng Redis rate limit chung và log rotation. Cấp thêm tài khoản bằng `backend.manage_user`; reset password/email verification tự phục vụ cần hoàn thiện trước khi mở đăng ký public. Model DistilBERT cần ML build target `transformer` và dependency đúng bundle.
+
+Theo dõi API/ML health và `/api/ops` bằng admin để xem backlog/pending/lease hết hạn. Đặt quota/ngân sách Gemini ở provider; ứng dụng chưa tự chặn theo USD. Lên lịch backup ra ngoài host, giữ source/image/model cũ; rollback code/model không tự rollback schema.
+
+Backup volume production bằng `exec api python scripts/sqlite_backup.py backup --source /app/data/safespace.db --output /app/data/backup-01.db`, sau đó dùng `docker compose -f compose.production.yml cp` đưa file ra kho backup. Không dùng DB/tài khoản demo trên Internet. Nghiệm thu login/logout, cookie/quyền, routing, brief, decision/appeal, restart và restore trên HTTPS thật.
+
+</details>
+
+## 8. Việc còn lại
+
+Xem [PLAN.md](PLAN.md): Người 1 phụ trách Backend/tích hợp/vận hành; Người 2 ML/dữ liệu; Người 3 LLM/policy; Người 4 Frontend/QA/nghiệm thu. Ưu tiên hiện tại là dataset/policy chung, evaluator, integration/fault/race, CI và bằng chứng chất lượng. Chưa cần viết lại chức năng đã có hoặc biến MVP thành mạng xã hội đầy đủ.
+
+Các báo cáo audit/deploy/validation cũ đã được hợp nhất vào hai tài liệu này; lịch sử chi tiết vẫn có trong Git tại `f228a73`.
