@@ -1,8 +1,19 @@
 # SafeSpace
 
-Ứng dụng local theo bản chốt kiến trúc Chủ đề 2 / Nhóm 4. React + TypeScript, FastAPI, ML Inference riêng, PostgreSQL, Redis, Celery, worker tạo brief, huấn luyện và lưu model theo phiên bản.
+Ứng dụng theo bản chốt kiến trúc Chủ đề 2 / Nhóm 4: React + TypeScript, FastAPI, ML Inference riêng, Redis/Celery và worker tạo brief. Môi trường hiện tại dùng baseline và Gemini thật với SQLite local; PostgreSQL là topology trong bản kiến trúc và cấu hình Compose mặc định.
 
-Các bước setup còn thiếu, checklist ML/Claude thật, tiêu chí nghiệm thu localhost và lộ trình domain: xem [PLAN.md](PLAN.md).
+Phân chia code chức năng và đánh giá: [PLAN.md](PLAN.md). Chạy local, phát hành model, backup/restore và production HTTPS: [DEPLOYMENT.md](DEPLOYMENT.md). Kết quả kiểm tra theo từng lần: [VALIDATION.md](VALIDATION.md).
+
+## Các chức năng vừa hoàn thiện
+
+- ML response được kiểm tra đủ sáu scores, content/model/threshold/mode và fingerprint release; lỗi chuyển review thủ công, không publish như phân tích thành công.
+- Bình luận của tôi, queue, thông báo và audit có phân trang; tìm/lọc trên server. Thông báo mở trực tiếp comment của chủ sở hữu, kể cả comment cũ cần appeal. API `/api/decisions` tra cứu actor/action/reason/policy version.
+- Gửi lại sau lỗi mạng giữ idempotency key; brief rỗng hoặc HIDE không có evidence/policy match bị từ chối. Kiểm tra này không thay đánh giá ý nghĩa brief.
+- Snapshot brief có report/appeal context, lý do và quyết định được khiếu nại; provider/model/prompt được pin theo job. Lịch sử brief có nhãn hiện hành/hết hiệu lực; thiếu policy vẫn review thủ công được.
+- Model bundle có checksum, startup inference và đối chiếu dependency được khai báo; training có seed/config/provenance và chọn checkpoint DistilBERT trên validation. Chưa huấn luyện DistilBERT vì thiếu splits chung.
+- Migration mới `003`, công cụ SQLite backup/restore, đóng gói source kèm model, quản lý tài khoản qua CLI và production HTTPS với Redis rate limit dùng chung.
+
+Admin được phép review như moderator. `assigned_to` ghi người mở case gần nhất, không cấp khóa độc quyền; moderator/admin khác vẫn được xử lý bằng optimistic version check. Quyết định cuối cùng luôn do người có quyền gửi.
 
 ## Chạy ngay trên Windows
 
@@ -12,11 +23,13 @@ Yêu cầu Python 3.12 và Node.js 22 trở lên. Từ thư mục này:
 .\Start-Local.ps1
 ```
 
+Launcher dùng `requirements-lock-windows.txt` để cài đúng phiên bản thư viện, tránh lỗi không tương thích với model đã lưu. Chạy nền bằng `.\Start-Local.ps1 -Detach`; dừng bằng `.\Start-Local.ps1 -Stop`.
+
 Nếu PowerShell chặn script, chạy trực tiếp các lệnh tương đương, không cần đổi execution policy:
 
 ```powershell
 python -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe -m pip install -r requirements-lock-windows.txt
 cd frontend
 npm.cmd ci
 cd ..
@@ -104,6 +117,50 @@ docker compose -f compose.yml -f compose.ml.yml up --build -d
 
 Có `training/split.py` để chia ngẫu nhiên 80/10/10 cho thử nghiệm phát triển. **Không dùng thay protocol giảng viên** và cần kiểm tra support nhãn hiếm. Chỉ tải model artifact từ nguồn tin cậy vì joblib chứa dữ liệu có thể thực thi khi nạp.
 
+## Chạy AI thật và giữ SQLite local
+
+Model baseline trong `artifacts/current` là model đã huấn luyện. Đặt `ML_MODE=baseline`, `MODEL_DIR=./artifacts/current`; SQLite vẫn lưu dữ liệu thật trên máy, không phải mock.
+
+Để tạo brief thật bằng Gemini, tạo key tại [Google AI Studio](https://aistudio.google.com/apikey), rồi điền trực tiếp trên máy:
+
+```dotenv
+ML_MODE=baseline
+MODEL_DIR=./artifacts/current
+LLM_PROVIDER=gemini
+GEMINI_API_KEY=your-key
+GEMINI_MODEL=gemini-3.6-flash
+DEMO_SEED=false
+```
+
+Chọn model tài khoản của bạn truy cập được; có thể đổi `GEMINI_MODEL`. Không gửi key vào chat hoặc Git. `DEMO_SEED=false` dừng tạo dữ liệu/tài khoản mẫu ở các lần khởi động sau; không xóa dữ liệu đã có. `APP_ENV=development` vẫn phù hợp khi chạy trên localhost với HTTP.
+
+```powershell
+.\Start-Local.ps1 -Stop
+.\Start-Local.ps1 -Detach
+# Gửi một brief với dữ liệu giả lập để kiểm tra API thật; dùng quota/API cost của tài khoản.
+.\.venv\Scripts\python.exe scripts/check_ai.py --provider gemini --check-llm
+```
+
+Lệnh check không sửa DB hoặc `.env`. Nếu chưa có key, nó báo `NOT_CONFIGURED` và không gọi LLM. Kiểm tra kết nối không chứng minh đạt chất lượng brief 90%. Brief demo cũ giữ nguyên trong lịch sử; tạo/mở case mới để kiểm tra provider thật. Test E2E hiện tại kiểm tra brief demo, vì vậy chạy nó trên môi trường test riêng khi app dùng Gemini.
+
+`JOB_MODE=local` thực thi job nền thật bằng dispatcher đọc DB, nhưng không dùng Redis/Celery. Muốn nghiệm thu đúng các component C4/C5 phải chạy Redis và Celery; Compose đầy đủ hiện dùng PostgreSQL. Không cần chuyển lên cloud để dùng ML/LLM thật.
+
+### Redis và Celery thật với SQLite
+
+Đã có `compose.sqlite.yml` để chạy baseline, Gemini, Redis, Celery, API và frontend, cùng SQLite trong `data/safespace.db`. Chỉ worker nhận Gemini key. File này cố định AI thật và tắt seed; nó không tạo PostgreSQL và không chuyển dữ liệu ra cloud. SQLite không cung cấp role DB riêng để giới hạn quyền worker như PostgreSQL.
+
+Sau khi điền Gemini key/model, mở Docker Desktop và chờ engine sẵn sàng:
+
+```powershell
+.\Start-Local.ps1 -Stop
+docker compose -f compose.sqlite.yml up --build -d
+docker compose -f compose.sqlite.yml ps
+```
+
+Web ở **http://localhost:8080**, API vẫn ở **http://localhost:8000/docs**. Không chạy đồng thời bản native vì hai bản dùng chung cổng và SQLite. Tài khoản/dữ liệu hiện có được giữ trong thư mục `data`; dữ liệu mẫu cũ không tự biến thành dữ liệu người dùng thật. Dừng bằng `docker compose -f compose.sqlite.yml down`.
+
+Cấu hình này cần kiểm thử tích hợp trên Docker sau khi engine và key sẵn sàng; xác nhận file Compose hợp lệ chưa có nghĩa đã xác nhận provider hoặc worker chạy thành công.
+
 ## Kết nối Claude
 
 Điền trên máy trong `.env`, không gửi key vào chat hoặc frontend:
@@ -169,7 +226,7 @@ Giữ frontend và API cùng origin, ví dụ `https://community.example.com` v�
 - Chế độ native SQLite + DB worker dành cho phát triển, không thay kiểm thử PostgreSQL/Celery thực tế.
 - Rate limiting hiện ở bộ nhớ từng API process; cần shared store/reverse-proxy khi scale nhiều replica.
 - Một report hợp lệ tạm giữ nội dung theo workflow chốt; có dedupe và rate limit nhưng vẫn cần cơ chế chống lạm dụng khi mở cho nhiều người thật.
-- Dashboard/queue có giới hạn 50/100/200 bản ghi; chưa có tìm kiếm toàn văn hoặc phân trang lớn.
+- Các danh sách mine/queue/audit/notifications đã có offset/limit và bộ lọc; chưa có full-text search/index chuyên dụng cho quy mô lớn. Feed/favorites vẫn giới hạn theo màn hình hiện tại.
 - Chưa có email, push notification, upload media, full social network, tài khoản tổ chức, reset password, tự retrain hoặc phạt khóa tài khoản.
 - Bộ migration đầu tiên tạo schema từ ORM hiện tại; các thay đổi schema tiếp theo phải dùng Alembic revision mới, không sửa revision 001 đã áp dụng.
 

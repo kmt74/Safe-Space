@@ -131,5 +131,8 @@
     "train": "ed5716e5bc7c27d989ed1f3f508abf4a7c11a80dcba2116f7a2364a89b27230c",
     "validation": "8234ae8abf68b309820b88f241756751d79d03ac2f6909f4c13a3d45a18a98fa",
     "test": "62eaae518fd4d866a7ee9148307a73afacd04c32319b604fe53c4ab200d1f2ad"
+  },
+  "artifact_sha256": {
+    "model.joblib": "938a45282f7231e12d4c4d2ee861125df193f6ac94cdd6b9593d55a8c6eeb71a"
   }
 }

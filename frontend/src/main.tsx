@@ -49,6 +49,14 @@ function Badge({ value }: { value: string }) {
     return <span className={'threads-badge ' + value.toLowerCase()}>{statusLabel[value] || value}</span>;
 }
 
+function Pager({ page, count, size = 50, busy, change }: { page: number; count: number; size?: number; busy: boolean; change: (page: number) => void }) {
+    return <nav className="threads-pagination" aria-label="Phân trang">
+        <button className="threads-secondary-pill" disabled={busy || page === 0} onClick={() => change(page - 1)}>Trang trước</button>
+        <span>Trang {page + 1}</span>
+        <button className="threads-secondary-pill" disabled={busy || count < size} onClick={() => change(page + 1)}>Trang sau</button>
+    </nav>;
+}
+
 function ThreadCard({
     c,
     own = false,
@@ -235,6 +243,15 @@ function App() {
     const [policy, setPolicy] = useState<Item | null>(null);
     const [notifications, setNotifications] = useState<Item[]>([]);
     const [audit, setAudit] = useState<Item[]>([]);
+    const [pages, setPages] = useState<Record<string, number>>({});
+    const [ownDetail, setOwnDetail] = useState<Item | null>(null);
+    const [briefHistory, setBriefHistory] = useState<Item[]>([]);
+    const [mineStatus, setMineStatus] = useState('');
+    const [mineQuery, setMineQuery] = useState('');
+    const [priority, setPriority] = useState('');
+    const [auditQuery, setAuditQuery] = useState('');
+    const [auditActor, setAuditActor] = useState('');
+    const [auditEvent, setAuditEvent] = useState('');
 
     const [text, setText] = useState('');
     const [topic, setTopic] = useState('General discussion');
@@ -253,6 +270,11 @@ function App() {
 
     const [composeModalOpen, setComposeModalOpen] = useState(false);
     const textareaRef = useRef<HTMLTextAreaElement>(null);
+    const pendingSubmission = useRef<{ user: string; text: string; key: string } | null>(null);
+    const submitting = useRef(false);
+    const page = (key: string) => pages[key] || 0;
+    const changePage = (key: string, value: number) => setPages(prev => ({ ...prev, [key]: value }));
+    const pageQuery = (key: string) => `offset=${page(key) * 50}&limit=50`;
 
     const canReview = user && ['admin', 'moderator'].includes(user.role);
 
@@ -279,12 +301,13 @@ function App() {
             })
         ];
         if (user) tasks.push(
-            api('/comments/mine').then(setMine),
+            api('/comments/mine?' + pageQuery('mine') + '&status=' + encodeURIComponent(mineStatus) + '&q=' + encodeURIComponent(mineQuery)).then(setMine),
             api('/comments/favorites').then(setFavorites),
-            api('/notifications').then(setNotifications)
+            api('/notifications?' + pageQuery('notifications')).then(setNotifications)
         );
-        if (canReview) tasks.push(api('/stats').then(setStats), api('/cases?status=' + queueType).then(setCases));
-        if (user?.role === 'admin') tasks.push(api('/audit').then(setAudit));
+        if (user && ownDetail) tasks.push(api('/comments/' + ownDetail.id).then(setOwnDetail));
+        if (canReview) tasks.push(api('/stats').then(setStats), api('/cases?status=' + queueType + '&' + pageQuery('cases') + '&q=' + encodeURIComponent(search) + (priority ? '&priority=' + priority : '')).then(setCases));
+        if (user?.role === 'admin') tasks.push(api('/audit?' + pageQuery('audit') + '&q=' + encodeURIComponent(auditQuery) + '&actor_id=' + encodeURIComponent(auditActor) + '&event=' + encodeURIComponent(auditEvent)).then(setAudit));
 
         const results = await Promise.allSettled(tasks);
         const failed = results.find(r => r.status === 'rejected');
@@ -292,8 +315,23 @@ function App() {
     }
 
     useEffect(() => {
-        if (ready) void refresh();
-    }, [ready, user?.id, queueType]);
+        const timer = setTimeout(() => { if (ready) void refresh(); }, 200);
+        return () => clearTimeout(timer);
+    }, [ready, user?.id, queueType, pages, search, priority, mineQuery, mineStatus, auditQuery, auditActor, auditEvent]);
+
+    useEffect(() => {
+        setOwnDetail(null); setSelected(null); setPages({});
+        pendingSubmission.current = null;
+    }, [user?.id]);
+
+    useEffect(() => {
+        if (!selected) { setBriefHistory([]); return; }
+        let alive = true;
+        api('/cases/' + selected.id + '/briefs?' + pageQuery('briefs'))
+            .then(result => { if (alive) setBriefHistory(result); })
+            .catch(e => { if (alive) setError(e.message); });
+        return () => { alive = false; };
+    }, [selected?.id, selected?.context_version, selected?.brief?.status, pages.briefs]);
 
     useEffect(() => {
         if (!selected || selected.status === 'CLOSED') return;
@@ -333,6 +371,7 @@ function App() {
     function nav(t: string) {
         setTab(t);
         setSelected(null);
+        setOwnDetail(null);
         setError('');
         setMenu(false);
         void refresh();
@@ -342,6 +381,7 @@ function App() {
         await action(async () => {
             const result = await api('/cases/' + c.id + '/open', 'POST');
             setSelected(result);
+            changePage('briefs', 0);
             setReason('');
         });
     }
@@ -362,12 +402,27 @@ function App() {
     }
 
     async function postComment() {
+        if (submitting.current || !user) return;
+        submitting.current = true;
         await action(async () => {
-            const c = await api('/comments', 'POST', { text, language: 'en' }, { 'Idempotency-Key': crypto.randomUUID() });
+            const value = text.trim();
+            if (!pendingSubmission.current || pendingSubmission.current.user !== user.id || pendingSubmission.current.text !== value) {
+                pendingSubmission.current = { user: user.id, text: value, key: crypto.randomUUID() };
+            }
+            const c = await api('/comments', 'POST', { text: value, language: 'en' }, { 'Idempotency-Key': pendingSubmission.current.key });
+            pendingSubmission.current = null;
             setText('');
             setComposeModalOpen(false);
             setToast(c.status === 'PUBLISHED' ? 'Bình luận của bạn đã được đăng.' : 'Đã lưu bình luận và chuyển đến hàng đợi kiểm duyệt.');
             await refresh();
+        });
+        submitting.current = false;
+    }
+
+    async function openOwnComment(id: string) {
+        await action(async () => {
+            const c = await api('/comments/' + id);
+            setOwnDetail(c); setTab('mine'); setSelected(null);
         });
     }
 
@@ -520,11 +575,11 @@ function App() {
                             type="button"
                             className="threads-switch-auth-btn"
                             onClick={() => {
-                                setRegister(!register);
+                                if (health.registration_enabled !== false) setRegister(!register);
                                 setError('');
                             }}
                         >
-                            {register ? 'Đã có tài khoản? Đăng nhập' : 'Chưa có tài khoản? Đăng ký'}
+                            {health.registration_enabled === false ? 'Đăng ký công khai hiện đang tắt' : register ? 'Đã có tài khoản? Đăng nhập' : 'Chưa có tài khoản? Đăng ký'}
                         </button>
 
                         {health.ml_mode === 'demo' && (
@@ -759,6 +814,18 @@ function App() {
                     {/* VIEW: MINE */}
                     {tab === 'mine' && (
                         <div className="threads-feed-view">
+                            <div className="threads-review-toolbar">
+                                <input aria-label="Tìm bình luận của tôi" placeholder="Tìm nội dung…" value={mineQuery} onChange={e => { setMineQuery(e.target.value); changePage('mine', 0); setOwnDetail(null); }} />
+                                <select aria-label="Trạng thái bình luận" value={mineStatus} onChange={e => { setMineStatus(e.target.value); changePage('mine', 0); setOwnDetail(null); }}>
+                                    <option value="">Tất cả trạng thái</option>
+                                    {Object.entries(statusLabel).filter(([key]) => !['OPEN', 'CLOSED'].includes(key)).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+                                </select>
+                            </div>
+                            {ownDetail && <div className="threads-card-panel">
+                                <button className="threads-subtle-link" onClick={() => setOwnDetail(null)}>Đóng chi tiết từ thông báo</button>
+                                <ThreadCard c={ownDetail} own user={user} onAppeal={comment => setModal({ type: 'appeal', comment })} onToast={setToast} onLikeToggle={handleLikeToggle} />
+                                {ownDetail.decisions?.map((d: Item) => <p key={d.id}>{d.action}: {d.reason}</p>)}
+                            </div>}
                             <div className="threads-feed-frame">
                                 <div className="threads-feed-list">
                                     {mine.length ? (
@@ -783,6 +850,7 @@ function App() {
                                         </div>
                                     )}
                                 </div>
+                                <Pager page={page('mine')} count={mine.length} busy={busy} change={p => changePage('mine', p)} />
                             </div>
                         </div>
                     )}
@@ -930,13 +998,13 @@ function App() {
                                         <div className="threads-segmented-group">
                                             <button
                                                 className={queueType === 'open' ? 'active' : ''}
-                                                onClick={() => setQueueType('open')}
+                                                onClick={() => { setQueueType('open'); changePage('cases', 0); }}
                                             >
                                                 Đang chờ
                                             </button>
                                             <button
                                                 className={queueType === 'closed' ? 'active' : ''}
-                                                onClick={() => setQueueType('closed')}
+                                                onClick={() => { setQueueType('closed'); changePage('cases', 0); }}
                                             >
                                                 Đã xử lý
                                             </button>
@@ -948,10 +1016,17 @@ function App() {
                                                 aria-label="Tìm case"
                                                 placeholder="Tìm bình luận…"
                                                 value={search}
-                                                onChange={e => setSearch(e.target.value)}
+                                                onChange={e => { setSearch(e.target.value); changePage('cases', 0); }}
                                             />
                                         </label>
 
+                                        <select aria-label="Lọc trạng thái case" value={queueType} onChange={e => { setQueueType(e.target.value); changePage('cases', 0); }}>
+                                            <option value="open">Tất cả đang chờ</option><option value="closed">Đã đóng</option>
+                                            {['OPEN', 'UNDER_REVIEW', 'NEEDS_MORE_REVIEW', 'APPEALED'].map(value => <option key={value} value={value}>{statusLabel[value]}</option>)}
+                                        </select>
+                                        <select aria-label="Lọc ưu tiên" value={priority} onChange={e => { setPriority(e.target.value); changePage('cases', 0); }}>
+                                            <option value="">Mọi ưu tiên</option>{[3, 2, 1].map(value => <option key={value} value={value}>P{value}</option>)}
+                                        </select>
                                         <button className="threads-secondary-pill" onClick={() => void refresh()}>
                                             Làm mới
                                         </button>
@@ -970,7 +1045,6 @@ function App() {
                                             </thead>
                                             <tbody>
                                                 {cases
-                                                    .filter(c => c.comment.text.toLowerCase().includes(search.toLowerCase()))
                                                     .map(c => (
                                                         <tr key={c.id}>
                                                             <td>
@@ -1008,6 +1082,7 @@ function App() {
                                             </div>
                                         )}
                                     </div>
+                                    <Pager page={page('cases')} count={cases.length} busy={busy} change={p => changePage('cases', p)} />
                                 </>
                             ) : (
                                 <div className="threads-review-detail-grid">
@@ -1094,7 +1169,15 @@ function App() {
                                                 </span>
                                             </div>
 
-                                            {!selected.brief || ['QUEUED', 'RUNNING', 'RETRY'].includes(selected.brief.status) ? (
+                                            {!selected.brief ? (
+                                                <div className="threads-empty-card compact">
+                                                    <p>{selected.brief_unavailable_reason === 'POLICY_UNAVAILABLE' ? 'Chưa có policy để tạo brief.' : selected.status === 'CLOSED' ? 'Case đã đóng; xem các brief trước ở lịch sử.' : 'Brief chưa được yêu cầu.'} Bạn vẫn có thể review thủ công.</p>
+                                                    {selected.policy && selected.status !== 'CLOSED' && <button className="threads-secondary-pill" disabled={busy} onClick={() => void action(async () => {
+                                                        await api('/cases/' + selected.id + '/brief', 'POST');
+                                                        setSelected(await api('/cases/' + selected.id));
+                                                    })}>Tạo brief</button>}
+                                                </div>
+                                            ) : ['QUEUED', 'RUNNING', 'RETRY'].includes(selected.brief.status) ? (
                                                 <div className="threads-empty-card">
                                                     <span className="threads-spinner" />
                                                     <h3>Đang tạo brief…</h3>
@@ -1160,6 +1243,17 @@ function App() {
                                                     </button>
                                                 </div>
                                             )}
+                                        </div>
+
+                                        <div className="threads-card-panel">
+                                            <h3>Lịch sử brief</h3>
+                                            {briefHistory.length ? briefHistory.map(job => <details className="threads-details" key={job.id}>
+                                                <summary>{job.is_current ? 'Hiện hành' : 'Hết hiệu lực'} · {job.status} · {date(job.created)}</summary>
+                                                <p>{job.provider} / {job.model} · {job.prompt_version}</p>
+                                                <p>{job.result?.summary || job.error || job.status}</p>
+                                                {job.result && <pre>{JSON.stringify(job.result, null, 2)}</pre>}
+                                            </details>) : <p>Chưa có brief.</p>}
+                                            <Pager page={page('briefs')} count={briefHistory.length} busy={busy} change={p => changePage('briefs', p)} />
                                         </div>
 
                                         {selected.status !== 'CLOSED' && (
@@ -1321,6 +1415,7 @@ function App() {
                                             <div className="threads-notif-body">
                                                 <p>{n.message}</p>
                                                 <small>{date(n.created)}</small>
+                                                <button className="threads-subtle-link" disabled={busy} onClick={() => void openOwnComment(n.comment_id)}>Xem bình luận</button>
                                             </div>
                                         </div>
                                     ))
@@ -1331,6 +1426,7 @@ function App() {
                                     </div>
                                 )}
                             </div>
+                            <Pager page={page('notifications')} count={notifications.length} busy={busy} change={p => changePage('notifications', p)} />
                         </div>
                     )}
 
@@ -1340,9 +1436,14 @@ function App() {
                             <div className="threads-hero-banner">
                                 <span className="threads-eyebrow">ACCOUNTABILITY</span>
                                 <h1 className="threads-hero-heading">Lịch sử hệ thống</h1>
-                                <p className="threads-hero-subheading">200 sự kiện gần nhất, lưu cùng thay đổi nghiệp vụ.</p>
+                                <p className="threads-hero-subheading">Tra cứu lịch sử theo người xử lý, sự kiện và lý do.</p>
                             </div>
 
+                            <div className="threads-review-toolbar">
+                                <input aria-label="Lọc audit theo actor" placeholder="Actor ID" value={auditActor} onChange={e => { setAuditActor(e.target.value); changePage('audit', 0); }} />
+                                <input aria-label="Lọc audit theo sự kiện" placeholder="Sự kiện" value={auditEvent} onChange={e => { setAuditEvent(e.target.value); changePage('audit', 0); }} />
+                                <input aria-label="Tìm lý do trong audit" placeholder="Lý do xử lý" value={auditQuery} onChange={e => { setAuditQuery(e.target.value); changePage('audit', 0); }} />
+                            </div>
                             <div className="threads-table-wrapper">
                                 <table className="threads-table">
                                     <thead>
@@ -1371,6 +1472,7 @@ function App() {
                                     </tbody>
                                 </table>
                             </div>
+                            <Pager page={page('audit')} count={audit.length} busy={busy} change={p => changePage('audit', p)} />
                         </div>
                     )}
                 </main>

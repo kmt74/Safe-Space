@@ -1,7 +1,7 @@
 FROM python:3.12-slim AS app
 WORKDIR /app
-COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
+COPY requirements.txt requirements-lock-linux.txt ./
+RUN pip install --no-cache-dir -r requirements-lock-linux.txt
 COPY backend backend
 COPY ml_service ml_service
 COPY migrations migrations

@@ -2433,3 +2433,7 @@ input, textarea, select {
     justify-content: center;
   }
 }
+/* Navigation for server-side paginated lists. */
+.threads-pagination { display: flex; align-items: center; justify-content: center; gap: 12px; padding: 20px 8px; flex-wrap: wrap; }
+.threads-review-toolbar input, .threads-review-toolbar select { max-width: 100%; min-width: 0; padding: 9px; border: 1px solid #dedede; border-radius: 10px; background: transparent; color: inherit; }
+.threads-details pre { max-width: 100%; overflow-wrap: anywhere; white-space: pre-wrap; }

@@ -28,7 +28,9 @@ class FakeML:
         if self.error:raise httpx.ConnectError('offline')
         text=json['text'].lower();scores={l:.03 for l in LABELS}
         if 'idiot' in text:scores['insult']=.9;scores['toxic']=.9
-        return httpx.Response(200,json={'scores':scores,'model_version':'demo-rules-v1','mode':'demo'},request=httpx.Request('POST',url))
+        from backend.releases import fingerprint
+        config=services.release_config()
+        return httpx.Response(200,json={'scores':scores,'model_version':'demo-rules-v1','threshold_version':config['threshold_version'],'release_id':fingerprint(config),'content_version':json['content_version'],'inference_ms':1.0,'mode':'demo'},request=httpx.Request('POST',url))
 
 @pytest.fixture(autouse=True)
 def isolated(monkeypatch):
