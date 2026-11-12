@@ -1,237 +1,149 @@
-# Kế hoạch hoàn thiện SafeSpace
+# PLAN — Hoàn thiện SafeSpace với 4 người
 
-Cập nhật: **12/11/2026**. Repo `D:\Workspace\Safe-Space`, nhánh `kmt`. Snapshot audit nền tại HEAD `ba6208e` được lưu ở [READINESS_REVIEW.md](READINESS_REVIEW.md); trạng thái sau sửa code nằm ở bảng dưới và [VALIDATION.md](VALIDATION.md). Kế hoạch này thay bản ngày 30/10/2026. [EVALUATION_PLAN.md](EVALUATION_PLAN.md) là thiết kế đánh giá và snapshot cũ ngày 06/11, không dùng làm trạng thái hiện tại.
+**Cập nhật: 12/11/2026 · Nhánh làm việc: `kmt` · Nền code: `7baec88`, đã merge `main` tại `f228a73`.** Chưa có tên thành viên nên dùng Người 1–4. [README.md](README.md) là nguồn duy nhất cho kiến trúc, cách chạy và trạng thái kiểm chứng; file này chỉ giữ việc còn lại và phân công.
 
-## Trạng thái phần code sau triển khai ngày 12/11/2026
+## 1. Mục tiêu và điểm xuất phát
 
-Các bảng A–G phía dưới giữ mô tả phạm vi và gate nghiệm thu. Trạng thái triển khai mới nhất được cập nhật riêng ở đây; có code/test không có nghĩa đã đạt các chỉ tiêu chất lượng thực nghiệm.
+Hoàn thành yêu cầu trong **CHỦ ĐỀ 2 (1).docx** và **Báo cáo kiến trúc SafeSpace — Chủ đề 2 — Nhóm 4.pdf** đã được nhóm cung cấp: FR-01–FR-09, REQ-01–REQ-07, C1–C9, luồng F01–F14 và các assumptions. Tài liệu gốc không kèm repo; không tự đặt thêm ngưỡng F1 hoặc recall nhãn hiếm thành yêu cầu chính thức.
 
-| Phần phát triển | Trạng thái hiện tại |
+**Không làm lại:** các sửa ML contract, idempotency, comment cũ/appeal, phân trang, context/history/pinning brief, checksum/startup, migration 003, backup/release/package CLI và Compose production đã có. Nền kiểm chứng là 41 pytest + 3 browser mock tests và build qua; vẫn phải mở rộng tích hợp, fault/race và đánh giá chất lượng.
+
+**Các khoảng thiếu quyết định:**
+
+| Khoảng thiếu | Việc phải hoàn tất |
 | --- | --- |
-| A01–A04 | Đã triển khai strict ML contract/version, truy cập comment cũ + ownership, brief nonblank/evidence và UI retry giữ idempotency key |
-| A05 + phần release C06 | Đã có checksum/fingerprint, cache manifest theo process, ML startup inference, kiểm tra dependency được khai báo và công cụ prepare/verify release. Quy trình rollback đã mô tả; chưa chạy chiến dịch rollback runtime toàn stack |
-| B01–B03 | Đã có context report/appeal, pin provider/model/prompt, API/UI lịch sử brief và unavailable state; giữ lịch sử legacy, không giả gán prompt cũ |
-| Phần triển khai B04 | Giữ semantics hiện tại: admin được review; assigned_to là người mở gần nhất, không độc quyền. CAS/version vẫn quyết định request được ghi |
-| B05 | API/UI phân trang mine/queue/audit/notifications, tìm/lọc queue/mine/audit; API decisions lọc actor/action/reason/policy version |
-| Phần phát triển C03/C04 | Training có seed/learning-rate/provenance, kiểm tra input trước train và checkpoint selection trên validation; **chưa train/tune DistilBERT thật** vì chưa có CSV/splits chung |
-| Phần triển khai E04 | Thêm revision 003 cho index, không sửa revision lịch sử; công cụ backup/restore SQLite chống ghi đè. Upgrade 002 → 003 và round-trip restore được kiểm tra |
-| E07 | Không đổi sang PostgreSQL; tách role DB vẫn ngoài phạm vi exception SQLite đã chọn |
-| F04/F05 | README/quy trình deploy/release/backup được cập nhật; công cụ đóng gói có tùy chọn kèm model đã verify và SHA-256 |
-| Phần triển khai G | Có Compose production độc lập, Caddy HTTPS, Secure cookies/origins, DB volume sạch, chỉ worker nhận Gemini key, Redis rate limit, ops endpoint và CLI cấp tài khoản/đổi mật khẩu. Chưa triển khai host/domain thật; chưa có email/reset password tự phục vụ, đăng ký public bị tắt |
+| ML | Chốt dataset/splits, evaluator độc lập, train DistilBERT thật và so sánh baseline; recall test baseline lưu 83,97% chưa đạt 85% |
+| LLM | Policy/rubric/case set chung, batch runner, số đo latency/token/cost và hai người chấm ý nghĩa brief |
+| Hệ thống | Stack test riêng, lỗi phân tán, transaction đồng thời, restore/rollback có workflow và benchmark đúng phạm vi |
+| Nghiệm thu | CI, E2E backend thật, manual–assisted study, matrix yêu cầu→bằng chứng và clean install |
+| Kiến trúc/production | Giữ SQLite theo yêu cầu; ghi ngoại lệ C7. Host/domain và PostgreSQL chỉ mở theo điều kiện bên dưới |
 
-Kiểm thử hồi quy đi kèm thay đổi nằm trong `tests/test_product_hardening.py`, `tests/test_gemini.py` và `frontend/e2e/product.spec.ts`. Kết quả chạy cụ thể ở [VALIDATION.md](VALIDATION.md); hướng dẫn vận hành ở [DEPLOYMENT.md](DEPLOYMENT.md). Các evaluator, benchmark campaign, human ratings và user study thuộc nhóm đánh giá vẫn chưa thực hiện trong đợt code này.
+**Phân loại:** phát triển model/sửa ứng dụng/vận hành là *code chức năng*; evaluator/test/benchmark/CI là *code đánh giá*; chấm brief và user study là *đánh giá cần người*. Có code không đồng nghĩa tiêu chí chất lượng đã đạt.
 
-## Tách công việc phát triển và công việc đánh giá
+## 2. Phân công và ranh giới chỉnh sửa
 
-Hai bảng dưới đây là cách phân công lại các ticket A–G; không tạo thêm phạm vi công việc. Một ticket có cả sửa sản phẩm và kiểm chứng được tách theo đầu ra. **Script đánh giá và test tự động vẫn là code, nhưng thuộc nhóm đánh giá vì không cung cấp chức năng cho người dùng.**
+| Người | Vai trò | Khu vực chính | Bàn giao |
+| --- | --- | --- | --- |
+| **1** | Backend, tích hợp & vận hành | Backend lifecycle/DB, integration fixtures, Compose test, migration, recovery/deploy | Stack test + fault/race/restore/rollback reports |
+| **2** | ML & dữ liệu | `training/`, `ml_service/`, ML evaluator, model bundle | Protocol/split hashes + evaluator + DistilBERT + comparison |
+| **3** | LLM & policy | `jobs.py`, `brief_config.py`, brief schema/runner/rubric | Policy/cases + checks/ratings + availability/latency/cost |
+| **4** | Frontend, QA & nghiệm thu | Frontend/E2E, CI, benchmark, acceptance/study | CI/E2E + performance/user-study + hồ sơ cuối |
 
-### Nhóm 1 — Code chức năng, phát triển model và vận hành
+Mỗi ticket có một người chủ trì theo nhóm dưới. Người 1 và 4 là hai người chấm brief đề xuất, chấm độc lập sau khi hiểu policy; Người 2 phân xử bất đồng nếu đủ chuyên môn, nếu không thì mời moderator/đại diện policy. Người 3 tổ chức và tổng hợp, không lấy tự chấm của người viết prompt làm bằng chứng duy nhất.
 
-Đầu ra là ứng dụng/model chạy đúng, xử lý đủ nghiệp vụ và có thể cài đặt, vận hành. Code chính nằm ở `backend/`, `frontend/`, `ml_service/`, `training/`, `migrations/` và cấu hình khởi chạy/deploy.
+### Người 1 — Backend, tích hợp & vận hành
 
-| Hạng mục cần hoàn thiện | Ticket gốc | Đầu ra của nhóm phát triển |
+**Mục tiêu:** chứng minh workflow đúng khi component lỗi hoặc có thao tác đồng thời. Ước lượng **3–5 ngày công local**, không gồm deploy/PostgreSQL.
+
+| Ticket | Công việc cụ thể | Đầu ra và điều kiện hoàn tất | Phụ thuộc |
+| --- | --- | --- | --- |
+| **BE-01 · P1** | Dựng stack test riêng: API, ML HTTP, SQLite, Redis, Celery và LLM HTTP mock. Tách env/fixtures khỏi unit tests đang ép demo | Đề xuất `compose.test.yml`, `tests/integration/`; chạy được submit→case→job→brief, tự setup/cleanup DB/queue riêng; không dùng dữ liệu ứng dụng hoặc key trả phí | Làm ngay; Người 4 dùng cho CI/E2E |
+| **BE-02 · P1** | Fault injection: ML down/slow/schema sai; policy thiếu; Redis down/restart; worker chết sau claim; LLM 429/503/timeout/JSON sai; DB lỗi trước/sau commit | Mỗi ca có expected invariant, kết quả và bằng chứng. Comment đã xác nhận lưu không mất; ML lỗi không tự publish; manual review vẫn dùng được; retry/lease/dedupe hồi phục hữu hạn. Lỗi có fix + regression | BE-01; Người 3 phối hợp provider mock |
+| **BE-03 · P1** | Barrier tests cho decision–decision, policy–decision, report–decision; bổ sung quyền/ownership/action/stale/closed/appeal lặp và trace versions | Kiểm tra bằng transaction đồng thời, không thay bằng request tuần tự. Chỉ request hợp lệ thắng; dữ liệu/status/decision/audit/notification nhất quán; actor/reason/content/model/threshold/policy truy vết được | BE-01; Người 4 nối acceptance |
+| **BE-04 · P1** | Fresh install + upgrade revision lịch sử; restore rồi chạy workflow; model mismatch, offline–HTTP parity và rollback code/model trên stack riêng | Có runbook/report; release không trộn model/tokenizer/threshold; restore/rollback xong đăng bài→review→decision được. Không chỉ kiểm tra counts hoặc checksum | BE-01; bắt đầu bằng baseline, hoàn tất với bundle ML-04 |
+| **BE-05 · P3, có điều kiện** | Dùng Compose production hiện có trên host/domain đã chọn; tài khoản thật, quota/monitoring, lịch backup ra ngoài host, rollback deploy | HTTPS login/logout/routing/brief/decision/appeal/quyền/restart/restore qua; không dùng DB/tài khoản demo; người vận hành được chỉ định | Sau nghiệm thu local + có host/domain/ngân sách |
+| **BE-06 · Có điều kiện** | Nếu cần đúng C7 PostgreSQL: tách migration owner/API runtime/worker role, kiểm tra grants và workflow trên PostgreSQL thật | Worker không thể sửa comments/decisions; có test quyền DB thực. Nếu giữ SQLite thì ghi giới hạn/ngoại lệ được chấp nhận, không tuyên bố đạt role PostgreSQL | Chỉ thực hiện khi nhóm chọn phạm vi PostgreSQL |
+
+**Việc đầu tiên:** BE-01 và danh sách invariants của BE-02/03. Khi backend lỗi từ QA/LLM, Người 1 sửa lifecycle/transaction; người báo lỗi giữ ca hồi quy và xác nhận lại.
+
+### Người 2 — ML & dữ liệu
+
+**Mục tiêu:** có model được tự huấn luyện, so sánh tái hiện được và kết luận trung thực. Ước lượng **4–7 ngày công**, chưa gồm chờ dataset/GPU.
+
+| Ticket | Công việc cụ thể | Đầu ra và điều kiện hoàn tất | Phụ thuộc |
+| --- | --- | --- | --- |
+| **ML-01 · P1** | Lấy đúng train/validation/test chung; chốt nguồn, schema, nhãn 0/1, -1, duplicate/overlap, overlength/language và support nhãn hiếm | Đề xuất `evaluation/data_protocol.json` + validator; split hashes/counts/coverage/exclusions; lỗi dữ liệu phải báo rõ, không âm thầm đổi split/loại mẫu | Viết validator ngay; chạy thật chờ dataset/protocol |
+| **ML-02 · P1** | Viết `scripts/evaluate_model.py` chỉ nạp bundle và đọc test, không train/tune; xuất predictions từng mẫu | Metrics tái tính được, lưu model/data/threshold/config hash; any-toxic recall, ML-review rate, P/R/F1/support/FN theo nhãn, macro/micro-F1 và non-toxic FPR. Synthetic data chỉ test công cụ | Schema ML-01; chưa cần đợi train xong |
+| **ML-03 · P1** | Fine-tune DistilBERT bằng pipeline hiện có; chọn hyperparameter/checkpoint và thresholds trên validation, ghi experiment config | Bundle model/tokenizer thật; seed/command/dependency/hardware/code revision; model/threshold đóng băng trước test cuối. Không dùng checkpoint toxicity sẵn thay tự fine-tune | Dataset/protocol ML-01 + CPU/GPU |
+| **ML-04 · P1** | Đánh giá baseline–DistilBERT cùng protocol; slices quote/negation/identity trung tính/obfuscation/sarcasm/ngắn–dài; phân tích FP/FN và high-risk labels | `ml_metrics.json`, `predictions.csv`, comparison/error report; chọn release có hash/lineage, bàn giao Người 1 kiểm tra parity/rollback. FAIL vẫn phải giữ trong báo cáo | ML-02/03; phối hợp BE-04 |
+
+**Quy tắc ML:** đạt khi any-toxic recall ≥85% **và** ML-review ≤30% trên cùng test chung. ML-review offline là tỷ lệ bị ngưỡng gắn cờ; workload thực còn gồm fallback/report/appeal/re-review, phải báo riêng. Không tune trên test; nếu test đã dùng để phát triển thì ghi nhận và thống nhất lại protocol cuối. Không tự thay split chung bằng `training/split.py`.
+
+**Việc đầu tiên:** thu thập splits/protocol và viết evaluator. Khi còn chờ dữ liệu, hoàn thiện validator/evaluator bằng fixtures; không tạo số nghiệm thu bằng dữ liệu giả.
+
+### Người 3 — LLM & policy
+
+**Mục tiêu:** đo brief có căn cứ, phù hợp policy và hỗ trợ moderator; không đồng nhất schema pass với chất lượng. Ước lượng **3–5 ngày công**, chưa gồm lịch chấm/chờ policy.
+
+| Ticket | Công việc cụ thể | Đầu ra và điều kiện hoàn tất | Phụ thuộc |
+| --- | --- | --- | --- |
+| **LLM-01 · P1** | Chốt policy/version/clause IDs và case set: abuse/threat, safe-but-reported, quotation, identity trung tính, ML failure, appeal, injection | Đề xuất `evaluation/brief_cases.jsonl`, `evaluation/brief_rubric.json`; mỗi ca có source/context, evidence/policy/action tham chiếu hoặc tập action chấp nhận được; định nghĩa mẫu số/coverage trước chạy | Bản nháp làm ngay; nghiệm thu chờ policy chung |
+| **LLM-02 · P1** | Viết `scripts/evaluate_briefs.py`: dry-run/mock, batch thật có budget cap; lưu mọi attempt, thành công/lỗi, schema/quote/clause checks và config pin | `brief_checks.jsonl` + raw results; không loại âm thầm ca fail/stale/retry. Đo pipeline bằng job; direct-provider probe được ghi riêng | LLM-01 + harness BE-01 |
+| **LLM-03 · P1** | Thu thập/bổ sung timestamps cho queue wait, processing từng attempt, total latency/retry; usage tokens, availability và chi phí | Model/prompt/policy/context versions + usage/timing report. Thiếu usage ghi UNKNOWN, không coi là 0; công thức giá có nguồn/ngày. Nếu cần đổi schema, thêm migration mới; budget chốt trước gọi batch | LLM-02; Người 1 review instrumentation |
+| **LLM-04 · P2** | Pilot rubric, hai người chấm độc lập; sửa rubric trước freeze; chạy bộ nghiệm thu, phân xử bất đồng và tổng hợp | Ratings/adjudication, agreement, tỷ lệ phù hợp, unsupported important claims và loại lỗi; availability báo riêng. Không dùng LLM judge chưa hiệu chuẩn thay người chấm | LLM-01/02/03 + lịch người chấm |
+
+**Rubric tối thiểu:** phân biệt quan sát/nhận định; quote chính xác và liên quan; policy match đúng; không bịa intent/history/context; suggested action thận trọng; thể hiện điều chưa chắc chắn. Report/appeal là lời khai chưa xác minh, không mặc nhiên là sự thật.
+
+**Quy tắc LLM:** brief phù hợp ≥90% theo định nghĩa/mẫu số đã chốt, không có khẳng định quan trọng thiếu căn cứ trong tập nghiệm thu. Công bố riêng schema/quote/clause validity, semantic quality và availability. Cỡ mẫu 100–200 có thể dùng để lập ngân sách ban đầu, không phải chuẩn bắt buộc hay bảo đảm chất lượng.
+
+**Việc đầu tiên:** policy/cases/rubric và runner mock; giữ provider Gemini hiện có. Người 1/4 chấm, Người 3 tổ chức và tổng hợp.
+
+### Người 4 — Frontend, QA & nghiệm thu
+
+**Mục tiêu:** có CI, phép đo đúng và bộ bằng chứng chứng minh lợi ích sử dụng. Ước lượng **4–6 ngày công**, chưa gồm tuyển/lịch moderator study.
+
+| Ticket | Công việc cụ thể | Đầu ra và điều kiện hoàn tất | Phụ thuộc |
+| --- | --- | --- | --- |
+| **QA-01 · P1** | CI pytest + frontend build + ba mock browser tests; thêm integration job khi stack sẵn sàng | Đề xuất `.github/workflows/ci.yml`; clean checkout chạy được, không cần key thật; unit/mock/integration tách mode, giữ JUnit/Playwright reports | Làm ngay; integration chờ BE-01 |
+| **QA-02 · P1** | E2E backend thật trên stack riêng: submit→routing→case→brief→decision→notification→appeal; quyền, stale, comment cũ, unavailable và mobile | Case-by-case reports; sửa `workflow.spec.ts` theo mode, không đợi template demo khi dùng Gemini. Real-provider smoke chạy tùy chọn; không ghi test lên DB người dùng | BE-01; Người 1 xử lý backend lỗi |
+| **QA-03 · P1** | Sửa `scripts/benchmark.py`: full submit HTTP tới routing đã commit; phân nhóm ML success/fallback/pending/4xx/429/5xx/transport/JSON error | p50/p95/p99, throughput, sample count/error rate theo nhóm; không gộp mọi 201 là ML success. Có length/concurrency/warm-up/rate-limit/config | Người 1 chốt response/invariants; làm sớm |
+| **QA-04 · P2** | Đo cold/warm, độ dài input và concurrency theo môi trường chung; chạy nhiều lượt; brief đo riêng | `latency.json` + report có phần cứng/network/model/config và lỗi. Routing p95 ≤3 giây hoặc FAIL rõ; không dùng duration dashboard làm HTTP end-to-end | QA-03; code/model/policy đã freeze |
+| **QA-05 · P2** | Thiết kế và chạy moderator manual–assisted study với quyết định tham chiếu; cân bằng thứ tự và tránh học lại cùng case | Thời gian/ca, độ đúng/lỗi nghiêm trọng, workload, tỷ lệ sửa/bác AI; mô tả người tham gia/cỡ mẫu/hạn chế. Không tự đặt mức cải thiện thành yêu cầu của đề | Protocol làm ngay; chạy chờ cases/policy/người tham gia |
+| **QA-06 · P1** | Tạo `evaluation/acceptance.csv` từ đầu; nhận evidence của 3 người, hoàn thiện sơ đồ/README/PLAN, clean install và package cuối | Mỗi FR/REQ/component/flow/assumption có test/run/report hoặc giới hạn; source/model/config/hash cùng phiên bản; không tính “có code” là PASS nghiệm thu | Làm matrix ngay; đóng sau các báo cáo |
+
+**Việc đầu tiên:** QA-01, skeleton acceptance matrix và QA-03. Người 4 tổng hợp evidence, không tự làm lại nghiên cứu ML/LLM của Người 2/3. Sửa UI trong phạm vi lỗi được test phát hiện, không mở thêm feature mạng xã hội.
+
+## 3. Những đầu vào phải chốt
+
+| Đầu vào / quyết định | Chủ trì | Phải có trước | Khi chưa có |
+| --- | --- | --- | --- |
+| Dataset/splits/common protocol | Người 2 + đại diện nhóm/giảng viên | ML-03 và ML-04 | Vẫn viết validator/evaluator; chưa train/đánh giá ML thật |
+| Policy/expected decisions | Người 3 + moderator/đại diện nhóm | LLM-04 và QA-05 | Không tự coi policy seed là policy chung |
+| Môi trường/tải đo | Người 1 + 4 | QA-04 và campaign cuối | Chốt CPU/RAM/GPU/network, concurrency, warm-up, input length, rate limit và cách tính lỗi |
+| Ngân sách/model LLM | Người 3 | Batch provider thật | Chạy mock/dry-run được; chưa gọi batch khi chưa chốt budget/quota |
+| Hai người chấm, người phân xử, moderator tham gia | Người 3 lo chấm; Người 4 lo study | LLM-04/QA-05 | Chưa kết luận đạt semantic quality/user value |
+| Ngoại lệ SQLite so với C7 PostgreSQL | Người 1 ghi nhận; đại diện nhóm chốt yêu cầu nghiệm thu | Chốt báo cáo kiến trúc | Mặc định giữ SQLite; chỉ mở BE-06 nếu cần PostgreSQL. Không tuyên bố đã có quyền DB riêng |
+| Host/domain/chi phí/người vận hành | Người 1 | BE-05 | Không chặn nghiệm thu local; production đăng ký public vẫn tắt |
+
+## 4. Thứ tự phối hợp
+
+| Mốc | Công việc song song | Điều kiện bàn giao |
 | --- | --- | --- |
-| Kiểm tra response ML và nội dung brief | A01, A03 | Chặn sai version/scores và brief rỗng; xử lý lỗi đúng luồng |
-| Comment cũ, appeal và gửi lại khi mất mạng | A02, A04 | Phân trang/chi tiết có kiểm tra ownership; giữ idempotency key qua retry |
-| Context, metadata và lịch sử brief | B01–B03 | Appeal đủ lý do/quyết định tham chiếu; đúng provider/model/prompt; xem được lịch sử và trạng thái unavailable |
-| Luồng xử lý và màn hình quản trị | Phần triển khai B04, B05 | Chốt/sửa semantics quyền admin, assignment và chuyển trạng thái; phân trang/lọc queue, audit, notification |
-| Huấn luyện và cấu hình model dùng trong sản phẩm | Phần phát triển C03, C04 | Fine-tune DistilBERT; chọn checkpoint/hyperparameter/threshold trên validation, đóng băng trước đánh giá cuối |
-| Tích hợp và phát hành model | A05, phần triển khai C06 | Bundle/manifest đồng bộ, kiểm tra startup, checksum và cơ chế rollback |
-| Migration, khôi phục và quyền DB | Phần triển khai E04, E07 nếu áp dụng | Bổ sung/sửa migration, công cụ backup/restore; cấu hình role nếu chọn PostgreSQL. Giữ ngoại lệ SQLite hiện tại |
-| Cài đặt, tài liệu và triển khai web | F04, phần đóng gói F05, phần triển khai G | README/sơ đồ khớp code; source và artifacts bàn giao được; production config, HTTPS, secrets, monitoring và backup |
+| **M1 — Chuẩn bị** | Người 1 BE-01/invariants; Người 2 ML-01/02; Người 3 LLM-01/runner mock; Người 4 QA-01/03/acceptance | Owner/inputs/protocol rõ; harness và tool skeleton có thể review. Ghi đầu vào thiếu, không chờ thụ động |
+| **M2 — Công cụ và model ứng viên** | Fault/race; evaluator + train; LLM instrumentation/pilot rubric; E2E và benchmark | Stack/runners chạy, model/prompt ứng viên có version; lỗi có ticket và chủ sửa |
+| **M3 — Freeze và đo cuối** | ML-04, LLM-04, BE-04, QA-04/05; hai người chấm độc lập | Freeze code/model/threshold/prompt/policy/cases trước chạy; kết quả PASS/FAIL/NOT_RUN có evidence, không trộn các phiên bản |
+| **M4 — Bàn giao** | QA-06, package/clean install; BE-05 chỉ khi có host | Bản nguồn/artifact/config khớp báo cáo; lỗi chặn đã xử lý hoặc giới hạn được chấp nhận |
 
-**Huấn luyện/cải thiện model là phát triển ML**, không phải phép đo chất lượng. Kết quả của model sau huấn luyện phải được kiểm tra riêng ở nhóm 2. Các lỗi được phát hiện khi fault/load test cũng quay về nhóm 1 để sửa.
+Tổng ước lượng local **14–23 ngày công**, làm song song theo phụ thuộc. Không phải cam kết 14–23 ngày lịch; chưa gồm chờ dataset/policy, GPU, người tham gia hoặc deploy. Điều chỉnh sau M1; không chia đều theo số ticket.
 
-### Nhóm 2 — Kiểm thử, đo chất lượng và bằng chứng nghiệm thu
+## 5. Tiêu chí nghiệm thu và cách tính
 
-Đầu ra là test, công cụ đo, dữ liệu đánh giá và báo cáo chứng minh sản phẩm đáp ứng yêu cầu. Code nằm ở `tests/`, `frontend/e2e/`, các script đánh giá/benchmark và CI; case set/rubric/báo cáo theo các đường dẫn đề xuất ở từng mốc bên dưới. Không mặc định toàn bộ `scripts/` là đánh giá: script cài đặt/vận hành thuộc nhóm 1.
-
-| Hạng mục cần thực hiện | Ticket gốc | Bằng chứng cần có |
+| Nhóm yêu cầu | Cần chứng minh | Evidence chính / owner |
 | --- | --- | --- |
-| Test chức năng, quyền và workflow | Regression A01–A05/B01–B05, phần test B04, B06 | Đúng hành vi ở nhánh thành công/lỗi; ownership, appeal, lịch sử và audit; không có AI tự quyết định moderation |
-| Chuẩn bị dữ liệu/protocol | C01 | Dataset/splits có hash, kiểm tra trùng/leakage/nhãn, coverage và quy tắc đánh giá được chốt |
-| Đo chất lượng ML | C02, phần so sánh C03/C04, C05 | So sánh baseline–DistilBERT cùng protocol; recall, review rate, P/R/F1, FPR, FN và lát cắt khó; test giữ riêng khi tune |
-| Kiểm tra bundle và khả năng tái hiện | Phần kiểm chứng C06 | Clean-environment load, kết quả offline–HTTP khớp, lineage và rollback có bằng chứng |
-| Đánh giá Gemini Moderator Brief | D01–D04 | Bộ case/rubric, script gọi thật, checks tự động và hai người chấm; tỷ lệ phù hợp, thiếu căn cứ, availability, latency và chi phí |
-| Kiểm thử lỗi, đồng thời và phục hồi | E01–E04, phần kiểm chứng E07 | Stack test riêng; fault injection, race/rollback, migration/restore; kiểm chứng quyền DB nếu dùng PostgreSQL |
-| Đo hiệu năng hệ thống | E05–E06 | Benchmark đúng submit → routing đã commit; p50/p95/p99, throughput, error rate; phân biệt fallback và ML thành công |
-| Đánh giá lợi ích cho moderator | F01 | So sánh manual–assisted: thời gian, độ đúng, workload và tỷ lệ sửa/bác đề xuất AI |
-| Tự động hóa và báo cáo nghiệm thu | F02–F03, phần kiểm chứng F05/G | CI, E2E theo mode, clean-install/HTTPS smoke; mapping FR/REQ với PASS/FAIL/NOT_RUN và kết quả thô có version |
+| FR-01–09 / human oversight | Luồng đăng bài, sáu scores, routing, queue, brief, quyết định/lý do, appeal, truy vết và fallback có ca test thành công/lỗi/quyền. AI không tự quyết định cuối | Acceptance + E2E/integration / Người 1, 4 |
+| REQ-01/02 — ML | Recall ≥85% và ML-review ≤30% đồng thời trên test chung; báo per-label/slices/FN, baseline–DistilBERT và hash | Predictions/metrics/comparison / Người 2 |
+| REQ-03 — Brief | ≥90% phù hợp; không unsupported important claims trong tập nghiệm thu; availability và lỗi giữ riêng | Checks + human ratings/adjudication / Người 3, hai người chấm |
+| REQ-04–06 — Quyền/reliability/audit | Ownership/RBAC/version đúng, không mất dữ liệu đã xác nhận, retry/dedupe/recovery/restore; giới hạn SQLite được ghi rõ | Fault/race/restore reports / Người 1 |
+| REQ-07 — Hiệu năng | Routing p95 ≤3 giây trong môi trường/tải chung; report đủ lỗi/fallback/sample count, brief tách riêng | Latency/throughput/config / Người 4, hỗ trợ Người 1 |
+| Giá trị cho moderator | Manual–assisted có thời gian/độ đúng/workload và hạn chế mẫu | Study protocol/results / Người 4 |
+| C1–C9 / F01–F14 / assumptions | Topology/contract/sơ đồ khớp code; DistilBERT/C7 có trạng thái rõ; message `job_id`, snapshot, model loading/parity/rollback được kiểm chứng | Acceptance matrix + README / cả nhóm |
+| Public nếu thực hiện | HTTPS/quyền/cookie, workflow thật, restart/backup/restore trên host đích | Production smoke/runbook / Người 1, 4 |
 
-Đánh giá tự động bao gồm regression/API/E2E, metrics ML, checks brief, fault/race/restore và benchmark. Đánh giá ý nghĩa brief và giá trị sử dụng vẫn cần người chấm/người tham gia; schema pass hoặc CI xanh chưa thay thế được hai phần này.
+Trạng thái ticket: **TODO → DOING → REVIEW → DONE**, hoặc **WAITING_INPUT** kèm đầu vào/chủ cung cấp. Trạng thái phép đo: **PASS / FAIL / NOT_RUN**, có commit/run/scope. Tool có thể DONE trong khi chỉ tiêu chất lượng vẫn FAIL; không quy đổi test pass rate thành phần trăm chất lượng hệ thống.
 
-### Thứ tự phối hợp hai nhóm
+## 6. Bằng chứng và quy tắc bàn giao
 
-1. Nhóm phát triển sửa A01–A03 trước; mỗi sửa đổi kèm regression tương ứng ở nhóm đánh giá.
-2. Trong lúc hoàn thiện A04–A05/B, nhóm đánh giá chuẩn bị dataset/protocol, case/rubric, test stack và evaluator. Phần huấn luyện ML bắt đầu khi dữ liệu/protocol đã chốt.
-3. Chạy test tích hợp và đánh giá thử để tìm lỗi; sửa ứng dụng/model rồi chạy lại phần bị ảnh hưởng. Chỉ tune model/threshold bằng train/validation.
-4. Khi phiên bản code/model/policy đã chốt, chạy đánh giá cuối ML, LLM, reliability, hiệu năng và user study; tổng hợp tiêu chí đạt/chưa đạt. Triển khai public theo G sau nghiệm thu local.
+- Mỗi run dùng `logs/evaluation/<run_id>/` (bị bỏ qua Git): lưu ngày, commit/dirty state, dependencies/hardware, config và data/model/threshold/policy/prompt hashes; predictions, metrics, brief checks/ratings, latency, fault/race/restore, study và JUnit/Playwright reports. Không đưa key/cookie/DB hoặc dữ liệu cá nhân không cần thiết vào báo cáo chia sẻ.
+- Giữ **README + PLAN** là hai tài liệu hướng dẫn chính. Case/protocol/rubric/acceptance là assets có cấu trúc trong `evaluation/` theo các ticket đề xuất, không tạo thêm nhiều bản kế hoạch/audit lặp nhau. Snapshot audit cũ có trong Git tại `f228a73`.
+- Khi benchmark/fault/restore, dùng stack/DB/queue riêng; không ghi đè `artifacts/current`, splits hoặc DB ứng dụng. Chỉ gọi LLM thật trong run được cấu hình budget; CI không dùng key thật.
+- PR theo ticket, có phạm vi/code path và lệnh kiểm chứng. Gợi ý nhánh: `work/backend-reliability`, `work/ml-evaluation`, `work/llm-evaluation`, `work/qa-acceptance`, tạo từ bản base chung mới nhất của nhóm; chưa tự tạo các nhánh này.
+- Khi cùng sửa `jobs.py`, `schemas.py`, Compose hoặc manifest, thống nhất contract trước và review chéo Người 1/2/3 theo component. Lỗi quay về owner sửa; người viết test xác nhận hồi quy.
+- Sau khi sửa source/model/prompt/policy, chạy lại phần ảnh hưởng và ghi version; không giữ số của bản cũ như kết quả mới. Đóng ticket bằng commit/run/report link, cập nhật kết quả ngắn trong README và tiến độ trong PLAN.
 
-## Mục tiêu và thứ tự ưu tiên
+## 7. Checklist tuần làm việc đầu tiên
 
-Hoàn thành bài tập theo FR-01–FR-09, REQ-01–REQ-07, assumptions và tiêu chí giá trị người dùng. Ưu tiên tính đúng của workflow, bằng chứng chất lượng và khả năng tái hiện; triển khai domain là bước tiếp theo.
-
-- **P0:** sửa lỗi có thể áp dự đoán sai phiên bản, chấp nhận brief rỗng, hoặc làm tác giả không truy cập được nội dung cần appeal.
-- **P1:** hoàn thiện các nhánh nghiệp vụ, context/provenance, recovery và bộ dữ liệu/protocol để đánh giá hợp lệ.
-- **P2:** đo, cải thiện và báo cáo chất lượng ML/LLM/hiệu năng/giá trị người dùng theo cùng điều kiện nghiệm thu.
-- **P3:** chuẩn bị vận hành public và bảo trì sau khi có kết quả nghiệm thu local.
-
-Các bảng chi tiết mô tả yêu cầu hoàn tất của từng mốc; đối chiếu bảng trạng thái đầu tài liệu để biết phần code đã triển khai. Những file evaluator/rubric chưa có trong repo vẫn là **đề xuất**, không phải sản phẩm đánh giá đã hoàn tất.
-
-## Những việc đã có và không cần làm lại
-
-- [x] Baseline tự huấn luyện dạng TF-IDF word/char + Logistic Regression có bundle, sáu scores, manifest và thresholds.
-- [x] Baseline chạy được trong `.venv` và container với dependency đã khóa.
-- [x] Gemini thật qua adapter, key qua header, một lần gọi mỗi job attempt, kiểm tra response hoàn chỉnh; không fallback ngầm sang demo.
-- [x] API, ML riêng, Redis, Celery, dispatcher/outbox và SQLite local đang chạy.
-- [x] Có các luồng publish/hold, report, human decision, appeal, policy version, audit và notification.
-- [x] Có 27 unit/API/adapter/synthetic-training tests; chạy lại ngày 12/11 qua toàn bộ. Frontend build qua.
-- [x] Có smoke test thật ngày 06/11: ML → case → Redis/Celery → Gemini READY. Đây là bằng chứng tích hợp, không phải bằng chứng đạt chất lượng.
-
-Không còn cần xin lại API key, cài lại toàn bộ môi trường hoặc kết nối lại Gemini từ đầu. Các phần code cải tiến vẫn cần commit để clone nhánh remote tái hiện được working tree.
-
-## Các đầu vào phải chốt ngay
-
-| Đầu vào | Hiện tại | Việc cần chốt | Phụ trách đề xuất |
-| --- | --- | --- | --- |
-| Common dataset/split protocol | Không có CSV trong workspace; manifest có hash nhưng chưa tái xác minh | Nguồn, ID/hash train/validation/test, cách xử lý duplicate/-1/overlength/language và tập test cuối | ML/Data + đại diện nhóm |
-| Common moderation policy | DB đang dùng policy trùng seed | Policy, clause IDs, ngoại lệ, expected decisions và version dùng chung do giảng viên/hai nhóm xác nhận | LLM/Policy + moderator |
-| C3/C8 DistilBERT | Có code train, chưa có bundle/so sánh | Hoàn thành phương án trong PDF; mọi thay đổi giải pháp cần cập nhật đặc tả được chấp nhận | ML/Data |
-| Ngoại lệ SQLite | Đã được người dùng chọn cho môi trường hiện tại | Giữ và ghi rõ ngoại lệ C7, hoặc dùng PostgreSQL khi cần chứng minh đúng topology/quyền DB trong PDF | Backend + đại diện nhóm |
-| Người chấm và moderator | Chưa có hồ sơ đánh giá | Hai người chấm brief; người tham gia so sánh manual/assisted; tiêu chí xử lý bất đồng | LLM/Policy + QA |
-| Môi trường đo | Có localhost nhưng chưa có protocol tải | CPU/RAM, region/network, model, concurrency, warm-up, độ dài input, rate limit, ngân sách API | QA/Performance |
-
-Không tự thay protocol giảng viên bằng random split của `training/split.py`. Không sửa ngưỡng theo test hiện tại rồi công bố lại chính tập đó là đánh giá độc lập. Nếu kết quả test đã được dùng để phát triển tiếp, phải ghi nhận và chốt cách đánh giá cuối với giảng viên.
-
-## Mốc A Sửa lỗi tính đúng và quyền truy cập nội dung
-
-Ưu tiên thực hiện trước khi chạy đánh giá lớn. Tham chiếu G01–G04 trong báo cáo.
-
-| ID | Ưu tiên | Công việc và mã liên quan | Điều kiện hoàn tất |
-| --- | --- | --- | --- |
-| A01 | P0 | Response model nghiêm ngặt ở `backend/schemas.py`, dùng trong `services.analyze`; đối chiếu content/model/mode và inference timing | Reject missing/wrong version, boolean/NaN/Infinity/out-of-range/missing labels; retry giới hạn rồi UNANALYZED + case; response sai version không publish |
-| A02 | P0 | Phân trang/filter `comments/mine`, endpoint chi tiết theo ownership, điều hướng từ notification; UI không phụ thuộc 100 bản ghi gần nhất | Tác giả có hơn 100 comment vẫn tìm, xem trạng thái và appeal comment HIDDEN cũ; user khác không đọc được nội dung private |
-| A03 | P0 | Ràng buộc trường text brief có nội dung trong `schemas.py`; xác định yêu cầu evidence theo kiểu nhận định | Whitespace/empty summary hoặc assessment bị từ chối; quote/clause checks giữ nguyên; bình luận không vi phạm không bị buộc gắn một clause sai |
-| A04 | P1 | Giữ idempotency key cho một lần gửi comment ở `frontend/src/main.tsx` qua network retry | Server đã commit nhưng response mất, người dùng retry vẫn chỉ có một comment/prediction/audit submission |
-| A05 | P1 | Nạp manifest/release đồng bộ khi khởi động thay vì đọc lại trên từng comment; startup inference smoke và kiểm tra checksum/dependency | Artifact hỏng hoặc API–ML mismatch không phục vụ routing như thành công; rollback về bundle cũ có kiểm tra |
-
-**Gate A:** A01–A03 qua regression; không còn lỗi P0 đã biết. Các probe audit phải được chuyển thành regression tests có assertion hành vi đúng sau khi sửa. Không biến test “chấp nhận lỗi hiện tại” thành acceptance test.
-
-## Mốc B Hoàn thiện nghiệp vụ và truy vết
-
-| ID | Ưu tiên | Công việc | Điều kiện hoàn tất |
-| --- | --- | --- | --- |
-| B01 | P1 | Context builder cho review/report/appeal: reason, decision tham chiếu, dữ liệu tối thiểu cần thiết và version | Snapshot appeal chứa lý do và quyết định liên quan; xác định rõ đây là dữ liệu chưa xác minh; không thêm email/tên tác giả không cần thiết |
-| B02 | P1 | Pin provider/model/prompt config cho job, xử lý job backlog khi đổi provider và ghi actual provider | Job metadata phản ánh đúng lời gọi thực tế kể cả sau redeploy; request/job lặp không tạo kết quả có hiệu lực trùng |
-| B03 | P1 | History brief theo case/context với quyền moderator; UI policy-unavailable/brief-unavailable thay spinner vô hạn | Brief cũ tra cứu được và có nhãn hết hiệu lực; thiếu policy không chặn manual review và không hiện đang chạy mãi |
-| B04 | P1 | Hoàn chỉnh state transition tests và semantics assignment/admin | APPROVE/HIDE/MORE_REVIEW/UPHELD/OVERTURNED, sai action, stale/closed case, appeal lặp/ownership và lý do được kiểm tra; quyền admin và assigned_to có đặc tả |
-| B05 | P1 | Pagination cho queue/audit/notifications; lọc priority/status và tra cứu decision theo actor/reason/version | Không bị giới hạn cứng làm mất đường tiếp cận dữ liệu; case có thể xử lý và lịch sử dựng lại được |
-| B06 | P1 | Smoke/regression quyền và lịch sử | Mọi decision có actor có quyền, reason và content/model/threshold/policy versions; không có AI tự ghi decision/visibility |
-
-**Gate B:** FR-01–FR-09 có danh sách acceptance cases và mapping test. Những nhánh chưa chạy phải đánh dấu NOT_RUN; không dùng tên test làm bằng chứng nếu assertion chưa kiểm tra đủ hành vi.
-
-## Mốc C Dữ liệu, baseline và giải pháp ML đã chọn
-
-Khởi động thu thập dữ liệu ngay, có thể song song Mốc A/B. Đánh giá cuối cần source ổn định, protocol và policy đã chốt.
-
-| ID | Ưu tiên | Công việc | Sản phẩm và điều kiện hoàn tất |
-| --- | --- | --- | --- |
-| C01 | P1 | Viết data protocol và validator: schema, nhãn 0/1, duplicate/overlap, support nhãn hiếm, hash/seed, coverage/exclusions | `docs/data_protocol.md` và báo cáo kiểm tra split; cùng dataset/splits giữa các phương án và hai nhóm |
-| C02 | P1 | Evaluator độc lập nạp bundle đã chọn, không train hoặc tune lại: đề xuất `scripts/evaluate_model.py` | Metrics + predictions từng mẫu; hash/model/threshold/config được lưu; kết quả tái tính khớp trong dung sai đã chốt |
-| C03 | P1 | Fine-tune DistilBERT theo bản kiến trúc, chọn hyperparameter/checkpoint trên validation | Bundle model/tokenizer và experiment config; so sánh với baseline trên cùng protocol; không dùng checkpoint toxicity sẵn có thay tự fine-tune |
-| C04 | P2 | Chọn thresholds trên validation, xét đồng thời recall >=85% và ML-review <=30%; phân tích trade-off | Bảng validation, đường trade-off và test giữ riêng; không tự nâng ngưỡng để giảm queue mà bỏ qua FN |
-| C05 | P2 | Phân tích từng nhãn và lát cắt khó: quote, negation, identity trung tính, obfuscation, sarcasm, ngắn/dài | P/R/F1/support/FN theo nhãn, any-toxic recall, FPR; tập ca FP/FN và phân tích high-risk; không chỉ điểm tổng hợp |
-| C06 | P1 | Model release và tái hiện: weights hash, labels/order, thresholds, dữ liệu, dependency, train command/seed/hardware/code revision | Manifest có lineage, clean-environment load/inference, parity offline–HTTP và thử rollback; không trộn file của hai bundle |
-
-**Gate C:** có báo cáo baseline–DistilBERT, metrics và dự đoán từng mẫu có thể kiểm tra lại. Đạt mục tiêu khi recall any-toxic >=85% và review <=30% trên cùng test chung; nếu chưa đạt thì ghi FAIL rõ cùng phân tích, không đánh dấu hoàn tất mục tiêu chất lượng. Không tự đặt thêm mốc F1 hoặc recall nhãn hiếm không có trong đề.
-
-Mục tiêu hiện tại còn thiếu: recall test của bundle đang lưu là 83,97%; severe_toxic/threat/identity_hate có recall 71,24%/58,70%/61,03%, FN 44/19/53. Đây là số đọc từ manifest, chưa tái tính trên CSV.
-
-## Mốc D Đánh giá Moderator Brief thật
-
-| ID | Ưu tiên | Công việc | Sản phẩm và điều kiện hoàn tất |
-| --- | --- | --- | --- |
-| D01 | P1 | Chốt rubric và case set cùng policy/version: direct abuse, threat, safe-but-reported, quotation, identity trung tính, ML failure, appeal và injection | `evaluation/brief_cases.*`, `evaluation/brief_rubric.md`; evidence/clause/action tham chiếu hoặc tập action chấp nhận được |
-| D02 | P2 | Batch evaluator gọi provider thật có ngân sách đã chốt, lưu mọi lần lỗi/thành công | Đề xuất `scripts/evaluate_briefs.py`; lưu raw result trong vùng dữ liệu đánh giá, checks schema/quote/clause, model/prompt/config/version và trạng thái job |
-| D03 | P2 | Hai người chấm độc lập, xử lý bất đồng theo rubric | Tỷ lệ phù hợp, unsupported important claims, phân loại lỗi, agreement và adjudication; không lấy schema pass hoặc LLM judge chưa hiệu chuẩn thay người chấm |
-| D04 | P2 | Đo availability, queue wait/processing/total latency, retry và token/chi phí | Báo cáo cả provider fail, schema fail, stale và retry; chốt mẫu số trước khi chạy, không loại âm thầm ca thất bại |
-
-Điểm khởi đầu có thể dùng 100–200 case theo nhiều nhóm tình huống, điều chỉnh theo protocol/ngân sách và độ tin cậy cần báo cáo. Cỡ mẫu này là gợi ý thực nghiệm, không phải yêu cầu chính thức hoặc bảo đảm đạt mục tiêu.
-
-**Gate D:** >=90% brief được người chấm xác nhận phù hợp theo định nghĩa đã chốt, không có khẳng định quan trọng thiếu căn cứ trong tập nghiệm thu; công bố các lỗi/giới hạn và availability riêng. Một brief READY hoặc một quote đúng không đủ xác nhận gate.
-
-## Mốc E Reliability, concurrency và hiệu năng
-
-| ID | Ưu tiên | Công việc | Điều kiện hoàn tất |
-| --- | --- | --- | --- |
-| E01 | P1 | Tách integration fixtures/env khỏi `tests/conftest.py` vốn đang ép SQLite/demo; dựng stack test riêng với LLM HTTP mock | Chạy đúng API–ML HTTP–DB–Redis–Celery; không dùng DB ứng dụng để test crash/load; không gọi API trả phí trong CI |
-| E02 | P1 | Fault matrix: ML down/slow/schema sai; policy thiếu; Redis down/restart; worker chết sau claim; LLM 429/503/timeout/JSON sai; DB lỗi trước/sau commit | Comment đã xác nhận lưu không mất; không tự publish khi chưa phân tích; moderator vẫn xử lý khi brief lỗi; job retry/lease/dedupe hồi phục hữu hạn |
-| E03 | P1 | Barrier tests cho transaction đồng thời: decision–decision, policy–decision, report–decision; transaction rollback | Một winner đúng version, request cũ 409; decision/status/audit/notification nhất quán; không chỉ hai request tuần tự |
-| E04 | P1 | Migration fresh + upgrade DB revision lịch sử; backup/restore và model rollback vào môi trường riêng | Restore giữ comments/cases/decisions/appeals/audit; startup workflow sau restore qua; thêm revision mới thay việc sửa lịch sử tùy tiện |
-| E05 | P2 | Sửa benchmark đo toàn submit → routing đã commit; phân nhóm thành công ML/fallback/pending/4xx/429/5xx/transport | Không lấy p95 thấp do UNANALYZED làm kết luận ML nhanh; có p50/p95/p99, throughput, sample count và error rate |
-| E06 | P2 | Đo cold/warm, độ dài và concurrency theo môi trường chung; ghi rate limit và phần cứng | Routing p95 <=3 giây ở tải đã chốt; brief đo riêng; báo kết quả nhiều lượt và mọi cấu hình khác điều kiện chung |
-| E07 | P1 | Nếu dùng PostgreSQL để nghiệm thu topology: tách migration owner, API runtime và worker role; kiểm tra grants | Worker chỉ có quyền cần cho job/context, không sửa comments/decisions; tests chạy PostgreSQL thật |
-
-Với exception SQLite, E07 không phải lệnh tự đổi DB: phải ghi giới hạn về DB role và quy mô, và thống nhất acceptance của exception. Không tuyên bố SQLite đã chứng minh điều kiện quyền worker bằng role PostgreSQL.
-
-Không quy định một concurrency/cỡ mẫu tùy ý là chuẩn đề bài. Có thể bắt đầu smoke ở concurrency 1, rồi 5/10 nếu phù hợp phần cứng, tăng số mẫu và công bố rõ. Rate limit hiện tại 40 POST/phút/IP/endpoint cần cấu hình môi trường đo có kiểm soát để phân biệt 429 với lỗi hệ thống.
-
-**Gate E:** fault/race/restore campaign có kết quả theo từng invariant; latency có phép đo đúng phạm vi. Mọi FAIL/NOT_RUN được giữ nguyên trong báo cáo.
-
-## Mốc F Giá trị sử dụng và bàn giao nghiệm thu
-
-| ID | Ưu tiên | Công việc | Điều kiện hoàn tất |
-| --- | --- | --- | --- |
-| F01 | P2 | Thí nghiệm moderator manual vs assisted, case có quyết định tham chiếu; cân bằng thứ tự và tránh học lại cùng case | Thời gian/ca, độ đúng và lỗi nghiêm trọng, review workload, tỉ lệ sửa/bác AI; mô tả người tham gia và hạn chế mẫu |
-| F02 | P1 | CI pytest + frontend build + E2E mock/demo riêng; tách E2E real-provider tùy chọn | Một clean checkout chạy được bằng hướng dẫn; CI không dùng key thật; test hiện chỉ assert template demo được điều chỉnh theo từng mode |
-| F03 | P1 | Xuất báo cáo acceptance và hồ sơ thực nghiệm | Mỗi FR/REQ gắn test/metric/report; PASS/FAIL/NOT_RUN/BLOCKED có phạm vi, không chỉ checklist có code |
-| F04 | P1 | Đồng bộ README/PLAN/sơ đồ với Gemini, SQLite exception hoặc PostgreSQL, message contract job_id và release loading | Không còn hướng dẫn setup đã làm xong nằm trong danh sách việc chưa làm; topology/code/tài liệu khớp |
-| F05 | P1 | Commit source/config/tests/docs, bàn giao artifacts/dataset protocol riêng có hash; kiểm tra đóng gói không mang secrets | Clone remote và cài mới tái hiện được bản nghiệm thu; script package source hiện loại artifacts nên cần gói model hoặc hướng dẫn tải riêng |
-
-**Gate F:** có đủ bằng chứng chất lượng, hành vi và user value theo đề; có danh sách giới hạn được chấp nhận. Tài khoản giả lập và nội dung giả lập vẫn phù hợp phạm vi MVP; chưa cần biến thành mạng xã hội thật.
-
-## Mốc G Triển khai public sau nghiệm thu local
-
-Đây là nhánh kế hoạch phục vụ yêu cầu đưa lên web trước đó; không thay các gate C/D/E/F.
-
-- [ ] Chốt hosting/domain/ngân sách và topology triển khai; với SQLite cần ổ đĩa bền vững và một host phù hợp; nếu nhiều service/máy tách biệt thì đánh giá PostgreSQL.
-- [ ] Tạo Compose/config production riêng. `compose.sqlite.yml` đang cố định development, localhost origins và cookie không Secure; chỉ sửa `.env` chưa thay các override này.
-- [ ] HTTPS, cookie Secure, allowed origins đúng domain, proxy `/api`, tài khoản admin riêng và quản lý secrets chỉ ở server/worker.
-- [ ] Không đưa DB có mật khẩu demo đã công bố lên Internet; dùng DB production sạch hoặc thay/khóa các tài khoản demo theo quy trình có kiểm tra.
-- [ ] Giới hạn chi phí/quota Gemini, log không chứa secrets, monitoring lỗi/queue/backlog, shared rate limit khi scale, backup/restore và rollback deploy.
-- [ ] Nếu mở đăng ký công khai: chốt reset password/xác minh email, chống report lạm dụng và các vận hành cần thiết cho đối tượng người dùng thực tế.
-- [ ] Acceptance trên HTTPS: login/logout, submit/routing, Gemini brief, decision/appeal, restart/deploy không mất dữ liệu, không truy cập trái quyền.
-
-## Lịch triển khai đề xuất và phân công
-
-Ước lượng dưới đây là **ngày công kỹ thuật**, chưa phải lịch cam kết; không gồm chờ protocol/dataset, thời gian GPU và thu thập đánh giá người dùng.
-
-| Chặng | Trọng tâm | Phụ thuộc | Ước lượng khởi đầu |
-| --- | --- | --- | --- |
-| 1 | Chốt đầu vào, A01–A03 và regression | Repo hiện tại | 2–3 ngày công |
-| 2 | A04–A05 và B; chuẩn bị C/D/E datasets, fixtures | Có policy/protocol; làm song song chặng 1 được một phần | 3–5 ngày công |
-| 3 | C baseline–DistilBERT + evaluator; D brief/rubric/ratings | Dữ liệu/model/người chấm | ML 3–6, LLM 2–4 ngày công; có thể song song |
-| 4 | E fault/race/restore/performance và F01 user study | Workflow ổn định, model/provider config chốt | Reliability/perf 3–5 ngày công; study theo lịch người tham gia |
-| 5 | F02–F05 CI, báo cáo và clean-install handoff | Các bằng chứng trên | 1–2 ngày công; CI bắt đầu sớm |
-| 6 | G public deploy | Chốt hosting và acceptance local | Lập ước lượng sau khi chọn hosting |
-
-Bốn vai trò đề xuất cho nhóm: Backend/Integration, ML/Data, LLM/Policy, Frontend/QA. Hai người chấm brief có thể lấy từ các vai trò khác nhau nhưng cần độc lập khi chấm ban đầu. Cập nhật tiến độ bằng số ticket và gate đã có bằng chứng, không ước lượng “đã xong 90%” từ UI hoặc test pass.
-
-## Hồ sơ kết quả cần lưu
-
-Mỗi run có `run_id`, ngày, commit/working-tree snapshot, config, dependency versions, phần cứng và model/data/policy hashes. Dữ liệu thô riêng trong vùng đánh giá bỏ qua Git hoặc kho có quyền; repo giữ protocol, scripts và kết quả tổng hợp không chứa secrets/thông tin cá nhân không cần thiết.
-
-- `docs/data_protocol.md`, common policy/version và acceptance cases.
-- `ml_metrics.json`, `predictions.csv`, baseline–DistilBERT comparison, FP/FN slice report và experiment/model manifests.
-- `brief_checks.jsonl`, rubric, human ratings/adjudication, availability/token/cost/latency.
-- `fault_results.json`, concurrent transaction results, backup/restore/rollback evidence.
-- `latency.json`, workload/user-study results, JUnit/Playwright reports và acceptance matrix.
-- Source revision, clean-install guide, config mẫu và artifact hashes để bàn giao.
-
-## Việc nên bắt đầu ngay
-
-1. Chốt dataset/policy/protocol chung; cung cấp splits/checkpoint/log nếu nằm ở máy khác để tiếp tục train DistilBERT thật.
-2. Bổ sung evaluator độc lập, so sánh baseline–DistilBERT và bộ case/rubric brief.
-3. Dựng integration/fault/performance test environment và CI riêng; dùng regression mới làm nền, không coi là thay toàn bộ campaign.
-4. Chạy thực nghiệm, chấm brief và user study, rồi tổng hợp acceptance.
-5. Chọn host/domain/ngân sách; dùng cấu hình production đã có, kiểm tra HTTPS/backup/rollback trên môi trường đích trước khi mở sử dụng.
+- [ ] **Người 1:** stack test BE-01 chạy được, fault/race invariants đã review; quyết định ngoại lệ SQLite được ghi nhận.
+- [ ] **Người 2:** nguồn/splits/protocol có người xác nhận hoặc người cung cấp cụ thể; evaluator ML-02 có thể chạy trên fixtures và baseline.
+- [ ] **Người 3:** policy/rubric/cases bản nháp, lịch hai người chấm và budget đề xuất; runner mock lưu cả lỗi/thành công.
+- [ ] **Người 4:** CI cho tests/build hiện có, acceptance skeleton và benchmark đã sửa phân nhóm kết quả.
+- [ ] **Cả nhóm:** review chéo đầu ra M1, cập nhật blockers/chủ xử lý và lịch M2; không coi thiếu dữ liệu là lý do dừng mọi phần việc.
