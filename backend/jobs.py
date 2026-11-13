@@ -61,7 +61,7 @@ def generate(snapshot):
 
     if provider=='gemini':
         if not settings.gemini_api_key or not model: raise ValueError('LLM_NOT_CONFIGURED')
-        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+        url = f"{settings.gemini_api_base_url.rstrip('/')}/{model}:generateContent"
         payload = {
             "systemInstruction": {"parts": [{"text": SYSTEM_INSTRUCTION}]},
             "contents": [{"parts": [{"text": json.dumps(snapshot, ensure_ascii=False)}]}],

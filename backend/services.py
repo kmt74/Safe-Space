@@ -69,7 +69,7 @@ def analyze(comment_id):
         hit=[label for label in LABELS if scores and scores[label]>=config['thresholds'][label]]
         matched_clauses=[clause['id'] for clause in policy.clauses if set(clause.get('labels',[]))&set(hit)] if policy else []
         covered={label for clause in policy.clauses for label in clause.get('labels',[])} if policy else set()
-        if hit and not set(hit).issubset(covered): error='POLICY_LABEL_COVERAGE_MISSING'
+        if policy and hit and not set(hit).issubset(covered): error='POLICY_LABEL_COVERAGE_MISSING'
         if error:
             c.status='UNANALYZED'; case=ensure_case(db,c,error,3)
         elif hit:
