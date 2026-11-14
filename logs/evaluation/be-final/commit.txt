@@ -1,10 +1,12 @@
-﻿COMMIT: 7fc3ea2536e6bcd1a3b12cbb6e7f78aaf234746d
-BRANCH: main
+﻿COMMIT: 9b752915858a737819126348e8817c2679ce053b
+BRANCH: be-eval-final
 STATUS: CLEAN
-TIMESTAMP: 2026-11-14T21:48:50+07:00
-CHAIN: b3bd053 -> c99a21f -> 43b5f4f -> 8f9fbc9 -> 7fc3ea2
-TESTS: 97 passed, 2 warnings (165.83s)
-PG_ROLES: 6 passed (9.03s)
-REC04: 4 passed (5.36s)
-REC07: PASS - Bundle A 4a4350c09ffdc2d5709cbc53088afa8a821a6f87d7321decf020a22ce2895430 / Bundle B b5496dcb60577e5cfab3e24cad987a4191961f1bb928cbea2dbaf26d483f2d97
-SMOKE_PG: PASS - 9.962s
+TIMESTAMP: 2026-11-14T21:59:36+07:00
+BASE_CHAIN (main): b3bd053 -> c99a21f -> 43b5f4f -> 8f9fbc9 -> 7fc3ea2
+EVAL_COMMIT: 9b75291 (be-eval-final)
+TESTS (run on 7fc3ea2 main HEAD):
+  pytest -q full suite : 97 passed, 2 warnings, 165.83s
+  test_db_roles.py     : 6 passed, 9.03s
+  test_rec04_bundle_integrity.py : 4 passed, 5.36s
+  test_model_rollback.py : PASS - Bundle A 4a4350c09ffdc2d5709cbc53088afa8a821a6f87d7321decf020a22ce2895430 / Bundle B b5496dcb60577e5cfab3e24cad987a4191961f1bb928cbea2dbaf26d483f2d97
+  smoke_workflow.py    : PASS - 9.962s
