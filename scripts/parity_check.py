@@ -96,13 +96,25 @@ async def check(args):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--base-url', required=True, help='ML service base URL, e.g. http://localhost:8001')
-    parser.add_argument('--text', action='append', required=True, help='Text to compare; may be supplied more than once')
+    parser.add_argument('--text', action='append', default=[], help='Text to compare; may be supplied more than once')
+    parser.add_argument('--file', help='Path to a text file with one sample per line to compare')
     parser.add_argument('--output', default='parity.csv')
     parser.add_argument('--tolerance', type=float, default=1e-4)
     parser.add_argument('--timeout', type=float, default=10)
     args = parser.parse_args()
     if args.tolerance < 0 or args.timeout <= 0:
         parser.error('--tolerance must be non-negative and --timeout must be positive')
+    if args.file:
+        file_path = Path(args.file)
+        if not file_path.exists():
+            parser.error(f'File not found: {args.file}')
+        with file_path.open(encoding='utf-8') as f:
+            for line in f:
+                s = line.strip()
+                if s and not s.startswith('#'):
+                    args.text.append(s)
+    if not args.text:
+        parser.error('At least one --text or a non-empty --file must be provided')
     try:
         return asyncio.run(check(args))
     except (httpx.HTTPError, RuntimeError, ValueError, KeyError) as exc:
