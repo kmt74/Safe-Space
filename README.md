@@ -113,7 +113,15 @@ Test tự đăng ký author dùng một lần, đăng comment để ML tạo cas
 
 Fault-injection matrix (`tests/integration/test_fault_injection.py`) bao gồm ML down/slow/schema sai, thiếu policy, Redis stop/restart, worker chết sau claim, LLM 429/503/timeout/JSON sai và DB lỗi trước/sau commit. ML/LLM test controls chỉ bind loopback ở cổng 19001/19002; lease ngắn chỉ cấu hình cho Compose test. Các test xác nhận lỗi/fallback, manual review, tính toàn vẹn dữ liệu đã commit và retry/recovery.
 
-BE-03 race/state tests (`tests/integration/test_be03_races.py`) dùng hai HTTP requests đồng thời đồng bộ bằng barrier cho decision–decision, policy–decision và report–decision; kiểm tra status, versions, decision/audit/notification consistency, RBAC, ownership, stale/closed actions và appeal lặp. Kết quả gần nhất: integration 17 passed; suite thường 41 passed, 17 integration tests deselected.
+BE-03 race/state tests (`tests/integration/test_be03_races.py`) dùng hai HTTP requests đồng thời đồng bộ bằng barrier cho decision–decision, policy–decision và report–decision; kiểm tra status, versions, decision/audit/notification consistency, RBAC, ownership, stale/closed actions và appeal lặp. Kết quả gần nhất: SQLite integration 17 passed; suite mặc định 41 passed, 257 integration tests deselected (17 SQLite + 240 PostgreSQL parametrized cases).
+
+Để nghiệm thu lặp race trên PostgreSQL 16 cô lập, chạy:
+
+```powershell
+.\scripts\test-pg-races.ps1
+```
+
+Runner dùng Compose project và database test riêng, chạy 7 nhóm RACE-01–07 × 30 vòng cộng thêm 30 vòng kiểm tra tuần tự hai hướng của RACE-03 (240 ca), ghi kết quả vào `pg_races.txt` bằng UTF-8, rồi dừng stack và xóa volumes riêng đó. Kết quả gần nhất: **240 passed** trong 761,14 giây. RACE-03 xác nhận cả hai luồng tuần tự hợp lệ—report→approve và approve→report sau khi comment được publish—đồng thời vẫn kiểm tra request decision stale cạnh tranh report. Theo API hiện tại, hai request không thể cùng hợp lệ tại một trạng thái ban đầu: report yêu cầu comment `PUBLISHED` và chuyển sang `HELD`, còn decision yêu cầu case `OPEN`; vì vậy không kết luận cả hai request đồng thời đều thắng.
 
 <details>
 <summary>Các chế độ khác: native Windows, PostgreSQL, DistilBERT, Anthropic</summary>

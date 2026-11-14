@@ -184,7 +184,7 @@ def test_policy_decision_race_is_serializable_and_keeps_case_trace_pinned():
         admin.close()
 
 
-def test_report_decision_race_has_no_orphaned_or_duplicate_side_effects():
+def test_report_racing_closed_case_decision_reopens_without_orphaned_side_effects():
     author, marker = make_author()
     first_reporter, _ = make_author()
     second_reporter, _ = make_author()
@@ -209,32 +209,44 @@ def test_report_decision_race_has_no_orphaned_or_duplicate_side_effects():
             item for item in case_items if item["comment"]["id"] == submitted["id"]
         )
         opened = _json(moderator.post(f"/api/cases/{initial_case['id']}/open"))
-        action = {"action": "APPROVE", "reason": "The comment is appropriate."}
+        approved = _json(
+            moderator.post(
+                f"/api/cases/{opened['id']}/decision",
+                json={
+                    "action": "APPROVE",
+                    "reason": "The comment is appropriate.",
+                    "expected_version": opened["version"],
+                },
+            )
+        )
+        assert approved["status"] == "CLOSED"
+        assert approved["comment"]["status"] == "PUBLISHED"
 
         decision_response, report_response = run_concurrently(
             lambda: moderator.post(
-                f"/api/cases/{opened['id']}/decision",
-                json={**action, "expected_version": opened["version"]},
+                f"/api/cases/{approved['id']}/decision",
+                json={
+                    "action": "HIDE",
+                    "reason": "Attempt to decide while the closed case is reported.",
+                    "expected_version": approved["version"],
+                },
             ),
             lambda: second_reporter.post(
                 f"/api/comments/{submitted['id']}/report",
                 json={"reason": "Concurrent report for review."},
             ),
         )
-        assert decision_response.status_code == 200, decision_response.text
-        assert report_response.status_code in {200, 409}, report_response.text
-        case = _json(moderator.get(f"/api/cases/{opened['id']}"))
-        assert len(case["comment"]["decisions"]) == 1
-        assert case["comment"]["decisions"][0]["action"] == "APPROVE"
+        assert decision_response.status_code == 409, decision_response.text
+        assert report_response.status_code == 200, report_response.text
+        case = _json(moderator.get(f"/api/cases/{approved['id']}"))
+        decisions = case["comment"]["decisions"]
+        assert len(decisions) == 1
+        assert decisions[0]["action"] == "APPROVE"
+        assert decisions[0]["reason"] == "The comment is appropriate."
         reports = case["reports"]
-        assert len(reports) == (2 if report_response.status_code == 200 else 1)
-
-        if report_response.status_code == 200:
-            assert case["status"] == "OPEN"
-            assert case["comment"]["status"] == "HELD"
-        else:
-            assert case["status"] == "CLOSED"
-            assert case["comment"]["status"] == "PUBLISHED"
+        assert len(reports) == 2
+        assert case["status"] == "OPEN"
+        assert case["comment"]["status"] == "HELD"
 
         decision_audits = _json(
             admin.get(
@@ -255,7 +267,21 @@ def test_report_decision_race_has_no_orphaned_or_duplicate_side_effects():
             )
         )
         assert len(decision_audits) == 1
-        assert len(report_audits) == len(reports)
+        assert decision_audits[0]["details"]["action"] == "APPROVE"
+        assert decision_audits[0]["details"]["reason"] == "The comment is appropriate."
+        assert len(report_audits) == 2
+
+        notifications = _json(author.get("/api/notifications"))
+        assert sum(
+            item["comment_id"] == submitted["id"]
+            and item["message"] == "APPROVE: The comment is appropriate."
+            for item in notifications
+        ) == 1
+        assert sum(
+            item["comment_id"] == submitted["id"]
+            and item["message"] == "Bình luận được tạm giữ sau report để kiểm duyệt."
+            for item in notifications
+        ) == 2
     finally:
         author.close()
         first_reporter.close()

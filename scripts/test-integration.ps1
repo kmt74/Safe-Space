@@ -21,7 +21,8 @@ try {
         throw 'Could not start the integration-test stack.'
     }
 
-    & $python -m pytest --confcutdir=tests/integration tests/integration -m integration -v
+    & $python -m pytest --confcutdir=tests/integration tests/integration `
+        -m integration --ignore=tests/integration/test_pg_races.py -v
     $testExitCode = $LASTEXITCODE
     if ($testExitCode -ne 0) {
         & docker @composeArgs logs --no-color api ml dispatcher worker llm-mock init
