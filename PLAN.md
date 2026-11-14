@@ -1,6 +1,6 @@
 # PLAN — Hoàn thiện SafeSpace với 4 người
 
-**Cập nhật: 12/11/2026 · Nhánh làm việc: `kmt` · Nền code: `7baec88`, đã merge `main` tại `f228a73`.** Chưa có tên thành viên nên dùng Người 1–4. [README.md](README.md) là nguồn duy nhất cho kiến trúc, cách chạy và trạng thái kiểm chứng; file này chỉ giữ việc còn lại và phân công.
+**Cập nhật: 13/11/2026 · Nhánh làm việc: `kmt` · Nền code: `7baec88`, đã merge `main` tại `f228a73`.** Chưa có tên thành viên nên dùng Người 1–4. [README.md](README.md) là nguồn duy nhất cho kiến trúc, cách chạy và trạng thái kiểm chứng; file này chỉ giữ việc còn lại và phân công.
 
 ## 1. Mục tiêu và điểm xuất phát
 
@@ -38,13 +38,19 @@ Mỗi ticket có một người chủ trì theo nhóm dưới. Người 1 và 4 
 | Ticket | Công việc cụ thể | Đầu ra và điều kiện hoàn tất | Phụ thuộc |
 | --- | --- | --- | --- |
 | **BE-01 · P1** | Dựng stack test riêng: API, ML HTTP, SQLite, Redis, Celery và LLM HTTP mock. Tách env/fixtures khỏi unit tests đang ép demo | Đề xuất `compose.test.yml`, `tests/integration/`; chạy được submit→case→job→brief, tự setup/cleanup DB/queue riêng; không dùng dữ liệu ứng dụng hoặc key trả phí | Làm ngay; Người 4 dùng cho CI/E2E |
-| **BE-02 · P1** | Fault injection: ML down/slow/schema sai; policy thiếu; Redis down/restart; worker chết sau claim; LLM 429/503/timeout/JSON sai; DB lỗi trước/sau commit | Mỗi ca có expected invariant, kết quả và bằng chứng. Comment đã xác nhận lưu không mất; ML lỗi không tự publish; manual review vẫn dùng được; retry/lease/dedupe hồi phục hữu hạn. Lỗi có fix + regression | BE-01; Người 3 phối hợp provider mock |
+| **BE-02 · P1 · DONE** | Fault injection: ML down/slow/schema sai; policy thiếu; Redis down/restart; worker chết sau claim; LLM 429/503/timeout/JSON sai; DB lỗi trước/sau commit | Mỗi ca có expected invariant, kết quả và bằng chứng. Comment đã xác nhận lưu không mất; ML lỗi không tự publish; manual review vẫn dùng được; retry/lease/dedupe hồi phục hữu hạn. Lỗi có fix + regression | BE-01; Người 3 phối hợp provider mock |
 | **BE-03 · P1** | Barrier tests cho decision–decision, policy–decision, report–decision; bổ sung quyền/ownership/action/stale/closed/appeal lặp và trace versions | Kiểm tra bằng transaction đồng thời, không thay bằng request tuần tự. Chỉ request hợp lệ thắng; dữ liệu/status/decision/audit/notification nhất quán; actor/reason/content/model/threshold/policy truy vết được | BE-01; Người 4 nối acceptance |
 | **BE-04 · P1** | Fresh install + upgrade revision lịch sử; restore rồi chạy workflow; model mismatch, offline–HTTP parity và rollback code/model trên stack riêng | Có runbook/report; release không trộn model/tokenizer/threshold; restore/rollback xong đăng bài→review→decision được. Không chỉ kiểm tra counts hoặc checksum | BE-01; bắt đầu bằng baseline, hoàn tất với bundle ML-04 |
 | **BE-05 · P3, có điều kiện** | Dùng Compose production hiện có trên host/domain đã chọn; tài khoản thật, quota/monitoring, lịch backup ra ngoài host, rollback deploy | HTTPS login/logout/routing/brief/decision/appeal/quyền/restart/restore qua; không dùng DB/tài khoản demo; người vận hành được chỉ định | Sau nghiệm thu local + có host/domain/ngân sách |
 | **BE-06 · Có điều kiện** | Nếu cần đúng C7 PostgreSQL: tách migration owner/API runtime/worker role, kiểm tra grants và workflow trên PostgreSQL thật | Worker không thể sửa comments/decisions; có test quyền DB thực. Nếu giữ SQLite thì ghi giới hạn/ngoại lệ được chấp nhận, không tuyên bố đạt role PostgreSQL | Chỉ thực hiện khi nhóm chọn phạm vi PostgreSQL |
 
-**Việc đầu tiên:** BE-01 và danh sách invariants của BE-02/03. Khi backend lỗi từ QA/LLM, Người 1 sửa lifecycle/transaction; người báo lỗi giữ ca hồi quy và xác nhận lại.
+**Cập nhật 13/11/2026 — BE-01: DONE.** Stack Compose test riêng và test HTTP `submit→case→job→brief` đã chạy pass; `scripts/test-integration.ps1` dựng stack sạch, chạy test rồi luôn xóa riêng container/network/SQLite/Redis volumes của project test. Không dùng DB ứng dụng hay provider key thật.
+
+**Cập nhật 13/11/2026 — BE-02: DONE.** Fault matrix chạy pass 13/13: ML down/slow/schema sai; policy thiếu/manual review; Redis stop/restart; LLM 429/503/timeout/JSON sai và retry; worker chết sau claim rồi lease/dispatcher phục hồi; lỗi DB trước commit không lưu comment và lỗi sau commit giữ comment để recovery. Tests phát hiện và regression-fix hai lỗi: policy coverage ghi đè lỗi policy thiếu; DB IntegrityError không phải duplicate bị trả nhầm 409.
+
+**Cập nhật 13/11/2026 — BE-03: DONE.** Thêm barrier tests HTTP đồng thời cho decision–decision, policy–decision và report–decision; xác nhận kết quả chỉ thuộc các trạng thái tuần tự hóa hợp lệ và không để lại decision/audit/notification sai. Bổ sung kiểm tra RBAC, ownership, action không hợp lệ, stale/closed case, appeal lặp và trace actor/reason/content/model/threshold/policy versions. Toàn bộ integration suite chạy **17/17 passed**; suite pytest thường **41 passed, 17 deselected**. Stack và volumes riêng được runner dọn sau khi chạy.
+
+**Việc tiếp theo:** BE-04 fresh install/upgrade, restore rồi chạy workflow, model mismatch/parity và rollback; cần giữ report/evidence riêng. Khi backend lỗi từ QA/LLM, Người 1 sửa lifecycle/transaction; người báo lỗi giữ ca hồi quy và xác nhận lại.
 
 ### Người 2 — ML & dữ liệu
 

@@ -170,8 +170,10 @@ def submit(data:Submit,idempotency_key:str=Header(min_length=8,max_length=100),u
         db.flush();audit(db,u.id,'COMMENT_SUBMITTED',c.id,content_version=1);db.commit()
     except IntegrityError:
         db.rollback();c=db.scalar(select(Comment).where(Comment.author_id==u.id,Comment.idempotency_key==idempotency_key))
-        if c and c.text==text: return comment_view(db,c,True)
-        raise HTTPException(409,'Yêu cầu trùng. Hãy tải lại.')
+        if c:
+            if c.text==text: return comment_view(db,c,True)
+            raise HTTPException(409,'Idempotency key đã dùng cho nội dung khác.')
+        raise
     analyze(c.id)
     db.expire_all();c=db.get(Comment,c.id)
     return comment_view(db,c,True)

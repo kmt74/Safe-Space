@@ -1,0 +1,168 @@
+name: safespace-test
+
+x-test-app: &test-app
+  build:
+    context: .
+    target: app
+  working_dir: /app
+  environment: &test-environment
+    APP_ENV: development
+    DATABASE_URL: sqlite:////app/data/safespace-test.db
+    WORKER_DATABASE_URL: ""
+    JOB_MODE: celery
+    REDIS_URL: redis://redis:6379/0
+    ML_URL: http://ml-proxy:8001
+    ML_SERVICE_TOKEN: integration-test-token
+    ML_TEST_CONTROL_TOKEN: integration-test-control-token
+    ML_MODE: demo
+    MODEL_DIR: /app/artifacts/current
+    LLM_PROVIDER: gemini
+    GEMINI_API_KEY: integration-test-only-key
+    GEMINI_MODEL: integration-test-model
+    GEMINI_API_BASE_URL: http://llm-mock:9000/v1beta/models
+    LLM_TEST_CONTROL_TOKEN: integration-test-control-token
+    LLM_TIMEOUT_SECONDS: "5"
+    JOB_LEASE_SECONDS: "8"
+    ALLOWED_ORIGINS: http://localhost:18000,http://127.0.0.1:18000
+    COOKIE_SECURE: "false"
+    RATE_LIMIT_BACKEND: redis
+    DEMO_SEED: "false"
+    DEMO_PASSWORD: IntegrationTest-Only42!
+    SAFESPACE_TEST_MODERATOR_EMAIL: moderator@integration.test
+    SAFESPACE_TEST_MODERATOR_PASSWORD: Integration-Test-Only42!
+    MAX_COMMENT_CHARS: "1000"
+    ML_TIMEOUT_SECONDS: "2"
+  volumes:
+    - test_data:/app/data
+  restart: unless-stopped
+
+services:
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - test_redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      timeout: 2s
+      retries: 20
+
+  llm-mock:
+    <<: *test-app
+    command: ["python", "/app/llm_mock.py"]
+    ports:
+      - "127.0.0.1:19002:9000"
+    volumes:
+      - ./tests/integration/llm_mock.py:/app/llm_mock.py:ro
+    expose:
+      - "9000"
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://localhost:9000/health')"
+      interval: 3s
+      timeout: 2s
+      retries: 20
+
+  ml:
+    <<: *test-app
+    command: ["uvicorn", "ml_service.app:app", "--host", "0.0.0.0", "--port", "8001"]
+    environment:
+      <<: *test-environment
+      MAX_COMMENT_CHARS: "1000"
+    expose:
+      - "8001"
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://localhost:8001/health')"
+      interval: 3s
+      timeout: 2s
+      retries: 30
+
+  ml-proxy:
+    <<: *test-app
+    command: ["python", "/app/ml_proxy.py"]
+    environment:
+      <<: *test-environment
+      ML_UPSTREAM_URL: http://ml:8001
+    ports:
+      - "127.0.0.1:19001:8001"
+    volumes:
+      - ./tests/integration/ml_proxy.py:/app/ml_proxy.py:ro
+    depends_on:
+      ml:
+        condition: service_healthy
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://localhost:8001/health')"
+      interval: 3s
+      timeout: 2s
+      retries: 20
+
+  init:
+    <<: *test-app
+    command: ["python", "/app/integration_bootstrap.py"]
+    volumes:
+      - test_data:/app/data
+      - ./tests/integration/bootstrap.py:/app/integration_bootstrap.py:ro
+    restart: "no"
+    depends_on:
+      ml:
+        condition: service_healthy
+
+  api:
+    <<: *test-app
+    command: ["uvicorn", "backend.api:app", "--host", "0.0.0.0", "--port", "8000"]
+    ports:
+      - "127.0.0.1:18000:8000"
+    depends_on:
+      init:
+        condition: service_completed_successfully
+      ml:
+        condition: service_healthy
+      ml-proxy:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/health')"
+      interval: 3s
+      timeout: 2s
+      retries: 20
+
+  worker:
+    <<: *test-app
+    command: ["celery", "-A", "backend.tasks:celery", "worker", "--loglevel=info", "--concurrency=1"]
+    depends_on:
+      init:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+      llm-mock:
+        condition: service_healthy
+
+  dispatcher:
+    <<: *test-app
+    command: ["python", "-m", "backend.dispatcher"]
+    depends_on:
+      init:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+
+volumes:
+  test_data:
+  test_redis_data:

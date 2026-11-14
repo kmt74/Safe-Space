@@ -16,6 +16,7 @@ class Settings(BaseSettings):
     anthropic_model: str = ''
     gemini_api_key: str = ''
     gemini_model: str = 'gemini-3.6-flash'
+    gemini_api_base_url: str = 'https://generativelanguage.googleapis.com/v1beta/models'
     allowed_origins: str = 'http://localhost:5173,http://127.0.0.1:5173'
     cookie_secure: bool = False
     registration_enabled: bool = True
@@ -26,5 +27,6 @@ class Settings(BaseSettings):
     ml_timeout_seconds: float = 1.2
     llm_timeout_seconds: float = 40
     job_max_attempts: int = 3
+    job_lease_seconds: float = 120
 
 settings = Settings()

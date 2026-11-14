@@ -11,9 +11,9 @@ log=logging.getLogger('dispatcher')
 def tick():
     now=time.time()
     with Session() as db:
-        expired=list(db.scalars(select(BriefJob).where(BriefJob.status=='RUNNING',BriefJob.updated<now-120)))
+        expired=list(db.scalars(select(BriefJob).where(BriefJob.status=='RUNNING',BriefJob.updated<now-settings.job_lease_seconds)))
         for job in expired:
-            db.execute(update(BriefJob).where(BriefJob.id==job.id,BriefJob.status=='RUNNING',BriefJob.updated<now-120).values(status='RETRY' if job.attempts<settings.job_max_attempts else 'FAILED',error='WORKER_LEASE_EXPIRED',lease=None,updated=now))
+            db.execute(update(BriefJob).where(BriefJob.id==job.id,BriefJob.status=='RUNNING',BriefJob.updated<now-settings.job_lease_seconds).values(status='RETRY' if job.attempts<settings.job_max_attempts else 'FAILED',error='WORKER_LEASE_EXPIRED',lease=None,updated=now))
         db.commit()
         ids=list(db.scalars(select(Outbox.job_id).join(BriefJob,Outbox.job_id==BriefJob.id).where(BriefJob.status.in_(['QUEUED','RETRY']),Outbox.last_sent<now-10).limit(20)))
         pending=list(db.scalars(select(Comment.id).where(Comment.status=='PENDING_ANALYSIS',Comment.created<now-30).limit(10)))

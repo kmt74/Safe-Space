@@ -19,7 +19,7 @@ Kết quả kiểm chứng gần nhất **12/11/2026**, code `7baec88`, merge v�
 | Playwright `product.spec.ts` | 3 passed trên Edge | API mock: retry giữ key, comment cũ/notification, unavailable/history; có kiểm tra mobile overflow |
 | Frontend | Build PASS | TypeScript + Vite |
 | Baseline/Gemini | Preflight thật PASS | Một brief tổng hợp qua adapter; chưa chứng minh chất lượng ngữ nghĩa hoặc end-to-end bản mới |
-| Docker/backup | Stack chạy; Celery ping qua; upgrade 002→003 và SQLite backup/restore qua | Bản restore giữ hash và số bản ghi; chưa hoàn tất fault/race/rollback campaign |
+| Docker/backup | Stack/Celery và SQLite backup-restore đã kiểm tra; integration fault/race 17/17 passed | Restore giữ hash/số bản ghi; rollback campaign vẫn chưa hoàn tất |
 | Production | Compose, Nginx/Caddy validate và Redis rate-limit smoke qua | Chưa deploy/DNS/cấp certificate/nghiệm thu HTTPS |
 
 Manifest baseline lưu **test recall 83,97%**, **ML-review rate 11,40%**; chưa tái tính vì thiếu CSV. Recall còn dưới mục tiêu 85%. Chưa có bằng chứng brief phù hợp ≥90% hoặc routing p95 ≤3 giây. Các test xanh không thay thế đánh giá chất lượng trong PLAN.
@@ -96,6 +96,24 @@ docker compose -f compose.sqlite.yml down
 ```
 
 Dùng tài khoản hiện có hoặc tạo admin thật qua CLI. `DEMO_SEED=false` không xóa tài khoản/dữ liệu đã tồn tại; đổi `DEMO_PASSWORD` không đổi mật khẩu tài khoản cũ. `down` giữ dữ liệu; không dùng `down -v` nếu cần giữ volumes.
+
+### Stack kiểm thử tích hợp
+
+Stack riêng trong `compose.test.yml` dùng SQLite và Redis volumes độc lập, ML demo, Celery và LLM HTTP mock; không dùng `.env`, DB ứng dụng hay API key thật. API kiểm thử mở tại http://localhost:18000. `init` chạy migration và seed policy, không tạo tài khoản demo.
+
+Chạy trọn vòng setup, test và cleanup bằng PowerShell:
+
+```powershell
+.\scripts\test-integration.ps1
+```
+
+Script xóa trước trạng thái cũ của riêng Compose project `safespace-test`, dựng/chờ stack khỏe, chạy integration test, rồi luôn dừng stack và xóa DB/Redis volumes test (kể cả khi test fail). Cần có Docker Desktop đang chạy và `.venv` đã cài dependencies. Để debug thủ công mà giữ stack, dùng `docker compose -f compose.test.yml up --build -d`, xem bằng `docker compose -f compose.test.yml logs -f api ml dispatcher worker llm-mock`, rồi dọn bằng `docker compose -f compose.test.yml down -v`.
+
+Test tự đăng ký author dùng một lần, đăng comment để ML tạo case, mở case bằng moderator test, rồi poll brief đến khi worker/Celery hoàn tất qua LLM mock. `init` tạo riêng các tài khoản moderator và admin chỉ dùng trong SQLite test. `api`, `worker`, `dispatcher` và `init` cùng mount volume SQLite `test_data`; không đổi project/volume thành volume của môi trường ứng dụng.
+
+Fault-injection matrix (`tests/integration/test_fault_injection.py`) bao gồm ML down/slow/schema sai, thiếu policy, Redis stop/restart, worker chết sau claim, LLM 429/503/timeout/JSON sai và DB lỗi trước/sau commit. ML/LLM test controls chỉ bind loopback ở cổng 19001/19002; lease ngắn chỉ cấu hình cho Compose test. Các test xác nhận lỗi/fallback, manual review, tính toàn vẹn dữ liệu đã commit và retry/recovery.
+
+BE-03 race/state tests (`tests/integration/test_be03_races.py`) dùng hai HTTP requests đồng thời đồng bộ bằng barrier cho decision–decision, policy–decision và report–decision; kiểm tra status, versions, decision/audit/notification consistency, RBAC, ownership, stale/closed actions và appeal lặp. Kết quả gần nhất: integration 17 passed; suite thường 41 passed, 17 integration tests deselected.
 
 <details>
 <summary>Các chế độ khác: native Windows, PostgreSQL, DistilBERT, Anthropic</summary>
