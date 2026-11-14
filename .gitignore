@@ -11,6 +11,7 @@ __pycache__/
 *.pyc
 data/*
 !data/.gitkeep
+!data/parity_samples_50.txt
 artifacts/*
 !artifacts/.gitkeep
 logs/

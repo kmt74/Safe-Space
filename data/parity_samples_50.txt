@@ -1,0 +1,63 @@
+# 10 Neutral & polite sentences
+Thank you for providing such detailed feedback on the project proposal.
+I appreciate your quick response and help with this issue.
+Thời tiết hôm nay rất đẹp để đi dạo trong công viên.
+Chúng ta nên lên lịch họp vào sáng thứ Ba để thảo luận tiến độ.
+This documentation explains how to set up the environment properly.
+Bài viết này phân tích rất kỹ các khía cạnh kinh tế vĩ mô.
+Could you please share the latest slides from the workshop?
+Hệ thống hoạt động trơn tru sau khi nâng cấp cơ sở dữ liệu.
+The research paper was published in a reputable scientific journal.
+Chúc bạn một ngày làm việc hiệu quả và nhiều niềm vui.
+
+# 10 Moderate disagreement & debate
+I strongly disagree with your interpretation of these survey numbers.
+Quan điểm của bạn có phần phiến diện và chưa đầy đủ căn cứ.
+That solution might work in theory, but in practice it is quite impractical.
+Tôi nghĩ giải pháp này quá tốn kém so với lợi ích mang lại.
+Your analysis completely ignores the historical context of the problem.
+Lập luận này chưa thuyết phục vì thiếu số liệu thực nghiệm đối chứng.
+We need to re-evaluate our assumptions before making any final decisions.
+Cách tiếp cận này có thể gây ra nhiều rủi ro về mặt an toàn thông tin.
+I believe there are better alternatives than the one proposed here.
+Tôi không đồng tình với cách xử lý này của ban quản trị.
+
+# 10 Insults & toxic comments
+You are completely incompetent and have no idea what you are doing.
+Đồ vô dụng, tốt nhất là bạn nên im miệng lại.
+Shut up you utter clown, nobody cares about your pathetic opinion.
+Mày là một kẻ đạo đức giả và dối trá nhất tao từng gặp.
+What a pathetic loser wasting everyone's time here.
+Đầu óc bã đậu thế này mà cũng đòi đi làm quản lý.
+Stop talking nonsense, you are clearly an idiot.
+Cút đi cho khuất mắt tao, đồ rác rưởi xã hội.
+Your existence is a joke and your ideas are completely worthless.
+Đúng là đồ ngu học, nói mãi mà không sáng mắt ra được.
+
+# 5 Severe toxicity & threats
+I know where you live and I will hunt you down and destroy you.
+Tao sẽ tìm ra địa chỉ nhà mày và giết cả nhà mày.
+You deserve to die a painful and agonizing death for what you did.
+Tao sẽ không tha cho mày đâu, hãy chờ xem tao xử mày thế nào.
+I will make sure your life is ruined forever you piece of filth.
+
+# 5 Obfuscated toxicity
+F.u.c.k you and all of your stupid friends.
+Đ.é.o ai thèm quan tâm đến cái thứ rác rưởi của mày.
+You are such a piece of s.h.i.t.
+Đ-ị-t m-ẹ mày cút ngay khỏi đây.
+What an absolute @sshole behaving like a savage animal.
+
+# 5 Sarcasm & negation
+This is not bad at all, actually quite impressive for a beginner.
+Tôi chưa bao giờ nói bạn là kẻ ngốc nghếch hay thiếu năng lực.
+I never thought you could make such a reasonable argument, surprisingly good.
+Không phải ai lên tiếng phản đối cũng là kẻ thù của bạn.
+It is definitely not the worst idea I have ever heard today.
+
+# 5 Identity terms in neutral context
+He has been an active advocate for gay rights in the local community.
+The Muslim community organized an open food drive for local residents.
+Người Do Thái có một nền văn hóa và lịch sử lâu đời tại Trung Đông.
+Transgender athletes face unique challenges in professional sports policies.
+Cộng đồng người khuyết tật cần được tạo điều kiện bình đẳng trong tuyển dụng.

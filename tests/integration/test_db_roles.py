@@ -32,7 +32,17 @@ def test_worker_cannot_modify_comments_or_decisions():
         execute_as(WORKER_URL, "INSERT INTO decisions (id, case_id, actor_id, action, reason, versions) SELECT '', '', '', '', '', '{}'::json WHERE false")
 
 
-def test_worker_can_update_brief_jobs():
+def test_worker_cannot_select_sensitive_tables():
+    """Worker role must NOT have SELECT on sensitive user/content/policy tables."""
+    for table in ('users', 'sessions', 'comments', 'policies', 'decisions', 'audit', 'notifications'):
+        with pytest.raises(psycopg.errors.InsufficientPrivilege):
+            execute_as(WORKER_URL, f"SELECT 1 FROM {table} WHERE false")
+
+
+def test_worker_can_select_allowed_tables_and_update_jobs():
+    """Worker role has SELECT on review_cases and brief_jobs, and UPDATE on brief_jobs."""
+    execute_as(WORKER_URL, "SELECT 1 FROM review_cases WHERE false")
+    execute_as(WORKER_URL, "SELECT 1 FROM brief_jobs WHERE false")
     execute_as(WORKER_URL, "UPDATE brief_jobs SET status = status WHERE false")
 
 
