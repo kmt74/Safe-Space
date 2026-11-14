@@ -1,4 +1,4 @@
-# Standalone HTTPS deployment with a clean persistent SQLite volume on ONE host.
+# Standalone HTTPS deployment with PostgreSQL and persistent volumes on ONE host.
 name: safespace-production
 x-app: &app
   build:
@@ -6,7 +6,7 @@ x-app: &app
     target: app
   environment: &environment
     APP_ENV: production
-    DATABASE_URL: sqlite:////app/data/safespace.db
+    DATABASE_URL: postgresql+psycopg://ss_api:${API_DB_PASSWORD:?Set API_DB_PASSWORD}@postgres:5432/safespace
     WORKER_DATABASE_URL: ''
     REDIS_URL: redis://redis:6379/0
     RATE_LIMIT_BACKEND: redis
@@ -25,13 +25,42 @@ x-app: &app
     LLM_TIMEOUT_SECONDS: ${LLM_TIMEOUT_SECONDS:-40}
     JOB_MAX_ATTEMPTS: ${JOB_MAX_ATTEMPTS:-3}
   volumes:
-    - production_data:/app/data
     - ${MODEL_BUNDLE_DIR:-./artifacts/current}:/models:ro
   restart: unless-stopped
   logging: &logging
     driver: json-file
     options: {max-size: '10m', max-file: '3'}
 services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: safespace
+      POSTGRES_USER: safespace
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+    volumes:
+      - production_postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U safespace -d safespace']
+      interval: 5s
+      retries: 20
+    restart: unless-stopped
+    logging: *logging
+  db-roles:
+    image: postgres:16-alpine
+    environment:
+      PGHOST: postgres
+      PGUSER: safespace
+      PGPASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+      PGDATABASE: safespace
+      OWNER_DB_PASSWORD: ${OWNER_DB_PASSWORD:?Set OWNER_DB_PASSWORD}
+      API_DB_PASSWORD: ${API_DB_PASSWORD:?Set API_DB_PASSWORD}
+      WORKER_DB_PASSWORD: ${WORKER_DB_PASSWORD:?Set WORKER_DB_PASSWORD}
+    volumes: ['./deploy/postgres/bootstrap.sql:/bootstrap.sql:ro']
+    entrypoint: ['sh', '-c', 'psql -v ON_ERROR_STOP=1 -f /bootstrap.sql']
+    depends_on:
+      postgres: {condition: service_healthy}
+    restart: 'no'
+    logging: *logging
   redis:
     image: redis:7-alpine
     command: ['redis-server', '--appendonly', 'yes']
@@ -53,9 +82,15 @@ services:
       retries: 30
   init:
     <<: *app
+    environment:
+      <<: *environment
+      DATABASE_URL: postgresql+psycopg://ss_owner:${OWNER_DB_PASSWORD:?Set OWNER_DB_PASSWORD}@postgres:5432/safespace
     command: ['python', 'scripts/init_db.py']
     restart: 'no'
-    depends_on: {ml: {condition: service_healthy}}
+    depends_on:
+      postgres: {condition: service_healthy}
+      db-roles: {condition: service_completed_successfully}
+      ml: {condition: service_healthy}
   api:
     <<: *app
     # Only the private web proxy can reach this port; it overwrites forwarded headers.
@@ -71,6 +106,8 @@ services:
     <<: *app
     environment:
       <<: *environment
+      DATABASE_URL: postgresql+psycopg://ss_worker:${WORKER_DB_PASSWORD:?Set WORKER_DB_PASSWORD}@postgres:5432/safespace
+      WORKER_DATABASE_URL: postgresql+psycopg://ss_worker:${WORKER_DB_PASSWORD:?Set WORKER_DB_PASSWORD}@postgres:5432/safespace
       GEMINI_API_KEY: ${GEMINI_API_KEY:?Set GEMINI_API_KEY on the deployment host}
     command: ['celery', '-A', 'backend.tasks:celery', 'worker', '--loglevel=info', '--concurrency=2']
     depends_on:
@@ -99,7 +136,7 @@ services:
     restart: unless-stopped
     logging: *logging
 volumes:
-  production_data:
+  production_postgres:
   production_redis:
   caddy_data:
   caddy_config:

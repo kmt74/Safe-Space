@@ -6,6 +6,7 @@ COPY backend backend
 COPY ml_service ml_service
 COPY migrations migrations
 COPY scripts scripts
+COPY deploy/postgres deploy/postgres
 COPY alembic.ini .
 RUN useradd -m safespace && mkdir -p data artifacts && chown -R safespace:safespace /app
 USER safespace
