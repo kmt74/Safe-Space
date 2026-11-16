@@ -34,13 +34,14 @@ Backend image dùng `deploy/docker/backend.Dockerfile`, chạy bằng user khôn
 docker build --target app -f deploy/docker/backend.Dockerfile -t safespace-api:check .
 docker build -t safespace-web:check frontend
 .\.venv\Scripts\python.exe scripts/check_compose.py
+.\.venv\Scripts\python.exe scripts/test_pg_roles.py
 .\.venv\Scripts\python.exe -m pytest -q
 npm.cmd --prefix frontend run build
 ```
 
 `check_compose.py` dùng cấu hình giả, không đọc `.env`/SMTP credential thật, không gọi Docker daemon hay khởi động container. Nó kiểm tra 7 topology, đường dẫn build/mount và việc service private không publish cổng production.
 
-CI trong `.github/workflows/ci.yml` chạy lint/format, unit tests, build frontend, browser mock, account E2E với API/DB/SMTP local thật, và build/smoke image. CI không tự deploy. Integration/race/fault PostgreSQL, SMTP TLS/domain, HTTPS, restore/reboot và chất lượng nghiệp vụ vẫn cần chạy trên môi trường nghiệm thu riêng; các test skip không được tính là PASS.
+CI trong `.github/workflows/ci.yml` chạy lint/format, unit tests, 8 PostgreSQL role tests trên DB tạm, build frontend, browser mock, account E2E với API/DB/SMTP local thật, và build/smoke image. CI không tự deploy. Integration/race/fault PostgreSQL, SMTP TLS/domain, HTTPS, restore/reboot và chất lượng nghiệp vụ vẫn cần chạy trên môi trường nghiệm thu riêng; các test skip không được tính là PASS.
 
 ## Báo cáo và dữ liệu sinh ra
 

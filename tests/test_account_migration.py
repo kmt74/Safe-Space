@@ -5,6 +5,32 @@ import sqlite3
 import subprocess
 import sys
 from contextlib import closing
+from pathlib import Path
+
+
+def test_init_db_direct_entrypoint_locates_backend_without_pythonpath(tmp_path):
+    path = tmp_path / "initialized.db"
+    environment = {
+        **os.environ,
+        "DATABASE_URL": "sqlite:///" + path.as_posix(),
+        "WORKER_DATABASE_URL": "",
+        "DEMO_SEED": "false",
+        "APP_ENV": "development",
+    }
+    environment.pop("PYTHONPATH", None)
+    result = subprocess.run(
+        [sys.executable, "scripts/init_db.py"],
+        cwd=Path(__file__).resolve().parents[1],
+        env=environment,
+        capture_output=True,
+        text=True,
+        timeout=45,
+    )
+    assert result.returncode == 0, result.stderr
+    with closing(sqlite3.connect(path)) as db:
+        assert db.execute("SELECT version_num FROM alembic_version").fetchone() == ("004",)
+        assert db.execute("SELECT count(*) FROM policies").fetchone() == (1,)
+        assert db.execute("SELECT count(*) FROM users").fetchone() == (0,)
 
 
 def test_legacy_schema_upgrade_preserves_accounts_and_active_sessions(tmp_path):

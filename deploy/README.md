@@ -28,6 +28,7 @@ Web: http://localhost:8080. API: http://localhost:8000/docs. Stack PostgreSQL lo
 docker compose -f deploy/compose/mail.yml up -d
 .\scripts\test-integration.ps1
 .\scripts\test-pg-races.ps1
+.\.venv\Scripts\python.exe scripts/test_pg_roles.py
 ```
 
 Mailpit nhận mail local, xem tại http://localhost:8025; không gửi email ra Internet. Cấu hình SMTP local trong [hướng dẫn tài khoản](../docs/OPERATIONS.md#4-tài-khoản-và-kiểm-tra-workflow).
@@ -35,6 +36,8 @@ Mailpit nhận mail local, xem tại http://localhost:8025; không gửi email r
 Hai runner tự chọn đúng file Compose và dọn volumes của project test riêng. Log race mới nằm tại `logs/evaluation/pg-races/<timestamp>.txt`; [bản ngày 14/11](../docs/reports/pg-races/2026-11-14.txt) được lưu riêng cùng báo cáo lịch sử.
 
 Script race thủ công cũ đã được bỏ; dùng `scripts/test-pg-races.ps1` và bộ RACE-01–07 trong `tests/integration/test_pg_races.py`, có setup/cleanup riêng và không phụ thuộc tài khoản demo của ứng dụng.
+
+Runner `test_pg_roles.py` kiểm tra 8 quyền owner/API/worker trên container PostgreSQL tạm ở `127.0.0.1:15440`, tự xóa container sau khi xong. Nó không dùng volume hoặc mật khẩu DB ứng dụng; cần Docker và cổng test đang trống. CI cũng chạy runner này.
 
 Chạy integration thủ công:
 

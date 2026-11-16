@@ -35,6 +35,7 @@ jobs:
       - run: python -m ruff format --check
       - run: npm --prefix frontend run format:check
       - run: python scripts/check_compose.py
+      - run: python scripts/test_pg_roles.py
       - run: python -m pytest -q
       - run: npm --prefix frontend run build
       - run: npx playwright install --with-deps chromium
