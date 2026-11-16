@@ -52,7 +52,18 @@ def main():
         docker("start", name)
         deadline = time.monotonic() + 60
         while True:
-            result = docker("exec", name, "pg_isready", "-U", "safespace", check=False)
+            result = docker(
+                "exec",
+                name,
+                "pg_isready",
+                "-h",
+                "127.0.0.1",
+                "-U",
+                "safespace",
+                "-d",
+                "safespace",
+                check=False,
+            )
             if result.returncode == 0:
                 break
             if time.monotonic() >= deadline:
