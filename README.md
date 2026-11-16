@@ -7,22 +7,28 @@
 ## 1. Trạng thái hiện tại
 
 - Đã có đăng nhập/phân quyền, đăng bình luận, publish/hold, report, quyết định kèm lý do, notification, appeal, policy version và audit.
-- Baseline **TF-IDF word/char + Logistic Regression** và **Gemini thật** đang được dùng trong stack local với SQLite, Redis, Celery và worker riêng.
+- Baseline **TF-IDF word/char + Logistic Regression** và **Gemini thật** đang được dùng trong stack local. Stack local và production mặc định giữ SQLite; PostgreSQL Compose tách role owner/API/worker và có cấu hình production riêng.
 - Đã bổ sung strict ML contract/version, retry chống trùng, truy cập comment cũ, phân trang, lịch sử brief và pin provider/model/prompt theo job.
 - Có code huấn luyện DistilBERT, release/checksum, backup/restore, quản lý tài khoản và cấu hình production. **Chưa có bundle DistilBERT, đánh giá nghiệm thu đầy đủ hoặc triển khai domain thật.**
 
-Kết quả kiểm chứng gần nhất **12/11/2026**, code `7baec88`, merge vào `main` tại `f228a73`:
+Trạng thái tích hợp **16/11/2026**; kết quả lịch sử được ghi rõ ngày và phạm vi:
 
 | Kiểm tra | Kết quả | Phạm vi |
 | --- | --- | --- |
-| Pytest | 41 passed | SQLite tạm, HTTP/provider mock, workflow/contract và synthetic baseline training |
-| Playwright `product.spec.ts` | 3 passed trên Edge | API mock: retry giữ key, comment cũ/notification, unavailable/history; có kiểm tra mobile overflow |
-| Frontend | Build PASS | TypeScript + Vite |
-| Baseline/Gemini | Preflight thật PASS | Một brief tổng hợp qua adapter; chưa chứng minh chất lượng ngữ nghĩa hoặc end-to-end bản mới |
-| Docker/backup | Stack/Celery và SQLite backup-restore đã kiểm tra; integration fault/race 17/17 passed | Restore giữ hash/số bản ghi; rollback campaign vẫn chưa hoàn tất |
-| Production | Compose, Nginx/Caddy validate và Redis rate-limit smoke qua | Chưa deploy/DNS/cấp certificate/nghiệm thu HTTPS |
+| Pytest | 91 passed ngày 16/11; chạy lại parity/integrity 7/7 passed | Suite bỏ qua 6 PG role tests và loại 257 integration cases; sau bổ sung regression có tổng 7 PG role tests chưa chạy |
+| Playwright `product.spec.ts` | 3 passed trên Edge ngày 16/11 | API mock, có kiểm tra mobile overflow |
+| Frontend | Build PASS ngày 16/11 | TypeScript + Vite |
+| PostgreSQL race | 240/240 passed ngày 14/11 | Nghiệm thu đủ RACE-01–07 từ nhánh thao; `pg_races.txt` |
+| PostgreSQL roles/workflow | 6/6 role tests và smoke PASS theo báo cáo nhánh BE ngày 14/11 | Có bổ sung regression cho dispatcher lease recovery trong lần merge |
+| Baseline parity | 50/50 mẫu PASS ngày 16/11 | Max diff 0.0, cùng release; dịch vụ ML HTTP riêng tại loopback |
+| Rollback code SQLite | PASS ngày 16/11 | Code `7baec88` đăng nhập/submit trên bản sao schema `003`; hash snapshot nguồn giữ nguyên; ML demo |
+| Production | Cấu hình SQLite mặc định; PostgreSQL có file riêng | Chưa deploy/DNS/cấp certificate/backup off-site hoặc nghiệm thu HTTPS thật |
 
 Manifest baseline lưu **test recall 83,97%**, **ML-review rate 11,40%**; chưa tái tính vì thiếu CSV. Recall còn dưới mục tiêu 85%. Chưa có bằng chứng brief phù hợp ≥90% hoặc routing p95 ≤3 giây. Các test xanh không thay thế đánh giá chất lượng trong PLAN.
+
+Nhánh ML đã bổ sung validator, evaluator, comparator, notebook và [báo cáo so sánh](evaluation/ml_comparison_report.md), nhưng checkout hiện tại chưa có CSV test, predictions/metrics gốc hoặc bundle `artifacts/distilbert-v1` để tái kiểm chứng. Báo cáo có số recall DistilBERT không thống nhất giữa phần diễn giải (84,28%) và bảng (84,35%); cả hai đều dưới 85%, nên chưa coi ML-03/04 là nghiệm thu đạt.
+
+Lần kiểm tra 16/11: Docker daemon không phản hồi trong 15 giây; chưa chạy lại 17 SQLite integration cases, 240 PostgreSQL race cases hoặc 7 PostgreSQL role tests. Cả năm cấu hình Compose (local PostgreSQL, local SQLite, production SQLite, production PostgreSQL, integration) validate PASS. Bản merge bổ sung quyền `lease` cho API/dispatcher PostgreSQL để khôi phục worker hết hạn; regression quyền DB cần chạy khi có stack PostgreSQL riêng.
 
 ## 2. Kiến trúc và luồng xử lý
 
@@ -47,7 +53,7 @@ flowchart LR
 3. Mở case tạo snapshot và outbox trong transaction; dispatcher gửi `job_id`; worker claim job, gọi LLM và kiểm tra schema/quote/clause trước khi lưu. Có lease/retry/dedupe và đánh dấu kết quả cũ khi context đổi.
 4. Moderator đọc nguồn và quyết định với reason/version; status, decision, audit và notification được commit cùng nhau. LLM không có quyền quyết định cuối. Tác giả có thể appeal quyết định ẩn.
 
-**So với bản kiến trúc:** C3 hiện dùng baseline, chưa hoàn thành DistilBERT đã chọn; C7 đang giữ **ngoại lệ SQLite theo yêu cầu**, khác PostgreSQL trong PDF và không có DB role riêng cho worker. Gemini qua adapter phù hợp lựa chọn provider. Admin được review như moderator; `assigned_to` ghi người mở gần nhất, không khóa độc quyền.
+**So với bản kiến trúc:** C3 hiện dùng baseline, chưa hoàn thành DistilBERT đã chọn. Chế độ local SQLite là lựa chọn phát triển; Compose PostgreSQL dùng ba role DB riêng; production mặc định giữ SQLite theo phạm vi hiện tại. Gemini qua adapter phù hợp lựa chọn provider. Admin được review như moderator; `assigned_to` ghi người mở gần nhất, không khóa độc quyền.
 
 ## 3. Chạy local bằng Docker — baseline + Gemini + SQLite
 
@@ -113,7 +119,7 @@ Test tự đăng ký author dùng một lần, đăng comment để ML tạo cas
 
 Fault-injection matrix (`tests/integration/test_fault_injection.py`) bao gồm ML down/slow/schema sai, thiếu policy, Redis stop/restart, worker chết sau claim, LLM 429/503/timeout/JSON sai và DB lỗi trước/sau commit. ML/LLM test controls chỉ bind loopback ở cổng 19001/19002; lease ngắn chỉ cấu hình cho Compose test. Các test xác nhận lỗi/fallback, manual review, tính toàn vẹn dữ liệu đã commit và retry/recovery.
 
-BE-03 race/state tests (`tests/integration/test_be03_races.py`) dùng hai HTTP requests đồng thời đồng bộ bằng barrier cho decision–decision, policy–decision và report–decision; kiểm tra status, versions, decision/audit/notification consistency, RBAC, ownership, stale/closed actions và appeal lặp. Kết quả gần nhất: SQLite integration 17 passed; suite mặc định 41 passed, 257 integration tests deselected (17 SQLite + 240 PostgreSQL parametrized cases).
+BE-03 race/state tests (`tests/integration/test_be03_races.py`) dùng hai HTTP requests đồng thời đồng bộ bằng barrier cho decision–decision, policy–decision và report–decision; kiểm tra status, versions, decision/audit/notification consistency, RBAC, ownership, stale/closed actions và appeal lặp. Kết quả gần nhất: SQLite integration 17 passed; kết quả mặc định 41 passed tại thời điểm 14/11 (trước khi gộp ML/BE evaluator); 257 integration tests gồm 17 SQLite + 240 PostgreSQL parametrized cases.
 
 Để nghiệm thu lặp race trên PostgreSQL 16 cô lập, chạy:
 
@@ -143,7 +149,7 @@ npm.cmd --prefix frontend ci
 .\.venv\Scripts\python.exe scripts/local.py --detach
 ```
 
-**PostgreSQL:** `docker compose -f compose.yml up --build -d` dùng PostgreSQL/Redis/Celery; cần cấu hình password DB/worker và AI trong `.env`. Worker được cấp quyền trên jobs/cases; phân tách đầy đủ migration owner/API runtime và nghiệm thu quyền DB vẫn thuộc PLAN. Không chạy song song với stack local dùng cùng cổng.
+**PostgreSQL:** `docker compose -f compose.yml up --build -d` dùng PostgreSQL/Redis/Celery. Cấu hình `POSTGRES_PASSWORD` (bootstrap, chỉ dùng bởi service `db-roles`), `OWNER_DB_PASSWORD`, `API_DB_PASSWORD`, `WORKER_DB_PASSWORD` và AI trong `.env`; nên tạo mật khẩu DB bằng `openssl rand -hex 32`. `init` chạy migration bằng `ss_owner`, API dùng `ss_api`, worker chỉ được đọc `review_cases`/`brief_jobs` và cập nhật các cột xử lý brief. `deploy/postgres/roles.sql` cấp quyền theo cột sau migration; `tests/integration/test_db_roles.py` kiểm quyền trên DB thật. Không chạy song song với stack local dùng cùng cổng.
 
 **DistilBERT:** cần bundle đã fine-tune và dependency phù hợp. Với Compose PostgreSQL, chọn `ML_MODE=distilbert`, đặt bundle tại `artifacts/current` rồi dùng `-f compose.yml -f compose.ml.yml`. Stack SQLite hiện cố định baseline; cần điều chỉnh cấu hình ML/build target `transformer` trước khi dùng DistilBERT.
 
@@ -219,7 +225,34 @@ Phát hành bằng `model_release.py prepare <bundle> --output <new-directory>` 
 .\.venv\Scripts\python.exe scripts/package_source.py --output ../outputs/SafeSpace-release-01.zip --model artifacts/current
 ```
 
-Backup API lấy dữ liệu WAL đã commit; restore chỉ vào file mới, kiểm tra integrity/FK, SHA-256 và counts. Chạy migration/health/workflow trên môi trường khôi phục trước khi chuyển sang dùng. Package có tùy chọn kèm bundle verified, loại `.env`/DB/logs; dataset và kết quả đánh giá bàn giao riêng có hash.
+Backup API lấy dữ liệu WAL đã commit; restore chỉ vào file mới, kiểm tra integrity/FK, SHA-256 và counts. Chạy migration/health/workflow trên môi trường khôi phục trước khi chuyển sang dùng. Với PostgreSQL, dump/restore vào database rỗng và chạy lại `roles.sql` sau restore:
+
+```powershell
+docker compose -f compose.yml exec -T postgres pg_dump -U safespace -Fc safespace > backups/safespace.dump
+docker compose -f compose.yml cp backups\safespace.dump postgres:/tmp/safespace.dump
+docker compose -f compose.yml exec -T postgres pg_restore --list /tmp/safespace.dump
+docker compose -f compose.yml exec -T postgres createdb -U safespace -O ss_owner safespace_restore
+docker compose -f compose.yml exec -T postgres pg_restore -U ss_owner --no-owner -d safespace_restore /tmp/safespace.dump
+docker compose -f compose.yml cp deploy\postgres\roles.sql postgres:/tmp/roles.sql
+docker compose -f compose.yml exec -T postgres psql -v ON_ERROR_STOP=1 -U ss_owner -d safespace_restore -f /tmp/roles.sql
+```
+
+Sau restore, cấu hình một stack khôi phục trỏ tới `safespace_restore`, rồi chạy role checks và smoke test. Giữ bản dump ngoài host production; không coi volume hoặc bản backup cùng ổ đĩa là backup off-site.
+
+Workflow hồi quy HTTP:
+
+```powershell
+$env:SMOKE_USER_PASSWORD = '...'
+$env:SMOKE_MOD_PASSWORD = '...'
+.\.venv\Scripts\python.exe scripts/smoke_workflow.py --base-url http://localhost:8000 --user author@example.org --mod admin@example.org
+```
+
+Smoke tạo một bình luận test và quyết định ẩn; dùng tài khoản kiểm thử. Tài khoản `--mod` cần là admin để kiểm chứng audit qua API. Để đối chiếu offline/HTTP, dùng cùng bundle và token với service đang chạy:
+
+```powershell
+$env:ML_SERVICE_TOKEN = '...'
+.\.venv\Scripts\python.exe scripts/parity_check.py --base-url http://localhost:8001 --text 'A respectful discussion.' --output logs/evaluation/parity.csv
+```
 
 <details>
 <summary>Production HTTPS trên một host</summary>
@@ -237,6 +270,13 @@ Cấu hình bật Secure cookie/HTTPS origins, không seed demo, tắt đăng k�
 Theo dõi API/ML health và `/api/ops` bằng admin để xem backlog/pending/lease hết hạn. Đặt quota/ngân sách Gemini ở provider; ứng dụng chưa tự chặn theo USD. Lên lịch backup ra ngoài host, giữ source/image/model cũ; rollback code/model không tự rollback schema.
 
 Backup volume production bằng `exec api python scripts/sqlite_backup.py backup --source /app/data/safespace.db --output /app/data/backup-01.db`, sau đó dùng `docker compose -f compose.production.yml cp` đưa file ra kho backup. Không dùng DB/tài khoản demo trên Internet. Nghiệm thu login/logout, cookie/quyền, routing, brief, decision/appeal, restart và restore trên HTTPS thật.
+
+
+**PostgreSQL production (tùy chọn):** dùng file độc lập `compose.production.pg.yml` thay cho `compose.production.yml` trong các lệnh trên. Cần thêm `POSTGRES_PASSWORD`, `OWNER_DB_PASSWORD`, `API_DB_PASSWORD`, `WORKER_DB_PASSWORD`. `db-roles` provision ba role, `init` chạy migration và grants bằng `ss_owner`, API dùng `ss_api`, worker dùng `ss_worker`. Cấu hình này dùng volume PostgreSQL riêng và không tự chuyển dữ liệu SQLite; chỉ chọn khi đã chốt phạm vi PostgreSQL và kế hoạch chuyển dữ liệu. Backup/restore bằng `pg_dump -Fc`/`pg_restore` trên database mới; không dùng công cụ SQLite cho stack này.
+
+**Rollback code:** dừng API/worker/dispatcher, tạo backup theo loại DB đang dùng, checkout tag release trước và build/deploy lại; không chạy downgrade migration tự động. Sau khi xác nhận code cũ tương thích schema hiện tại, bật dịch vụ rồi chạy `smoke_workflow.py`. Nếu không tương thích, khôi phục backup vào DB mới và chỉ trỏ stack về DB đó sau khi smoke PASS.
+
+**Rollback model:** giữ bundle bất biến theo thư mục/hash; đổi `MODEL_BUNDLE_DIR` về bundle trước đó, restart ML và API cùng lúc, sau đó chạy `parity_check.py` và `smoke_workflow.py`. Không copy đè vào bundle đang chạy.
 
 </details>
 

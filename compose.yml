@@ -5,8 +5,8 @@ x-app: &app
     target: app
   env_file: .env
   environment: &environment
-    DATABASE_URL: postgresql+psycopg://safespace:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@postgres:5432/safespace
-    WORKER_DATABASE_URL: postgresql+psycopg://safespace_worker:${WORKER_DB_PASSWORD:?Set WORKER_DB_PASSWORD in .env}@postgres:5432/safespace
+    DATABASE_URL: postgresql+psycopg://ss_api:${API_DB_PASSWORD:?Set API_DB_PASSWORD in .env}@postgres:5432/safespace
+    WORKER_DATABASE_URL: ''
     REDIS_URL: redis://redis:6379/0
     ML_URL: http://ml:8001
     MODEL_DIR: /models
@@ -27,6 +27,21 @@ services:
       interval: 3s
       retries: 20
     restart: unless-stopped
+  db-roles:
+    image: postgres:16-alpine
+    environment:
+      PGHOST: postgres
+      PGUSER: safespace
+      PGPASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+      PGDATABASE: safespace
+      OWNER_DB_PASSWORD: ${OWNER_DB_PASSWORD:?Set OWNER_DB_PASSWORD}
+      API_DB_PASSWORD: ${API_DB_PASSWORD:?Set API_DB_PASSWORD}
+      WORKER_DB_PASSWORD: ${WORKER_DB_PASSWORD:?Set WORKER_DB_PASSWORD}
+    volumes: ['./deploy/postgres/bootstrap.sql:/bootstrap.sql:ro']
+    entrypoint: ['sh', '-c', 'psql -v ON_ERROR_STOP=1 -f /bootstrap.sql']
+    depends_on:
+      postgres: {condition: service_healthy}
+    restart: 'no'
   redis:
     image: redis:7-alpine
     command: ["redis-server","--appendonly","yes"]
@@ -51,10 +66,14 @@ services:
       retries: 30
   init:
     <<: *app
+    environment:
+      <<: *environment
+      DATABASE_URL: postgresql+psycopg://ss_owner:${OWNER_DB_PASSWORD:?Set OWNER_DB_PASSWORD}@postgres:5432/safespace
     command: ["python","scripts/init_db.py"]
     restart: "no"
     depends_on:
       postgres: {condition: service_healthy}
+      db-roles: {condition: service_completed_successfully}
       ml: {condition: service_healthy}
   api:
     <<: *app
@@ -70,8 +89,8 @@ services:
     env_file: []
     command: ["celery","-A","backend.tasks:celery","worker","--loglevel=info","--concurrency=2"]
     environment:
-      DATABASE_URL: postgresql+psycopg://safespace_worker:${WORKER_DB_PASSWORD}@postgres:5432/safespace
-      WORKER_DATABASE_URL: postgresql+psycopg://safespace_worker:${WORKER_DB_PASSWORD}@postgres:5432/safespace
+      DATABASE_URL: postgresql+psycopg://ss_worker:${WORKER_DB_PASSWORD}@postgres:5432/safespace
+      WORKER_DATABASE_URL: postgresql+psycopg://ss_worker:${WORKER_DB_PASSWORD}@postgres:5432/safespace
       REDIS_URL: redis://redis:6379/0
       JOB_MODE: celery
       LLM_PROVIDER: ${LLM_PROVIDER:-demo}

@@ -134,5 +134,6 @@
   },
   "artifact_sha256": {
     "model.joblib": "938a45282f7231e12d4c4d2ee861125df193f6ac94cdd6b9593d55a8c6eeb71a"
-  }
+  },
+  "thresholds_sha256": "348cd2e48bbcf45d69792e40690acfb3d899edb4e61af52fb0826da82fafd9b1"
 }

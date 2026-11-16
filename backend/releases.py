@@ -21,6 +21,7 @@ def seal(path):
     path = Path(path)
     manifest = json.loads((path / 'manifest.json').read_text(encoding='utf-8'))
     manifest['artifact_sha256'] = {p.relative_to(path).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest() for p in artifact_files(path)}
+    manifest['thresholds_sha256'] = hashlib.sha256(json.dumps(manifest.get('thresholds', {}), sort_keys=True).encode()).hexdigest()
     (path / 'manifest.json').write_text(json.dumps(manifest, indent=2), encoding='utf-8')
     load_release.cache_clear()
     load_release(manifest['mode'], str(path.resolve()))
@@ -44,6 +45,9 @@ def load_release(mode, directory, verify_dependencies=False):
     thresholds = manifest.get('thresholds', {})
     if set(thresholds) != set(LABELS) or any(type(v) not in (int, float) or not 0 < v <= 1 for v in thresholds.values()):
         raise ValueError('Invalid thresholds')
+    expected_th_hash = manifest.get('thresholds_sha256')
+    if expected_th_hash and hashlib.sha256(json.dumps(thresholds, sort_keys=True).encode()).hexdigest() != expected_th_hash:
+        raise ValueError('Threshold checksum mismatch: thresholds modified after sealing')
     hashes = manifest.get('artifact_sha256', {})
     actual = {p.relative_to(path).as_posix() for p in artifact_files(path)}
     if not hashes or set(hashes) != actual:

@@ -1,0 +1,89 @@
+"""Optional privilege tests against a separately provisioned PostgreSQL database."""
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+import psycopg
+import pytest
+
+ROOT = Path(__file__).resolve().parents[2]
+OWNER_URL = os.getenv('SS_PG_OWNER_URL')
+API_URL = os.getenv('SS_PG_API_URL')
+WORKER_URL = os.getenv('SS_PG_WORKER_URL')
+pytestmark = pytest.mark.skipif(
+    not all((OWNER_URL, API_URL, WORKER_URL)),
+    reason='Set SS_PG_OWNER_URL, SS_PG_API_URL, and SS_PG_WORKER_URL to run PostgreSQL role tests',
+)
+
+
+def execute_as(url, statement):
+    normalized = url.replace('postgresql+psycopg://', 'postgresql://')
+    with psycopg.connect(normalized, autocommit=True) as connection:
+        return connection.execute(statement)
+
+
+def test_worker_cannot_modify_comments_or_decisions():
+    with pytest.raises(psycopg.errors.InsufficientPrivilege):
+        execute_as(WORKER_URL, "UPDATE comments SET text = text WHERE false")
+    with pytest.raises(psycopg.errors.InsufficientPrivilege):
+        execute_as(WORKER_URL, "DELETE FROM decisions WHERE false")
+    with pytest.raises(psycopg.errors.InsufficientPrivilege):
+        execute_as(WORKER_URL, "INSERT INTO decisions (id, case_id, actor_id, action, reason, versions) SELECT '', '', '', '', '', '{}'::json WHERE false")
+
+
+def test_worker_cannot_select_sensitive_tables():
+    """Worker role must NOT have SELECT on sensitive user/content/policy tables."""
+    for table in ('users', 'sessions', 'comments', 'policies', 'decisions', 'audit', 'notifications'):
+        with pytest.raises(psycopg.errors.InsufficientPrivilege):
+            execute_as(WORKER_URL, f"SELECT 1 FROM {table} WHERE false")
+
+
+def test_worker_can_select_allowed_tables_and_update_jobs():
+    """Worker role has SELECT on review_cases and brief_jobs, and UPDATE on brief_jobs."""
+    execute_as(WORKER_URL, "SELECT 1 FROM review_cases WHERE false")
+    execute_as(WORKER_URL, "SELECT 1 FROM brief_jobs WHERE false")
+    execute_as(WORKER_URL, "UPDATE brief_jobs SET status = status WHERE false")
+
+
+def test_api_can_update_comment_status_but_not_content():
+    execute_as(API_URL, "UPDATE comments SET status = status WHERE false")
+    with pytest.raises(psycopg.errors.InsufficientPrivilege):
+        execute_as(API_URL, "UPDATE comments SET text = text WHERE false")
+
+
+def test_api_can_recover_expired_worker_leases():
+    # Dispatcher uses the API role for this compare-and-swap recovery update.
+    execute_as(API_URL, "UPDATE brief_jobs SET status = 'RETRY', error = 'WORKER_LEASE_EXPIRED', lease = NULL, updated = 0 WHERE false")
+    with pytest.raises(psycopg.errors.InsufficientPrivilege):
+        execute_as(API_URL, "UPDATE brief_jobs SET result = '{}'::json WHERE false")
+
+
+def test_api_cannot_modify_decisions_or_run_ddl():
+    with pytest.raises(psycopg.errors.InsufficientPrivilege):
+        execute_as(API_URL, "UPDATE decisions SET reason = reason WHERE false")
+    with pytest.raises(psycopg.errors.InsufficientPrivilege):
+        execute_as(API_URL, "DELETE FROM decisions WHERE false")
+    with pytest.raises(psycopg.errors.InsufficientPrivilege):
+        execute_as(API_URL, "ALTER TABLE comments ADD COLUMN privilege_probe integer")
+    with pytest.raises(psycopg.errors.InsufficientPrivilege):
+        execute_as(API_URL, "DROP TABLE comments")
+
+
+def test_owner_can_run_migrations_and_ddl():
+    environment = os.environ.copy()
+    base_url = OWNER_URL.replace('postgresql+psycopg://', 'postgresql://')
+    environment['DATABASE_URL'] = base_url.replace(
+        'postgresql://', 'postgresql+psycopg://', 1
+    )
+    environment['WORKER_DATABASE_URL'] = ''
+    subprocess.run(
+        [sys.executable, '-m', 'alembic', 'upgrade', 'head'],
+        cwd=ROOT,
+        env=environment,
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    execute_as(OWNER_URL, 'CREATE TABLE public.role_owner_probe (id integer)')
+    execute_as(OWNER_URL, 'DROP TABLE public.role_owner_probe')
