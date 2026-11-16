@@ -1,8 +1,10 @@
 # Kế hoạch hoàn thiện yêu cầu và phát hành SafeSpace công khai
 
-**Cập nhật 16/11/2026 · Rà soát code `main` tại `900f846`.** Theo yêu cầu mới: phần huấn luyện/đánh giá chất lượng ML do người khác phụ trách; kế hoạch này tập trung vào các yêu cầu còn lại và đưa website lên Internet cho mọi người sử dụng. Triển khai công khai là mục tiêu bắt buộc của nhóm trong kế hoạch này, dù đề bài cho phép demo mô phỏng.
+**Kế hoạch gốc 16/11/2026; cập nhật tài khoản 17/11 trên `kmt`, phát triển từ `main` `900f846`.** Theo yêu cầu mới: phần huấn luyện/đánh giá chất lượng ML do người khác phụ trách; kế hoạch này tập trung vào các yêu cầu còn lại và đưa website lên Internet cho mọi người sử dụng. Triển khai công khai là mục tiêu bắt buộc của nhóm trong kế hoạch này, dù đề bài cho phép demo mô phỏng.
 
 Chưa deploy hoặc mua dịch vụ trong lượt lập kế hoạch. Chưa có thông tin host, domain, tài khoản triển khai, dịch vụ gửi email và ngân sách vận hành. Các phần dưới là việc cần làm và tiêu chí kiểm chứng, không phải khẳng định đã PASS.
+
+**Cập nhật code tài khoản 17/11:** đã triển khai UI/API đăng ký author, email verify/resend, forgot/reset/change password và list/revoke sessions; migration 004 giữ user cũ, token single-use hashed/HMAC, durable SMTP outbox/mailer riêng, cooldown/lease/retry, production configuration gates và grants PG. Đã chạy suite chung 110 passed (8 PG skipped, 257 integration deselected), bộ account/workflow/hardening cuối 53 passed (25 account tests, có nâng hash legacy), real API/SMTP browser E2E 1 passed, 3 browser mocks và frontend build PASS. Docker/PG và SMTP TLS/domain/provider thật chưa được kiểm chứng; **PROD-03 = PARTIAL, code/test xong nhưng deployment evidence còn thiếu**. Hướng dẫn ở README mục 4. Các mục LLM, load, quota toàn cục, hosting/backup/alerts vẫn giữ nguyên phạm vi còn lại.
 
 ## 1. Thế nào là hoàn thành
 
@@ -86,7 +88,7 @@ Tận dụng `scripts/test-integration.ps1`, `scripts/test-pg-races.ps1`, `tests
 | --- | --- | --- |
 | **PROD-01 host/runtime** | Chọn VPS Linux chạy dịch vụ liên tục; PostgreSQL theo `compose.production.pg.yml`; DB và model volume bền vững | Clean install trên host mới; khởi động lại server/container không mất comment/decision/job; chỉ edge publish public ports |
 | **PROD-02 domain/HTTPS** | Domain/subdomain, DNS về VPS, Caddy certificate/renewal, Nginx reverse proxy | Truy cập từ mạng ngoài; HTTP redirect HTTPS; chứng chỉ hợp lệ; cookie Secure/HttpOnly/SameSite; routing reload SPA đúng; real IP không bị giả mạo qua forwarded headers |
-| **PROD-03 account lifecycle** | Production hiện cố định `REGISTRATION_ENABLED=false`; chưa có email verification/forgot-password UI/API. Cần thêm gửi email, token một lần có hạn dùng, reset/change password và revoke sessions | Đăng ký mới chỉ role author; email/token sai/hết hạn/replay bị từ chối; reset không rò tài khoản; email thật tới được; người thường không tự cấp role. Nếu dùng OIDC thay local email phải có thiết kế/migration/test liên kết identity rõ |
+| **PROD-03 account lifecycle** | Code/UI/API đã có trên kmt; production mặc định `REGISTRATION_ENABLED=false` nhưng đã cấu hình được. Còn cần sender/SMTP TLS thật, domain/secret và delivery/flow evidence trên host đích | Đăng ký mới chỉ role author; email/token sai/hết hạn/replay bị từ chối; reset không rò tài khoản; email thật tới được; người thường không tự cấp role. Nếu dùng OIDC thay local email phải có thiết kế/migration/test liên kết identity rõ |
 | **PROD-04 anti-abuse/cost** | Rate limit Redis hiện chủ yếu theo IP/path; chưa có quota user và budget stop toàn hệ thống | Giới hạn submit/report/retry-brief theo user + IP và quota LLM toàn cục; tránh report spam/queue growth; hết budget không gọi provider tiếp, manual review vẫn dùng được; cơ chế xử lý tài khoản spam có người phụ trách |
 | **PROD-05 backup/restore** | Volume chưa phải off-site backup; cần lịch dump, nơi lưu ngoài VPS và retention | Backup định kỳ, kiểm hash/encryption/access, diễn tập restore DB mới + đúng grants + đủ workflow; ghi RPO/RTO thực đo. Đề xuất ban đầu RPO ≤24h/RTO ≤60 phút, là SLO nhóm cần chốt, không phải số của đề |
 | **PROD-06 monitor/operator** | Health và `/api/ops` đã có nhưng chưa có alert channel hoặc người xử lý | Alert uptime/5xx, ML health, queue age, stuck job/lease, CPU/RAM/disk, backup age và provider quota/cost tới người phụ trách; thử tạo một sự cố trên staging và đo nhận/xử lý cảnh báo |
@@ -113,7 +115,8 @@ flowchart LR
     Redis --> Worker[Celery Brief Worker]
     Worker --> DB
     Worker --> LLM[Gemini API]
-    API --> Mail[Dịch vụ email xác minh và reset]
+    AccountMailer[Account Mailer] --> DB
+    AccountMailer --> Mail[Dịch vụ email xác minh và reset]
     DB --> Backup[Backup ngoài VPS]
     Monitor[Health và alerts] --> Operator[Người vận hành]
 ```

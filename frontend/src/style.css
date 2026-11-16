@@ -2437,3 +2437,18 @@ input, textarea, select {
 .threads-pagination { display: flex; align-items: center; justify-content: center; gap: 12px; padding: 20px 8px; flex-wrap: wrap; }
 .threads-review-toolbar input, .threads-review-toolbar select { max-width: 100%; min-width: 0; padding: 9px; border: 1px solid #dedede; border-radius: 10px; background: transparent; color: inherit; }
 .threads-details pre { max-width: 100%; overflow-wrap: anywhere; white-space: pre-wrap; }
+.account-notice { padding: 14px; margin: 14px 0; border: 1px solid #3d6158; border-radius: 12px; color: #b8e5d7; background: #172721; overflow-wrap: anywhere; }
+.account-auth-links { display: flex; flex-direction: column; align-items: stretch; gap: 2px; margin-top: 12px; }
+.account-auth-links p { font-size: 13px; line-height: 1.6; color: #aaa; }
+.account-settings { padding: 24px; overflow-wrap: anywhere; }
+.account-settings h1 { font-size: 24px; margin: 0 0 12px; }
+.account-settings h2 { font-size: 19px; margin: 0 0 12px; }
+.account-settings p { line-height: 1.6; }
+.account-section { border-top: 1px solid #333; padding: 24px 0; margin-top: 20px; }
+.account-section .threads-auth-form { max-width: 420px; }
+.account-session { padding: 16px 0; border-bottom: 1px solid #333; display: flex; gap: 16px; justify-content: space-between; align-items: center; }
+.account-session > div { min-width: 0; }
+.account-device { font-size: 13px; color: #aaa; overflow-wrap: anywhere; margin: 6px 0; }
+.account-session small { color: #aaa; }
+.account-session-actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 18px; }
+@media (max-width: 600px) { .account-settings { padding: 18px 16px; } .account-session { flex-direction: column; align-items: stretch; } }

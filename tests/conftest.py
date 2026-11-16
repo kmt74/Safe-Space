@@ -8,6 +8,8 @@ os.environ['ML_MODE']='demo'
 os.environ['LLM_PROVIDER']='demo'
 os.environ['APP_ENV']='development'
 os.environ['COOKIE_SECURE']='false'
+os.environ['MAIL_BACKEND']='disabled'
+os.environ['EMAIL_VERIFICATION_REQUIRED']='false'
 import pytest
 from fastapi.testclient import TestClient
 from backend.db import Base,engine,Session

@@ -8,6 +8,7 @@ import {
     Smile, Hash, SlidersHorizontal, ChevronDown
 } from 'lucide-react';
 import './style.css';
+import { AuthScreen, AccountSettings, readAccountLink } from './accounts';
 
 type Item = Record<string, any>;
 
@@ -262,10 +263,8 @@ function App() {
     const [modal, setModal] = useState<Item | null>(null);
     const [policyText, setPolicyText] = useState('');
 
-    const [email, setEmail] = useState('');
-    const [password, setPassword] = useState('');
-    const [name, setName] = useState('');
-    const [register, setRegister] = useState(false);
+    const [accountLink, setAccountLink] = useState(readAccountLink);
+    const [accountNotice, setAccountNotice] = useState('');
     const [menu, setMenu] = useState(false);
 
     const [composeModalOpen, setComposeModalOpen] = useState(false);
@@ -279,6 +278,19 @@ function App() {
     const canReview = user && ['admin', 'moderator'].includes(user.role);
 
     useEffect(() => {
+        const openLink = () => {
+            const value = readAccountLink();
+            if (value) {
+                setAccountLink(value);
+                window.history.replaceState(null, '', window.location.pathname + window.location.search);
+            }
+        };
+        window.addEventListener('hashchange', openLink);
+        return () => window.removeEventListener('hashchange', openLink);
+    }, []);
+
+    useEffect(() => {
+        if (accountLink) window.history.replaceState(null, '', window.location.pathname + window.location.search);
         Promise.all([
             api('/auth/me').then(setUser).catch(() => { }),
             api('/health').then(setHealth).catch(() => { })
@@ -457,6 +469,7 @@ function App() {
             ]
             : []),
         { id: 'policy', icon: BookOpen, name: 'Quy tắc cộng đồng' },
+        { id: 'account', icon: Users, name: 'Tài khoản và bảo mật' },
         ...(user?.role === 'admin' ? [{ id: 'audit', icon: History, name: 'Lịch sử hệ thống' }] : [])
     ];
 
@@ -483,134 +496,10 @@ function App() {
         );
     }
 
-    if (!user) {
-        return (
-            <div className="threads-auth-shell">
-                <div className="threads-auth-card">
-                    <div className="threads-auth-brand">
-                        <div className="threads-logo-icon">
-                            <ShieldCheck size={36} strokeWidth={2.4} />
-                        </div>
-                        <h1 className="threads-brand-title">SafeSpace</h1>
-                        <span className="threads-brand-subtitle">A little more thoughtful</span>
-                    </div>
-
-                    <div className="threads-auth-box">
-                        <span className="threads-auth-eyebrow">THOUGHTFUL CONVERSATIONS START HERE</span>
-                        <h2 className="threads-auth-heading">{register ? 'Tạo tài khoản' : 'Chào mừng trở lại'}</h2>
-                        <p className="threads-auth-desc">
-                            {register ? 'Tham gia những cuộc thảo luận có ý nghĩa và tôn trọng.' : 'Đăng nhập để tham gia cộng đồng của bạn.'}
-                        </p>
-
-                        <form
-                            className="threads-auth-form"
-                            onSubmit={e => {
-                                e.preventDefault();
-                                void action(async () => {
-                                    setUser(
-                                        await api('/auth/' + (register ? 'register' : 'login'), 'POST', {
-                                            email,
-                                            password,
-                                            ...(register ? { name } : {})
-                                        })
-                                    );
-                                    setPassword('');
-                                });
-                            }}
-                        >
-                            {register && (
-                                <label className="threads-input-label">
-                                    Họ và tên
-                                    <input
-                                        className="threads-text-input"
-                                        required
-                                        value={name}
-                                        onChange={e => setName(e.target.value)}
-                                        minLength={2}
-                                        placeholder="Nguyễn Văn A"
-                                    />
-                                </label>
-                            )}
-                            <label className="threads-input-label">
-                                Email
-                                <input
-                                    className="threads-text-input"
-                                    type="email"
-                                    required
-                                    placeholder="you@example.com"
-                                    value={email}
-                                    onChange={e => setEmail(e.target.value)}
-                                />
-                            </label>
-                            <label className="threads-input-label">
-                                Mật khẩu
-                                <input
-                                    className="threads-text-input"
-                                    type="password"
-                                    required
-                                    value={password}
-                                    onChange={e => setPassword(e.target.value)}
-                                    placeholder="Nhập mật khẩu"
-                                    minLength={register ? 10 : 1}
-                                />
-                            </label>
-
-                            {error && (
-                                <div className="threads-auth-error" role="alert">
-                                    {error}
-                                </div>
-                            )}
-
-                            <button
-                                aria-label={busy ? 'Đang xử lý…' : register ? 'Tạo tài khoản' : 'Đăng nhập'}
-                                className="threads-primary-pill wide-pill"
-                                disabled={busy}
-                            >
-                                <span>{busy ? 'Đang xử lý…' : register ? 'Tạo tài khoản' : 'Đăng nhập'}</span>
-                                <ArrowUpRight size={17} />
-                            </button>
-                        </form>
-
-                        <button
-                            type="button"
-                            className="threads-switch-auth-btn"
-                            onClick={() => {
-                                if (health.registration_enabled !== false) setRegister(!register);
-                                setError('');
-                            }}
-                        >
-                            {health.registration_enabled === false ? 'Đăng ký công khai hiện đang tắt' : register ? 'Đã có tài khoản? Đăng nhập' : 'Chưa có tài khoản? Đăng ký'}
-                        </button>
-
-                        {health.ml_mode === 'demo' && (
-                            <div className="threads-demo-login-box">
-                                <span className="demo-tag">Bản chạy thử local</span>
-                                <p>AI đang ở chế độ demo. Chọn nhanh tài khoản để đăng nhập thử nghiệm:</p>
-                                <div className="threads-demo-roles">
-                                    {['author', 'moderator', 'admin'].map(r => (
-                                        <button
-                                            key={r}
-                                            type="button"
-                                            className="threads-role-chip"
-                                            onClick={() => {
-                                                setEmail(r + '@safespace.local');
-                                                setPassword('LocalDemo-ChangeMe42!');
-                                            }}
-                                        >
-                                            {r}
-                                        </button>
-                                    ))}
-                                </div>
-                            </div>
-                        )}
-                    </div>
-
-                    <div className="threads-auth-footer-tag">
-                        SAFESPACE / NHÓM 4 / CHỦ ĐỀ 2 · THREADS DARK THEME
-                    </div>
-                </div>
-            </div>
-        );
+    if (!user || accountLink) {
+        return <AuthScreen call={api} health={health} link={accountLink} notice={accountNotice}
+            onLogin={value => { setUser(value); setAccountNotice(''); setAccountLink(null); }}
+            onLinkFinished={() => { setAccountLink(null); setUser(null); }} />;
     }
 
     return (
@@ -741,6 +630,9 @@ function App() {
                         </div>
                     )}
 
+                    {tab === 'account' && <AccountSettings call={api} user={user} onSignedOut={message => {
+                        setAccountNotice(message); setUser(null); setSelected(null); setTab('community');
+                    }} />}
                     {/* VIEW: COMMUNITY FEED */}
                     {tab === 'community' && (
                         <div className="threads-feed-view">

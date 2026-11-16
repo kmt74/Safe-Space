@@ -33,6 +33,25 @@ class Register(Login):
     def strong(cls,v):
         if len(v)<10: raise ValueError('Mật khẩu cần ít nhất 10 ký tự.')
         return v
+    @field_validator('name')
+    @classmethod
+    def valid_name(cls,v):
+        v=v.strip()
+        if len(v)<2: raise ValueError('Họ và tên cần ít nhất 2 ký tự có nội dung.')
+        return v
+
+class AccountEmailRequest(BaseModel):
+    email: str = Field(min_length=3,max_length=180)
+
+class AccountTokenRequest(BaseModel):
+    token: str = Field(min_length=32,max_length=128)
+
+class ResetPassword(AccountTokenRequest):
+    new_password: str = Field(min_length=10,max_length=128)
+
+class ChangePassword(BaseModel):
+    current_password: str = Field(min_length=1,max_length=128)
+    new_password: str = Field(min_length=10,max_length=128)
 class Submit(BaseModel):
     text: str = Field(min_length=1,max_length=1000)
     language: Literal['en'] = 'en'

@@ -34,7 +34,7 @@ def test_worker_cannot_modify_comments_or_decisions():
 
 def test_worker_cannot_select_sensitive_tables():
     """Worker role must NOT have SELECT on sensitive user/content/policy tables."""
-    for table in ('users', 'sessions', 'comments', 'policies', 'decisions', 'audit', 'notifications'):
+    for table in ('users', 'sessions', 'account_tokens', 'account_emails', 'comments', 'policies', 'decisions', 'audit', 'notifications'):
         with pytest.raises(psycopg.errors.InsufficientPrivilege):
             execute_as(WORKER_URL, f"SELECT 1 FROM {table} WHERE false")
 
@@ -68,6 +68,14 @@ def test_api_cannot_modify_decisions_or_run_ddl():
         execute_as(API_URL, "ALTER TABLE comments ADD COLUMN privilege_probe integer")
     with pytest.raises(psycopg.errors.InsufficientPrivilege):
         execute_as(API_URL, "DROP TABLE comments")
+
+
+def test_api_can_verify_email_but_cannot_promote_roles():
+    execute_as(API_URL, "UPDATE users SET email_verified = email_verified WHERE false")
+    execute_as(API_URL, "UPDATE account_tokens SET used_at = NULL WHERE false")
+    execute_as(API_URL, "UPDATE account_emails SET status = status, attempts = attempts, lease = NULL WHERE false")
+    with pytest.raises(psycopg.errors.InsufficientPrivilege):
+        execute_as(API_URL, "UPDATE users SET role = 'admin' WHERE false")
 
 
 def test_owner_can_run_migrations_and_ddl():

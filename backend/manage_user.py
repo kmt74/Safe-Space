@@ -1,11 +1,12 @@
 """Create real accounts or rotate passwords through an interactive server-side CLI."""
 import argparse
 import getpass
-from sqlalchemy import select, delete
+from sqlalchemy import select, delete, update
+import time
 
 from .auth import password_hash
 from .db import Session
-from .models import User, LoginSession
+from .models import User, LoginSession, AccountToken
 
 
 def main():
@@ -34,6 +35,7 @@ def main():
                 raise SystemExit('Account does not exist; nothing changed.')
             user.password_hash = password_hash(password)
             db.execute(delete(LoginSession).where(LoginSession.user_id == user.id))
+            db.execute(update(AccountToken).where(AccountToken.user_id == user.id, AccountToken.used_at.is_(None)).values(used_at=time.time()))
         db.commit()
     print('Account created.' if args.action == 'create' else 'Password changed and existing sessions revoked.')
 

@@ -1,6 +1,6 @@
 import time
 import uuid
-from sqlalchemy import String, Text, Integer, Float, JSON, ForeignKey, UniqueConstraint, Index
+from sqlalchemy import String, Text, Integer, Float, Boolean, JSON, ForeignKey, UniqueConstraint, Index, true
 from sqlalchemy.orm import Mapped, mapped_column
 from .db import Base
 
@@ -13,12 +13,39 @@ class User(Base):
     name: Mapped[str] = mapped_column(String(80))
     password_hash: Mapped[str] = mapped_column(Text)
     role: Mapped[str] = mapped_column(String(20), default='author')
+    # Accounts provisioned by an administrator and pre-004 accounts are trusted.
+    # Public registration explicitly sets this false when verification is required.
+    email_verified: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
 
 class LoginSession(Base):
     __tablename__ = 'sessions'
     token_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
     user_id: Mapped[str] = mapped_column(ForeignKey('users.id'))
     expires: Mapped[float] = mapped_column(Float)
+    id: Mapped[str] = mapped_column(String(36), default=uid, unique=True)
+    created: Mapped[float] = mapped_column(Float, default=time.time)
+    device: Mapped[str] = mapped_column(String(200), default='')
+
+class AccountToken(Base):
+    __tablename__ = 'account_tokens'
+    token_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    user_id: Mapped[str] = mapped_column(ForeignKey('users.id'), index=True)
+    purpose: Mapped[str] = mapped_column(String(20))
+    nonce: Mapped[str] = mapped_column(String(64))
+    created: Mapped[float] = mapped_column(Float, default=time.time)
+    expires: Mapped[float] = mapped_column(Float)
+    used_at: Mapped[float | None] = mapped_column(Float, nullable=True)
+
+class AccountEmail(Base):
+    __tablename__ = 'account_emails'
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    token_hash: Mapped[str] = mapped_column(ForeignKey('account_tokens.token_hash'), unique=True)
+    status: Mapped[str] = mapped_column(String(20), default='PENDING', index=True)
+    attempts: Mapped[int] = mapped_column(Integer, default=0)
+    next_attempt: Mapped[float] = mapped_column(Float, default=time.time)
+    lease: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    lease_until: Mapped[float] = mapped_column(Float, default=0)
+    error: Mapped[str | None] = mapped_column(String(60), nullable=True)
 
 class Policy(Base):
     __tablename__ = 'policies'

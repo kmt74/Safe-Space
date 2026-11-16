@@ -1,5 +1,20 @@
 # Real baseline ML + Gemini + Redis/Celery, retaining the local SQLite database.
 name: safespace-sqlite
+x-account-environment: &account-environment
+  EMAIL_VERIFICATION_REQUIRED: ${EMAIL_VERIFICATION_REQUIRED:-false}
+  PUBLIC_APP_URL: ${PUBLIC_APP_URL:-http://localhost:8080}
+  ACCOUNT_TOKEN_SECRET: ${ACCOUNT_TOKEN_SECRET:-}
+  MAIL_BACKEND: ${MAIL_BACKEND:-disabled}
+  SMTP_HOST: ${SMTP_HOST:-}
+  SMTP_PORT: ${SMTP_PORT:-587}
+  SMTP_USERNAME: ${SMTP_USERNAME:-}
+  SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+  SMTP_SECURITY: ${SMTP_SECURITY:-starttls}
+  SMTP_TIMEOUT_SECONDS: ${SMTP_TIMEOUT_SECONDS:-10}
+  VERIFICATION_TOKEN_SECONDS: ${VERIFICATION_TOKEN_SECONDS:-86400}
+  RESET_TOKEN_SECONDS: ${RESET_TOKEN_SECONDS:-1800}
+  ACCOUNT_EMAIL_COOLDOWN_SECONDS: ${ACCOUNT_EMAIL_COOLDOWN_SECONDS:-60}
+  SMTP_FROM: ${SMTP_FROM:-SafeSpace <noreply@example.com>}
 x-app: &app
   build:
     context: .
@@ -21,6 +36,7 @@ x-app: &app
     ALLOWED_ORIGINS: http://localhost:8080,http://127.0.0.1:8080
     COOKIE_SECURE: 'false'
     DEMO_SEED: 'false'
+    REGISTRATION_ENABLED: ${REGISTRATION_ENABLED:-true}
     MAX_COMMENT_CHARS: ${MAX_COMMENT_CHARS:-1000}
     ML_TIMEOUT_SECONDS: ${ML_TIMEOUT_SECONDS:-1.2}
   volumes:
@@ -59,6 +75,8 @@ services:
       ml: {condition: service_healthy}
   api:
     <<: *app
+    environment:
+      <<: [*environment, *account-environment]
     ports: ['127.0.0.1:8000:8000']
     depends_on:
       init: {condition: service_completed_successfully}
@@ -75,6 +93,13 @@ services:
     depends_on:
       init: {condition: service_completed_successfully}
       redis: {condition: service_healthy}
+  account-mailer:
+    <<: *app
+    environment:
+      <<: [*environment, *account-environment]
+    command: ['python', '-m', 'backend.account_mail']
+    depends_on:
+      init: {condition: service_completed_successfully}
   dispatcher:
     <<: *app
     command: ['python', '-m', 'backend.dispatcher']

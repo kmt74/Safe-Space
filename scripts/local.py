@@ -30,12 +30,12 @@ def main():
         config=(ROOT/'.env.example').read_text().replace('replace-with-random-local-service-token',secrets.token_urlsafe(32))
         (ROOT/'.env').write_text(config)
     env={**os.environ,'PYTHONPATH':str(ROOT),'PYTHONUTF8':'1'}
-    children=[];(ROOT/'logs').mkdir(exist_ok=True)
+    children=[];child_names=[];(ROOT/'logs').mkdir(exist_ok=True)
     def launch(name,cmd,cwd=ROOT):
         stream=open(ROOT/'logs'/f'{name}.log','a',encoding='utf-8')
         options={'creationflags':subprocess.CREATE_NO_WINDOW|subprocess.CREATE_NEW_PROCESS_GROUP} if os.name=='nt' else {'start_new_session':True}
-        process=subprocess.Popen(cmd,cwd=cwd,env=env,stdout=stream,stderr=subprocess.STDOUT,**options);children.append(process)
-        pidfile.write_text(json.dumps([{'pid':x.pid,'name':n} for x,n in zip(children,['ml','api','dispatcher','web'])]));return process
+        process=subprocess.Popen(cmd,cwd=cwd,env=env,stdout=stream,stderr=subprocess.STDOUT,**options);children.append(process);child_names.append(name)
+        pidfile.write_text(json.dumps([{'pid':x.pid,'name':n} for x,n in zip(children,child_names)]));return process
     def wait_url(url,timeout=60):
         until=time.time()+timeout
         while time.time()<until:
@@ -51,6 +51,7 @@ def main():
         subprocess.run([sys.executable,'scripts/init_db.py'],env=env,check=True)
         launch('api',[sys.executable,'-m','uvicorn','backend.api:app','--host','127.0.0.1','--port','8000'])
         launch('dispatcher',[sys.executable,'-m','backend.dispatcher'])
+        launch('account-mailer',[sys.executable,'-m','backend.account_mail'])
         import shutil
         npm=shutil.which('npm.cmd' if os.name=='nt' else 'npm')
         cmd=['cmd.exe','/c',npm,'run','dev'] if os.name=='nt' else [npm,'run','dev']

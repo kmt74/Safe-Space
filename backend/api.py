@@ -15,11 +15,14 @@ from .db import get_db
 from .models import *
 from .schemas import *
 from .services import *
+from .accounts import router as accounts_router
+from .account_mail import validate_settings as validate_account_settings, email_enabled
 
 DetectorFactory.seed=0
 log=logging.getLogger(__name__)
 @asynccontextmanager
 async def lifespan(app):
+    validate_account_settings()
     if settings.app_env=='production' and (not settings.cookie_secure or settings.demo_seed or settings.ml_mode=='demo' or settings.llm_provider=='demo' or len(settings.ml_service_token)<32):
         raise RuntimeError('Production requires secure cookies, no demo seed/AI modes, and a strong ML_SERVICE_TOKEN.')
     if settings.rate_limit_backend not in ('memory','redis'):
@@ -30,6 +33,7 @@ async def lifespan(app):
     yield
 
 app=FastAPI(title='SafeSpace API',version='1.0.0',lifespan=lifespan)
+app.include_router(accounts_router)
 origins=[s.strip() for s in settings.allowed_origins.split(',')]
 app.add_middleware(CORSMiddleware,allow_origins=origins,allow_credentials=True,allow_methods=['GET','POST','PUT'],allow_headers=['Content-Type','Idempotency-Key'])
 limits=defaultdict(deque)
@@ -65,39 +69,8 @@ async def database_error(request,exc):
 @app.get('/api/health')
 def health(db=Depends(get_db)):
     db.execute(select(1))
-    return {'status':'ok','ml_mode':settings.ml_mode,'llm_provider':settings.llm_provider,'job_mode':settings.job_mode,'registration_enabled':settings.registration_enabled}
-
-def public_user(u): return {'id':u.id,'name':u.name,'email':u.email,'role':u.role}
-def login_cookie(response,db,u):
-    token=secrets.token_urlsafe(40)
-    db.add(LoginSession(token_hash=token_hash(token),user_id=u.id,expires=time.time()+86400));db.commit()
-    response.set_cookie('ss_session',token,httponly=True,samesite='lax',secure=settings.cookie_secure,max_age=86400,path='/api')
-    return public_user(u)
-
-@app.post('/api/auth/register',status_code=201)
-def register(data:Register,response:Response,db=Depends(get_db)):
-    if not settings.registration_enabled: raise HTTPException(403,'Đăng ký công khai hiện đang tắt.')
-    email=data.email.lower().strip()
-    if '@' not in email: raise HTTPException(422,'Email không hợp lệ.')
-    if db.scalar(select(User).where(User.email==email)): raise HTTPException(409,'Email đã được sử dụng.')
-    u=User(email=email,name=data.name.strip(),password_hash=password_hash(data.password),role='author');db.add(u)
-    try: db.flush()
-    except IntegrityError: db.rollback();raise HTTPException(409,'Email đã được sử dụng.')
-    return login_cookie(response,db,u)
-
-@app.post('/api/auth/login')
-def login(data:Login,response:Response,db=Depends(get_db)):
-    u=db.scalar(select(User).where(User.email==data.email.lower().strip()))
-    if not u or not verify_password(data.password,u.password_hash): raise HTTPException(401,'Email hoặc mật khẩu không đúng.')
-    return login_cookie(response,db,u)
-
-@app.post('/api/auth/logout')
-def logout(request:Request,response:Response,db=Depends(get_db)):
-    s=db.get(LoginSession,token_hash(request.cookies.get('ss_session','')))
-    if s: db.delete(s);db.commit()
-    response.delete_cookie('ss_session',path='/api');return {'ok':True}
-@app.get('/api/auth/me')
-def me(u=Depends(current_user)): return public_user(u)
+    return {'status':'ok','ml_mode':settings.ml_mode,'llm_provider':settings.llm_provider,'job_mode':settings.job_mode,'registration_enabled':settings.registration_enabled,
+            'email_verification_required':settings.email_verification_required,'account_email_enabled':email_enabled()}
 
 @app.get('/api/comments')
 def feed(offset:int=0,u=Depends(current_user_optional),db=Depends(get_db)):
@@ -323,4 +296,5 @@ def operations(u=Depends(admin),db=Depends(get_db)):
     now=time.time()
     jobs=dict(db.execute(select(BriefJob.status,func.count()).group_by(BriefJob.status)).all())
     oldest=db.scalar(select(func.min(BriefJob.created)).where(BriefJob.status.in_(['QUEUED','RETRY','RUNNING'])))
-    return {'jobs':jobs,'oldest_active_job_seconds':round(now-oldest,1) if oldest else None,'pending_analysis':db.scalar(select(func.count()).select_from(Comment).where(Comment.status=='PENDING_ANALYSIS')),'expired_worker_leases':db.scalar(select(func.count()).select_from(BriefJob).where(BriefJob.status=='RUNNING',BriefJob.updated<now-120))}
+    mail_counts=dict(db.execute(select(AccountEmail.status,func.count()).group_by(AccountEmail.status)).all())
+    return {'jobs':jobs,'oldest_active_job_seconds':round(now-oldest,1) if oldest else None,'pending_analysis':db.scalar(select(func.count()).select_from(Comment).where(Comment.status=='PENDING_ANALYSIS')),'expired_worker_leases':db.scalar(select(func.count()).select_from(BriefJob).where(BriefJob.status=='RUNNING',BriefJob.updated<now-120)), 'account_emails':mail_counts}
