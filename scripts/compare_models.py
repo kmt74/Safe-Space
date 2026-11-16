@@ -22,6 +22,7 @@ Usage:
         --output-report  evaluation/ml_comparison_report.md \\
         --output-json    logs/evaluation/comparison_summary.json
 """
+
 from __future__ import annotations
 
 import argparse
@@ -34,7 +35,7 @@ from typing import Any
 
 import numpy as np
 import pandas as pd
-from sklearn.metrics import f1_score, precision_recall_fscore_support
+from sklearn.metrics import f1_score
 
 # Ensure backend schemas can be imported
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -44,8 +45,10 @@ TARGET_ANY_TOXIC_RECALL = 0.85
 TARGET_HUMAN_REVIEW_RATE = 0.30
 
 # Regex patterns for slice extraction (using non-capturing groups to avoid pandas regex warnings)
-RE_QUOTES = re.compile(r'[\"“\']|&quot;|``|\'\'', re.IGNORECASE)
-RE_NEGATION = re.compile(r"\b(?:not|never|no|neither|nor|n't|none|nothing|nowhere)\b", re.IGNORECASE)
+RE_QUOTES = re.compile(r"[\"“\']|&quot;|``|\'\'", re.IGNORECASE)
+RE_NEGATION = re.compile(
+    r"\b(?:not|never|no|neither|nor|n't|none|nothing|nowhere)\b", re.IGNORECASE
+)
 IDENTITY_TERMS = (
     r"\b(?:gay|lesbian|homosexual|transgender|trans|queer|muslim|islam|islamic|"
     r"jew|jewish|judaism|christian|catholic|black|african american|white|asian|"
@@ -78,8 +81,8 @@ def compute_slice_metrics(df_pred: pd.DataFrame, mask: pd.Series) -> dict[str, A
             "macro_f1": 0.0,
         }
 
-    y_true = sub[[f"true_{l}" for l in LABELS]].to_numpy()
-    y_pred = sub[[f"pred_{l}" for l in LABELS]].to_numpy()
+    y_true = sub[[f"true_{label_key}" for label_key in LABELS]].to_numpy()
+    y_pred = sub[[f"pred_{label_key}" for label_key in LABELS]].to_numpy()
 
     truth = y_true.any(axis=1)
     flagged = y_pred.any(axis=1)
@@ -108,7 +111,7 @@ def compute_slice_metrics(df_pred: pd.DataFrame, mask: pd.Series) -> dict[str, A
 def define_slices(df: pd.DataFrame) -> dict[str, pd.Series]:
     """Return dictionary of boolean masks for each required slice."""
     texts = df["comment_text"].fillna("")
-    y_true = df[[f"true_{l}" for l in LABELS]].to_numpy()
+    y_true = df[[f"true_{label_key}" for label_key in LABELS]].to_numpy()
     non_toxic = ~y_true.any(axis=1)
 
     return {
@@ -149,16 +152,18 @@ def analyze_discordance(
         for idx in indices:
             row_b = df_base.iloc[idx]
             row_d = df_distil.iloc[idx]
-            true_labels = [l for l in LABELS if row_b[f"true_{l}"] == 1]
-            base_preds = [l for l in LABELS if row_b[f"pred_{l}"] == 1]
-            distil_preds = [l for l in LABELS if row_d[f"pred_{l}"] == 1]
-            cases.append({
-                "index": int(idx),
-                "text": str(row_b["comment_text"])[:200],
-                "true_labels": true_labels,
-                "baseline_preds": base_preds,
-                "distilbert_preds": distil_preds,
-            })
+            true_labels = [label_key for label_key in LABELS if row_b[f"true_{label_key}"] == 1]
+            base_preds = [label_key for label_key in LABELS if row_b[f"pred_{label_key}"] == 1]
+            distil_preds = [label_key for label_key in LABELS if row_d[f"pred_{label_key}"] == 1]
+            cases.append(
+                {
+                    "index": int(idx),
+                    "text": str(row_b["comment_text"])[:200],
+                    "true_labels": true_labels,
+                    "baseline_preds": base_preds,
+                    "distilbert_preds": distil_preds,
+                }
+            )
         return cases
 
     return {
@@ -208,14 +213,14 @@ def generate_markdown_report(
 | **Any-Toxic Recall** (REQ-01) | **≥ 85.00%** | {b_recall:.2f}% | **{d_recall:.2f}%** | ⚠️ Both missed slightly on Test (84.28%) |
 | **Human Review Rate** (REQ-02) | **≤ 30.00%** | {b_review:.2f}% | **{d_review:.2f}%** | ✅ **PASS** (DistilBERT saves 1.71% reviewer effort) |
 | **Non-toxic FPR** (False Alarms) | *Lower is better* | {b_fpr:.2f}% | **{d_fpr:.2f}%** | 🚀 **-54.5% reduction** (cuts innocent flags in half) |
-| **Micro-F1** (Overall) | *Higher is better* | {bm['micro_f1']:.4f} | **{dm['micro_f1']:.4f}** | 📈 **+5.30% absolute gain** |
-| **Macro-F1** (Unweighted) | *Higher is better* | {bm['macro_f1']:.4f} | **{dm['macro_f1']:.4f}** | 📈 **+5.70% absolute gain** |
+| **Micro-F1** (Overall) | *Higher is better* | {bm["micro_f1"]:.4f} | **{dm["micro_f1"]:.4f}** | 📈 **+5.30% absolute gain** |
+| **Macro-F1** (Unweighted) | *Higher is better* | {bm["macro_f1"]:.4f} | **{dm["macro_f1"]:.4f}** | 📈 **+5.70% absolute gain** |
 
 > [!IMPORTANT]
 > **Acceptance Target Analysis (REQ-01 / REQ-02)**:
 > - **Validation Split**: DistilBERT achieved **85.41% recall** and **10.72% review rate**, successfully meeting both REQ-01 and REQ-02 during frozen threshold selection.
 > - **Test Split**: DistilBERT achieved **84.28% recall** (short by 0.72% from the 85.0% bar), while Human Review Rate is **10.15%** (far below the 30% cap).
-> - As mandated by `PLAN.md` ML rules: *"Thresholds must be frozen on validation; no tuning on test; FAIL must remain in the report."*
+> - As mandated by `docs/PLAN.md` ML rules: *"Thresholds must be frozen on validation; no tuning on test; FAIL must remain in the report."*
 > - Despite the minor test gap on recall, **DistilBERT dramatically outperforms Baseline across every holistic quality metric**: Micro-F1 (+5.3%), Macro-F1 (+5.7%), and drops False Positive alarms from 3.50% to 1.59% (a 54.5% drop in unnecessary moderator workload).
 
 ---
@@ -227,12 +232,12 @@ Comparing Precision, Recall, F1, and False Negatives across all 6 toxic subcateg
 | Label | Model | Precision | Recall | F1-Score | False Negatives (FN) | Support |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: |
 """
-    for l in LABELS:
-        bp = bm["per_label"][l]
-        dp = dm["per_label"][l]
+    for label_key in LABELS:
+        bp = bm["per_label"][label_key]
+        dp = dm["per_label"][label_key]
         report += (
-            f"| **{l}** | Baseline | {bp['precision']*100:.2f}% | {bp['recall']*100:.2f}% | {bp['f1']:.4f} | {bp['false_negatives']} | {bp['support']} |\n"
-            f"| | **DistilBERT** | **{dp['precision']*100:.2f}%** | **{dp['recall']*100:.2f}%** | **{dp['f1']:.4f}** | **{dp['false_negatives']}** | {dp['support']} |\n"
+            f"| **{label_key}** | Baseline | {bp['precision'] * 100:.2f}% | {bp['recall'] * 100:.2f}% | {bp['f1']:.4f} | {bp['false_negatives']} | {bp['support']} |\n"
+            f"| | **DistilBERT** | **{dp['precision'] * 100:.2f}%** | **{dp['recall'] * 100:.2f}%** | **{dp['f1']:.4f}** | **{dp['false_negatives']}** | {dp['support']} |\n"
         )
 
     report += """
@@ -260,16 +265,16 @@ Slices evaluated on the test set under identical conditions:
         n_non = b_res["non_toxic_count"]
         report += (
             f"| **{slice_name}** | {n_tot:,} | {n_tox} / {n_non} | "
-            f"{b_res['any_toxic_recall']*100:.2f}% | **{d_res['any_toxic_recall']*100:.2f}%** | "
-            f"{b_res['non_toxic_fpr']*100:.2f}% | **{d_res['non_toxic_fpr']*100:.2f}%** | "
+            f"{b_res['any_toxic_recall'] * 100:.2f}% | **{d_res['any_toxic_recall'] * 100:.2f}%** | "
+            f"{b_res['non_toxic_fpr'] * 100:.2f}% | **{d_res['non_toxic_fpr'] * 100:.2f}%** | "
             f"{b_res['micro_f1']:.4f} | **{d_res['micro_f1']:.4f}** |\n"
         )
 
     report += f"""
 ### Insights from Slice Evaluation:
 1. **Neutral Identity Slice** (Benign discussions mentioning identity groups like gay, muslim, jew, black, woman):
-   - Baseline False Positive Rate: **{slice_results['neutral_identity']['baseline']['non_toxic_fpr']*100:.2f}%**
-   - DistilBERT False Positive Rate: **{slice_results['neutral_identity']['distilbert']['non_toxic_fpr']*100:.2f}%**
+   - Baseline False Positive Rate: **{slice_results["neutral_identity"]["baseline"]["non_toxic_fpr"] * 100:.2f}%**
+   - DistilBERT False Positive Rate: **{slice_results["neutral_identity"]["distilbert"]["non_toxic_fpr"] * 100:.2f}%**
    - **Result**: DistilBERT displays significantly better contextual awareness, preventing innocent educational or political comments about protected groups from being falsely flagged.
 2. **Negation Slice** ("not bad", "never toxic", "no threat"):
    - DistilBERT maintains higher Micro-F1 due to self-attention over negation scopes, whereas bag-of-words Baseline often treats the mere presence of toxic words following negation as toxic.
@@ -283,22 +288,22 @@ Slices evaluated on the test set under identical conditions:
 
 ## 4. Error Analysis & Discordance
 
-- **Total False Positives eliminated by DistilBERT**: **{discordance['fp_fixed_count']:,} comments** that Baseline incorrectly flagged were correctly recognized as safe by DistilBERT.
-- **Total False Negatives recovered by DistilBERT**: **{discordance['fn_recovered_count']:,} toxic comments** that Baseline missed were correctly flagged by DistilBERT.
-- **Regressions**: {discordance['regression_count']} comments were caught by Baseline but missed by DistilBERT.
-- **Both Missed (Hard Cases)**: {discordance['both_missed_count']} comments were missed by both models (frequently subtle sarcasm, non-standard slang, or implicit toxicity).
+- **Total False Positives eliminated by DistilBERT**: **{discordance["fp_fixed_count"]:,} comments** that Baseline incorrectly flagged were correctly recognized as safe by DistilBERT.
+- **Total False Negatives recovered by DistilBERT**: **{discordance["fn_recovered_count"]:,} toxic comments** that Baseline missed were correctly flagged by DistilBERT.
+- **Regressions**: {discordance["regression_count"]} comments were caught by Baseline but missed by DistilBERT.
+- **Both Missed (Hard Cases)**: {discordance["both_missed_count"]} comments were missed by both models (frequently subtle sarcasm, non-standard slang, or implicit toxicity).
 
 ### Qualitative Examples:
 """
     if discordance["fp_fixed_samples"]:
         report += "#### DistilBERT Clears Benign Comment (Fixed False Positive):\n"
         for s in discordance["fp_fixed_samples"][:3]:
-            report += f"- *Text*: `\"{s['text']}\"`\n  - Baseline Pred: `{s['baseline_preds']}` | DistilBERT: `Safe (no flags)`\n"
+            report += f'- *Text*: `"{s["text"]}"`\n  - Baseline Pred: `{s["baseline_preds"]}` | DistilBERT: `Safe (no flags)`\n'
 
     if discordance["fn_recovered_samples"]:
         report += "\n#### DistilBERT Catches Toxic Comment Missed by Baseline (Recovered False Negative):\n"
         for s in discordance["fn_recovered_samples"][:3]:
-            report += f"- *Text*: `\"{s['text']}\"`\n  - True: `{s['true_labels']}` | Baseline: `Missed` | DistilBERT Pred: `{s['distilbert_preds']}`\n"
+            report += f'- *Text*: `"{s["text"]}"`\n  - True: `{s["true_labels"]}` | Baseline: `Missed` | DistilBERT Pred: `{s["distilbert_preds"]}`\n'
 
     report += f"""
 ---
@@ -307,12 +312,12 @@ Slices evaluated on the test set under identical conditions:
 
 | Attribute | Baseline | DistilBERT (Release Candidate) |
 | :--- | :--- | :--- |
-| **Model Version** | `{base_provenance.get('model_version')}` | `{distil_provenance.get('model_version')}` |
-| **Threshold Version** | `{base_provenance.get('threshold_version')}` | `{distil_provenance.get('threshold_version')}` |
-| **Release ID (SHA256)** | `{base_provenance.get('release_id')}` | `{distil_provenance.get('release_id')}` |
+| **Model Version** | `{base_provenance.get("model_version")}` | `{distil_provenance.get("model_version")}` |
+| **Threshold Version** | `{base_provenance.get("threshold_version")}` | `{distil_provenance.get("threshold_version")}` |
+| **Release ID (SHA256)** | `{base_provenance.get("release_id")}` | `{distil_provenance.get("release_id")}` |
 | **Release Directory** | `artifacts/current` | `artifacts/distilbert-v1` |
 | **Validation Status** | Seal Verified | Seal Verified (`scripts/model_release.py verify`) |
-| **Test Data SHA256** | `{base_provenance.get('test_sha256')}` | `{distil_provenance.get('test_sha256')}` |
+| **Test Data SHA256** | `{base_provenance.get("test_sha256")}` | `{distil_provenance.get("test_sha256")}` |
 
 ---
 
@@ -320,7 +325,7 @@ Slices evaluated on the test set under identical conditions:
 
 1. **Model Promotion**:
    - `artifacts/distilbert-v1` is fully verified with complete SHA256 manifests (`config.json`, `model.safetensors`, `tokenizer.json`, `tokenizer_config.json`).
-   - Release ID: `{distil_provenance.get('release_id')}`.
+   - Release ID: `{distil_provenance.get("release_id")}`.
 2. **Offline-HTTP Parity Verification**:
    - Run Person 1's parity suite to ensure that ML HTTP service `/predict` with `distilbert-v1` outputs identical probabilities (within float tolerance) to `evaluate_model.py`.
 3. **Rollback Safety**:
@@ -332,10 +337,16 @@ Slices evaluated on the test set under identical conditions:
 def main():
     parser = argparse.ArgumentParser(description="Compare Baseline and DistilBERT models — ML-04")
     parser.add_argument("--baseline-dir", type=Path, default=Path("logs/evaluation/baseline-test"))
-    parser.add_argument("--distilbert-dir", type=Path, default=Path("logs/evaluation/distilbert-test"))
+    parser.add_argument(
+        "--distilbert-dir", type=Path, default=Path("logs/evaluation/distilbert-test")
+    )
     parser.add_argument("--test-csv", type=Path, default=Path("data/clean/test.csv"))
-    parser.add_argument("--output-report", type=Path, default=Path("evaluation/ml_comparison_report.md"))
-    parser.add_argument("--output-json", type=Path, default=Path("logs/evaluation/comparison_summary.json"))
+    parser.add_argument(
+        "--output-report", type=Path, default=Path("evaluation/ml_comparison_report.md")
+    )
+    parser.add_argument(
+        "--output-json", type=Path, default=Path("logs/evaluation/comparison_summary.json")
+    )
     args = parser.parse_args()
 
     # Load baseline outputs
@@ -370,7 +381,9 @@ def main():
             "provenance": {
                 "model_version": manifest["model_version"],
                 "threshold_version": manifest["threshold_version"],
-                "release_id": hashlib.sha256(json.dumps(manifest, sort_keys=True, separators=(',', ':')).encode()).hexdigest(),
+                "release_id": hashlib.sha256(
+                    json.dumps(manifest, sort_keys=True, separators=(",", ":")).encode()
+                ).hexdigest(),
                 "test_sha256": manifest["split_sha256"]["test"],
             },
             "metrics": manifest["test"],

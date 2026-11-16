@@ -10,10 +10,8 @@ from backend.db import Session
 from backend.models import User
 from backend.seed import seed
 
-
 EXPECTED_DATABASE_URL = (
-    "postgresql+psycopg://safespace_test:pg-race-test-only"
-    "@postgres:5432/safespace_pg_races"
+    "postgresql+psycopg://safespace_test:pg-race-test-only@postgres:5432/safespace_pg_races"
 )
 
 
@@ -25,7 +23,7 @@ def main():
     if settings.app_env == "production":
         raise RuntimeError("PostgreSQL race bootstrap must not run in production")
 
-    command.upgrade(Config("alembic.ini"), "head")
+    command.upgrade(Config("config/alembic.ini"), "head")
     seed()
 
     accounts = [
@@ -61,9 +59,7 @@ def main():
                     )
                 )
             elif user.role != role:
-                raise RuntimeError(
-                    f"PostgreSQL race test account {email} has an unexpected role"
-                )
+                raise RuntimeError(f"PostgreSQL race test account {email} has an unexpected role")
         db.commit()
 
 

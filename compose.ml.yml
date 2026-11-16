@@ -1,6 +1,0 @@
-# docker compose -f compose.yml -f compose.ml.yml up --build -d
-services:
-  ml:
-    build:
-      context: .
-      target: transformer

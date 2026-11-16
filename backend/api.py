@@ -1,140 +1,225 @@
 import logging
-import secrets
 import time
 from collections import defaultdict, deque
 from contextlib import asynccontextmanager
-from fastapi import FastAPI, Depends, HTTPException, Request, Response, Header, Query
+from typing import Literal
+
+from fastapi import Depends, FastAPI, Header, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
-from sqlalchemy import select, update, func
+from langdetect import DetectorFactory, LangDetectException, detect_langs
+from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
-from langdetect import detect_langs, DetectorFactory, LangDetectException
-from .auth import *
+
+from .account_mail import email_enabled
+from .account_mail import validate_settings as validate_account_settings
+from .accounts import router as accounts_router
+from .auth import admin, current_user, current_user_optional, moderator
 from .config import settings
 from .db import get_db
-from .models import *
-from .schemas import *
-from .services import *
+from .models import (
+    AccountEmail,
+    Appeal,
+    Audit,
+    BriefJob,
+    Comment,
+    CommentLike,
+    Decision,
+    Notification,
+    Policy,
+    Prediction,
+    Report,
+    ReviewCase,
+    uid,
+)
+from .schemas import Decide, PolicyInput, Reason, Submit
+from .services import (
+    OPEN,
+    active_policy,
+    analyze,
+    audit,
+    brief_view,
+    case_lock,
+    case_view,
+    comment_view,
+    comments_view,
+    ensure_case,
+    make_job,
+    notify,
+    release_config,
+)
 
-DetectorFactory.seed=0
-log=logging.getLogger(__name__)
+DetectorFactory.seed = 0
+log = logging.getLogger(__name__)
+
+
 @asynccontextmanager
 async def lifespan(app):
-    if settings.app_env=='production' and (not settings.cookie_secure or settings.demo_seed or settings.ml_mode=='demo' or settings.llm_provider=='demo' or len(settings.ml_service_token)<32):
-        raise RuntimeError('Production requires secure cookies, no demo seed/AI modes, and a strong ML_SERVICE_TOKEN.')
-    if settings.rate_limit_backend not in ('memory','redis'):
-        raise RuntimeError('RATE_LIMIT_BACKEND must be memory or redis')
-    if settings.app_env=='production' and (settings.rate_limit_backend!='redis' or any(not o.strip().startswith('https://') for o in settings.allowed_origins.split(','))):
-        raise RuntimeError('Production requires HTTPS origins and the shared Redis rate limiter.')
+    validate_account_settings()
+    if settings.app_env == "production" and (
+        not settings.cookie_secure
+        or settings.demo_seed
+        or settings.ml_mode == "demo"
+        or settings.llm_provider == "demo"
+        or len(settings.ml_service_token) < 32
+    ):
+        raise RuntimeError(
+            "Production requires secure cookies, no demo seed/AI modes, and a strong ML_SERVICE_TOKEN."
+        )
+    if settings.rate_limit_backend not in ("memory", "redis"):
+        raise RuntimeError("RATE_LIMIT_BACKEND must be memory or redis")
+    if settings.app_env == "production" and (
+        settings.rate_limit_backend != "redis"
+        or any(not o.strip().startswith("https://") for o in settings.allowed_origins.split(","))
+    ):
+        raise RuntimeError("Production requires HTTPS origins and the shared Redis rate limiter.")
     release_config()  # Verify once per process. Changing a bundle requires restarting API and ML.
     yield
 
-app=FastAPI(title='SafeSpace API',version='1.0.0',lifespan=lifespan)
-origins=[s.strip() for s in settings.allowed_origins.split(',')]
-app.add_middleware(CORSMiddleware,allow_origins=origins,allow_credentials=True,allow_methods=['GET','POST','PUT'],allow_headers=['Content-Type','Idempotency-Key'])
-limits=defaultdict(deque)
-@app.middleware('http')
-async def security(request,call_next):
-    if request.method in ('POST','PUT','DELETE','PATCH'):
-        origin=request.headers.get('origin')
-        if origin and origin not in origins: return JSONResponse({'detail':'Origin không được phép.'},status_code=403)
+
+app = FastAPI(title="SafeSpace API", version="1.0.0", lifespan=lifespan)
+app.include_router(accounts_router)
+origins = [s.strip() for s in settings.allowed_origins.split(",")]
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=origins,
+    allow_credentials=True,
+    allow_methods=["GET", "POST", "PUT"],
+    allow_headers=["Content-Type", "Idempotency-Key"],
+)
+limits = defaultdict(deque)
+
+
+@app.middleware("http")
+async def security(request, call_next):
+    if request.method in ("POST", "PUT", "DELETE", "PATCH"):
+        origin = request.headers.get("origin")
+        if origin and origin not in origins:
+            return JSONResponse({"detail": "Origin không được phép."}, status_code=403)
         # A missing Origin is allowed for CLI clients; modern browser cookie requests carry it.
-        if request.headers.get('sec-fetch-site')=='cross-site': return JSONResponse({'detail':'Cross-site request blocked'},status_code=403)
-        cap=15 if '/auth/' in request.url.path else 40
-        if settings.rate_limit_backend=='redis':
+        if request.headers.get("sec-fetch-site") == "cross-site":
+            return JSONResponse({"detail": "Cross-site request blocked"}, status_code=403)
+        cap = 15 if "/auth/" in request.url.path else 40
+        if settings.rate_limit_backend == "redis":
             from .rate_limit import allowed
-            try: accepted=await allowed(settings.redis_url,request.client.host,request.url.path,cap)
-            except Exception: return JSONResponse({'detail':'Dịch vụ giới hạn truy cập đang gián đoạn. Hãy thử lại.'},status_code=503)
+
+            try:
+                accepted = await allowed(
+                    settings.redis_url, request.client.host, request.url.path, cap
+                )
+            except Exception:
+                return JSONResponse(
+                    {"detail": "Dịch vụ giới hạn truy cập đang gián đoạn. Hãy thử lại."},
+                    status_code=503,
+                )
         else:
-            key=(request.client.host,request.url.path)
-            now=time.monotonic();q=limits[key]
-            while q and q[0]<now-60: q.popleft()
-            accepted=len(q)<cap
-            if accepted: q.append(now)
-        if not accepted: return JSONResponse({'detail':'Thử lại sau một phút.'},status_code=429,headers={'Retry-After':'60'})
-    response=await call_next(request)
-    response.headers['X-Content-Type-Options']='nosniff'
-    response.headers['Cache-Control']='no-store'
+            key = (request.client.host, request.url.path)
+            now = time.monotonic()
+            q = limits[key]
+            while q and q[0] < now - 60:
+                q.popleft()
+            accepted = len(q) < cap
+            if accepted:
+                q.append(now)
+        if not accepted:
+            return JSONResponse(
+                {"detail": "Thử lại sau một phút."}, status_code=429, headers={"Retry-After": "60"}
+            )
+    response = await call_next(request)
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["Cache-Control"] = "no-store"
     return response
 
-@app.exception_handler(SQLAlchemyError)
-async def database_error(request,exc):
-    log.exception('Database request failed',exc_info=exc)
-    return JSONResponse({'detail':'Không thể lưu hoặc đọc dữ liệu. Vui lòng thử lại; hệ thống chưa xác nhận thao tác thành công.'},status_code=503)
 
-@app.get('/api/health')
+@app.exception_handler(SQLAlchemyError)
+async def database_error(request, exc):
+    log.exception("Database request failed", exc_info=exc)
+    return JSONResponse(
+        {
+            "detail": "Không thể lưu hoặc đọc dữ liệu. Vui lòng thử lại; hệ thống chưa xác nhận thao tác thành công."
+        },
+        status_code=503,
+    )
+
+
+@app.get("/api/health")
 def health(db=Depends(get_db)):
     db.execute(select(1))
-    return {'status':'ok','ml_mode':settings.ml_mode,'llm_provider':settings.llm_provider,'job_mode':settings.job_mode,'registration_enabled':settings.registration_enabled}
+    return {
+        "status": "ok",
+        "ml_mode": settings.ml_mode,
+        "llm_provider": settings.llm_provider,
+        "job_mode": settings.job_mode,
+        "registration_enabled": settings.registration_enabled,
+        "email_verification_required": settings.email_verification_required,
+        "account_email_enabled": email_enabled(),
+    }
 
-def public_user(u): return {'id':u.id,'name':u.name,'email':u.email,'role':u.role}
-def login_cookie(response,db,u):
-    token=secrets.token_urlsafe(40)
-    db.add(LoginSession(token_hash=token_hash(token),user_id=u.id,expires=time.time()+86400));db.commit()
-    response.set_cookie('ss_session',token,httponly=True,samesite='lax',secure=settings.cookie_secure,max_age=86400,path='/api')
-    return public_user(u)
 
-@app.post('/api/auth/register',status_code=201)
-def register(data:Register,response:Response,db=Depends(get_db)):
-    if not settings.registration_enabled: raise HTTPException(403,'Đăng ký công khai hiện đang tắt.')
-    email=data.email.lower().strip()
-    if '@' not in email: raise HTTPException(422,'Email không hợp lệ.')
-    if db.scalar(select(User).where(User.email==email)): raise HTTPException(409,'Email đã được sử dụng.')
-    u=User(email=email,name=data.name.strip(),password_hash=password_hash(data.password),role='author');db.add(u)
-    try: db.flush()
-    except IntegrityError: db.rollback();raise HTTPException(409,'Email đã được sử dụng.')
-    return login_cookie(response,db,u)
-
-@app.post('/api/auth/login')
-def login(data:Login,response:Response,db=Depends(get_db)):
-    u=db.scalar(select(User).where(User.email==data.email.lower().strip()))
-    if not u or not verify_password(data.password,u.password_hash): raise HTTPException(401,'Email hoặc mật khẩu không đúng.')
-    return login_cookie(response,db,u)
-
-@app.post('/api/auth/logout')
-def logout(request:Request,response:Response,db=Depends(get_db)):
-    s=db.get(LoginSession,token_hash(request.cookies.get('ss_session','')))
-    if s: db.delete(s);db.commit()
-    response.delete_cookie('ss_session',path='/api');return {'ok':True}
-@app.get('/api/auth/me')
-def me(u=Depends(current_user)): return public_user(u)
-
-@app.get('/api/comments')
-def feed(offset:int=0,u=Depends(current_user_optional),db=Depends(get_db)):
-    comments = list(db.scalars(select(Comment).where(Comment.status=='PUBLISHED').order_by(Comment.created.desc()).offset(max(0,offset)).limit(50)))
+@app.get("/api/comments")
+def feed(offset: int = 0, u=Depends(current_user_optional), db=Depends(get_db)):
+    comments = list(
+        db.scalars(
+            select(Comment)
+            .where(Comment.status == "PUBLISHED")
+            .order_by(Comment.created.desc())
+            .offset(max(0, offset))
+            .limit(50)
+        )
+    )
     return comments_view(db, comments, full=False, user_id=u.id if u else None)
 
-@app.get('/api/comments/mine')
-def mine(offset:int=Query(0,ge=0),limit:int=Query(50,ge=1,le=100),status:str|None=None,q:str=Query('',max_length=200),u=Depends(current_user),db=Depends(get_db)):
-    query=select(Comment).where(Comment.author_id==u.id)
-    if status: query=query.where(Comment.status==status)
-    if q: query=query.where(Comment.text.icontains(q,autoescape=True))
-    comments = list(db.scalars(query.order_by(Comment.created.desc(),Comment.id).offset(offset).limit(limit)))
+
+@app.get("/api/comments/mine")
+def mine(
+    offset: int = Query(0, ge=0),
+    limit: int = Query(50, ge=1, le=100),
+    status: str | None = None,
+    q: str = Query("", max_length=200),
+    u=Depends(current_user),
+    db=Depends(get_db),
+):
+    query = select(Comment).where(Comment.author_id == u.id)
+    if status:
+        query = query.where(Comment.status == status)
+    if q:
+        query = query.where(Comment.text.icontains(q, autoescape=True))
+    comments = list(
+        db.scalars(query.order_by(Comment.created.desc(), Comment.id).offset(offset).limit(limit))
+    )
     return comments_view(db, comments, full=True, user_id=u.id)
 
-@app.get('/api/comments/favorites')
-def favorites(u=Depends(current_user),db=Depends(get_db)):
-    comments = list(db.scalars(
-        select(Comment)
-        .join(CommentLike, Comment.id == CommentLike.comment_id)
-        .where(CommentLike.user_id == u.id, Comment.status == 'PUBLISHED')
-        .order_by(CommentLike.created.desc())
-        .limit(100)
-    ))
+
+@app.get("/api/comments/favorites")
+def favorites(u=Depends(current_user), db=Depends(get_db)):
+    comments = list(
+        db.scalars(
+            select(Comment)
+            .join(CommentLike, Comment.id == CommentLike.comment_id)
+            .where(CommentLike.user_id == u.id, Comment.status == "PUBLISHED")
+            .order_by(CommentLike.created.desc())
+            .limit(100)
+        )
+    )
     return comments_view(db, comments, full=False, user_id=u.id)
 
-@app.get('/api/comments/{comment_id}')
-def own_comment(comment_id:str,u=Depends(current_user),db=Depends(get_db)):
-    c=db.get(Comment,comment_id)
-    if not c or c.author_id!=u.id: raise HTTPException(404,'Không tìm thấy bình luận của bạn.')
-    return comment_view(db,c,True,user_id=u.id)
 
-@app.post('/api/comments/{comment_id}/like')
-def toggle_like(comment_id:str,u=Depends(current_user),db=Depends(get_db)):
+@app.get("/api/comments/{comment_id}")
+def own_comment(comment_id: str, u=Depends(current_user), db=Depends(get_db)):
     c = db.get(Comment, comment_id)
-    if not c or c.status != 'PUBLISHED':
-        raise HTTPException(404, 'Không tìm thấy bình luận.')
-    existing = db.scalar(select(CommentLike).where(CommentLike.comment_id == comment_id, CommentLike.user_id == u.id))
+    if not c or c.author_id != u.id:
+        raise HTTPException(404, "Không tìm thấy bình luận của bạn.")
+    return comment_view(db, c, True, user_id=u.id)
+
+
+@app.post("/api/comments/{comment_id}/like")
+def toggle_like(comment_id: str, u=Depends(current_user), db=Depends(get_db)):
+    c = db.get(Comment, comment_id)
+    if not c or c.status != "PUBLISHED":
+        raise HTTPException(404, "Không tìm thấy bình luận.")
+    existing = db.scalar(
+        select(CommentLike).where(CommentLike.comment_id == comment_id, CommentLike.user_id == u.id)
+    )
     if existing:
         db.delete(existing)
         db.commit()
@@ -147,180 +232,470 @@ def toggle_like(comment_id:str,u=Depends(current_user),db=Depends(get_db)):
         except IntegrityError:
             db.rollback()
             liked = True
-    likes_count = db.scalar(select(func.count(CommentLike.id)).where(CommentLike.comment_id == comment_id)) or 0
-    return {'ok': True, 'liked': liked, 'likes_count': likes_count}
+    likes_count = (
+        db.scalar(select(func.count(CommentLike.id)).where(CommentLike.comment_id == comment_id))
+        or 0
+    )
+    return {"ok": True, "liked": liked, "likes_count": likes_count}
 
-@app.post('/api/comments',status_code=201)
-def submit(data:Submit,idempotency_key:str=Header(min_length=8,max_length=100),u=Depends(current_user),db=Depends(get_db)):
-    text=data.text.strip()
-    if not text or len(text)>settings.max_comment_chars: raise HTTPException(422,f'Bình luận cần 1–{settings.max_comment_chars} ký tự.')
-    letters=[x for x in text if x.isalpha()]
-    if letters and sum(ord(x)>127 for x in letters)/len(letters)>0.15: raise HTTPException(422,'Phiên bản này chỉ hỗ trợ bình luận tiếng Anh.')
-    if len(text.split())>=8:
+
+@app.post("/api/comments", status_code=201)
+def submit(
+    data: Submit,
+    idempotency_key: str = Header(min_length=8, max_length=100),
+    u=Depends(current_user),
+    db=Depends(get_db),
+):
+    text = data.text.strip()
+    if not text or len(text) > settings.max_comment_chars:
+        raise HTTPException(422, f"Bình luận cần 1–{settings.max_comment_chars} ký tự.")
+    letters = [x for x in text if x.isalpha()]
+    if letters and sum(ord(x) > 127 for x in letters) / len(letters) > 0.15:
+        raise HTTPException(422, "Phiên bản này chỉ hỗ trợ bình luận tiếng Anh.")
+    if len(text.split()) >= 8:
         try:
-            language=detect_langs(text)[0]
-            if language.lang!='en' and language.prob>.9: raise HTTPException(422,'Chỉ hỗ trợ tiếng Anh; hãy kiểm tra nội dung.')
-        except LangDetectException: pass
-    c=db.scalar(select(Comment).where(Comment.author_id==u.id,Comment.idempotency_key==idempotency_key))
+            language = detect_langs(text)[0]
+            if language.lang != "en" and language.prob > 0.9:
+                raise HTTPException(422, "Chỉ hỗ trợ tiếng Anh; hãy kiểm tra nội dung.")
+        except LangDetectException:
+            pass
+    c = db.scalar(
+        select(Comment).where(Comment.author_id == u.id, Comment.idempotency_key == idempotency_key)
+    )
     if c:
-        if c.text!=text: raise HTTPException(409,'Idempotency key đã dùng cho nội dung khác.')
-        return comment_view(db,c,True)
-    c=Comment(author_id=u.id,text=text,idempotency_key=idempotency_key);db.add(c)
+        if c.text != text:
+            raise HTTPException(409, "Idempotency key đã dùng cho nội dung khác.")
+        return comment_view(db, c, True)
+    c = Comment(author_id=u.id, text=text, idempotency_key=idempotency_key)
+    db.add(c)
     try:
-        db.flush();audit(db,u.id,'COMMENT_SUBMITTED',c.id,content_version=1);db.commit()
+        db.flush()
+        audit(db, u.id, "COMMENT_SUBMITTED", c.id, content_version=1)
+        db.commit()
     except IntegrityError:
-        db.rollback();c=db.scalar(select(Comment).where(Comment.author_id==u.id,Comment.idempotency_key==idempotency_key))
+        db.rollback()
+        c = db.scalar(
+            select(Comment).where(
+                Comment.author_id == u.id, Comment.idempotency_key == idempotency_key
+            )
+        )
         if c:
-            if c.text==text: return comment_view(db,c,True)
-            raise HTTPException(409,'Idempotency key đã dùng cho nội dung khác.')
+            if c.text == text:
+                return comment_view(db, c, True)
+            raise HTTPException(409, "Idempotency key đã dùng cho nội dung khác.")
         raise
     analyze(c.id)
-    db.expire_all();c=db.get(Comment,c.id)
-    return comment_view(db,c,True)
+    db.expire_all()
+    c = db.get(Comment, c.id)
+    return comment_view(db, c, True)
 
-@app.post('/api/comments/{comment_id}/report')
-def report(comment_id:str,data:Reason,u=Depends(current_user),db=Depends(get_db)):
-    c=db.get(Comment,comment_id)
-    if not c: raise HTTPException(404,'Không tìm thấy bình luận.')
-    if c.author_id==u.id: raise HTTPException(400,'Không thể report bình luận của chính mình.')
-    if db.scalar(select(Report).where(Report.comment_id==c.id,Report.user_id==u.id)): return {'ok':True,'duplicate':True}
-    changed=db.execute(update(Comment).where(Comment.id==c.id,Comment.status=='PUBLISHED').values(status='HELD')).rowcount
-    if not changed: db.rollback();raise HTTPException(409,'Bình luận không còn được hiển thị.')
-    db.add(Report(comment_id=c.id,user_id=u.id,reason=data.reason));ensure_case(db,c,'USER_REPORT',2)
-    audit(db,u.id,'COMMENT_REPORTED',c.id,reason=data.reason);notify(db,c,'Bình luận được tạm giữ sau report để kiểm duyệt.');db.commit()
-    return {'ok':True}
 
-@app.post('/api/comments/{comment_id}/appeal')
-def appeal(comment_id:str,data:Reason,u=Depends(current_user),db=Depends(get_db)):
-    c=db.get(Comment,comment_id)
-    if not c or c.author_id!=u.id: raise HTTPException(404,'Không tìm thấy bình luận của bạn.')
-    case=db.scalar(select(ReviewCase).where(ReviewCase.comment_id==c.id))
-    if not case or c.status!='HIDDEN' or case.status!='CLOSED': raise HTTPException(409,'Chỉ khiếu nại bình luận đã bị ẩn và không còn ca đang mở.')
-    d=db.scalar(select(Decision).where(Decision.case_id==case.id).order_by(Decision.created.desc()).limit(1))
-    if not d or d.action not in ('HIDE','UPHELD'): raise HTTPException(409,'Không có quyết định ẩn hợp lệ.')
-    changed=db.execute(update(ReviewCase).where(ReviewCase.id==case.id,ReviewCase.version==case.version,ReviewCase.status=='CLOSED').values(version=ReviewCase.version+1,status='APPEALED')).rowcount
-    if not changed: db.rollback();raise HTTPException(409,'Case đã thay đổi.')
-    case.kind='appeal';case.context_version=uid();case.reason='AUTHOR_APPEAL';case.priority=3;case.assigned_to=None
-    pol=active_policy(db);case.policy_version=pol.id if pol else None;c.status='APPEALED'
-    db.add(Appeal(case_id=case.id,decision_id=d.id,author_id=u.id,reason=data.reason))
-    audit(db,u.id,'APPEAL_SUBMITTED',c.id,reason=data.reason,decision_id=d.id);db.commit();return {'ok':True}
+@app.post("/api/comments/{comment_id}/report")
+def report(comment_id: str, data: Reason, u=Depends(current_user), db=Depends(get_db)):
+    c = db.get(Comment, comment_id)
+    if not c:
+        raise HTTPException(404, "Không tìm thấy bình luận.")
+    if c.author_id == u.id:
+        raise HTTPException(400, "Không thể report bình luận của chính mình.")
+    if db.scalar(select(Report).where(Report.comment_id == c.id, Report.user_id == u.id)):
+        return {"ok": True, "duplicate": True}
+    changed = db.execute(
+        update(Comment)
+        .where(Comment.id == c.id, Comment.status == "PUBLISHED")
+        .values(status="HELD")
+    ).rowcount
+    if not changed:
+        db.rollback()
+        raise HTTPException(409, "Bình luận không còn được hiển thị.")
+    db.add(Report(comment_id=c.id, user_id=u.id, reason=data.reason))
+    ensure_case(db, c, "USER_REPORT", 2)
+    audit(db, u.id, "COMMENT_REPORTED", c.id, reason=data.reason)
+    notify(db, c, "Bình luận được tạm giữ sau report để kiểm duyệt.")
+    db.commit()
+    return {"ok": True}
 
-@app.get('/api/cases')
-def cases(status:Literal['open','closed','OPEN','UNDER_REVIEW','NEEDS_MORE_REVIEW','APPEALED']='open',offset:int=Query(0,ge=0),limit:int=Query(50,ge=1,le=100),priority:int|None=Query(None,ge=1,le=3),q:str=Query('',max_length=200),u=Depends(moderator),db=Depends(get_db)):
-    query=select(ReviewCase)
-    query=query.where(ReviewCase.status=='CLOSED') if status=='closed' else query.where(ReviewCase.status.in_(OPEN)) if status=='open' else query.where(ReviewCase.status==status)
-    if priority: query=query.where(ReviewCase.priority==priority)
-    if q: query=query.join(Comment).where(Comment.text.icontains(q,autoescape=True)|ReviewCase.reason.icontains(q,autoescape=True))
-    return [case_view(db,c) for c in db.scalars(query.order_by(ReviewCase.priority.desc(),ReviewCase.created,ReviewCase.id).offset(offset).limit(limit))]
-@app.get('/api/cases/{case_id}')
-def get_case(case_id:str,u=Depends(moderator),db=Depends(get_db)):
-    c=db.get(ReviewCase,case_id)
-    if not c: raise HTTPException(404,'Case không tồn tại.')
-    return case_view(db,c)
 
-@app.get('/api/cases/{case_id}/briefs')
-def brief_history(case_id:str,offset:int=Query(0,ge=0),limit:int=Query(20,ge=1,le=100),u=Depends(moderator),db=Depends(get_db)):
-    case=db.get(ReviewCase,case_id)
-    if not case: raise HTTPException(404,'Case không tồn tại.')
-    jobs=db.scalars(select(BriefJob).where(BriefJob.case_id==case_id).order_by(BriefJob.created.desc(),BriefJob.id).offset(offset).limit(limit))
-    return [brief_view(job,case) for job in jobs]
+@app.post("/api/comments/{comment_id}/appeal")
+def appeal(comment_id: str, data: Reason, u=Depends(current_user), db=Depends(get_db)):
+    c = db.get(Comment, comment_id)
+    if not c or c.author_id != u.id:
+        raise HTTPException(404, "Không tìm thấy bình luận của bạn.")
+    case = db.scalar(select(ReviewCase).where(ReviewCase.comment_id == c.id))
+    if not case or c.status != "HIDDEN" or case.status != "CLOSED":
+        raise HTTPException(409, "Chỉ khiếu nại bình luận đã bị ẩn và không còn ca đang mở.")
+    d = db.scalar(
+        select(Decision)
+        .where(Decision.case_id == case.id)
+        .order_by(Decision.created.desc())
+        .limit(1)
+    )
+    if not d or d.action not in ("HIDE", "UPHELD"):
+        raise HTTPException(409, "Không có quyết định ẩn hợp lệ.")
+    changed = db.execute(
+        update(ReviewCase)
+        .where(
+            ReviewCase.id == case.id,
+            ReviewCase.version == case.version,
+            ReviewCase.status == "CLOSED",
+        )
+        .values(version=ReviewCase.version + 1, status="APPEALED")
+    ).rowcount
+    if not changed:
+        db.rollback()
+        raise HTTPException(409, "Case đã thay đổi.")
+    case.kind = "appeal"
+    case.context_version = uid()
+    case.reason = "AUTHOR_APPEAL"
+    case.priority = 3
+    case.assigned_to = None
+    pol = active_policy(db)
+    case.policy_version = pol.id if pol else None
+    c.status = "APPEALED"
+    db.add(Appeal(case_id=case.id, decision_id=d.id, author_id=u.id, reason=data.reason))
+    audit(db, u.id, "APPEAL_SUBMITTED", c.id, reason=data.reason, decision_id=d.id)
+    db.commit()
+    return {"ok": True}
 
-@app.get('/api/decisions')
-def decisions(offset:int=Query(0,ge=0),limit:int=Query(50,ge=1,le=100),actor_id:str|None=None,action:str|None=None,policy_version:int|None=None,q:str=Query('',max_length=200),u=Depends(moderator),db=Depends(get_db)):
-    query=select(Decision)
-    if actor_id: query=query.where(Decision.actor_id==actor_id)
-    if action: query=query.where(Decision.action==action)
-    if policy_version is not None: query=query.where(Decision.versions['policy_version'].as_integer()==policy_version)
-    if q: query=query.where(Decision.reason.icontains(q,autoescape=True))
-    return [{k:getattr(d,k) for k in ('id','case_id','actor_id','action','reason','versions','created')} for d in db.scalars(query.order_by(Decision.created.desc(),Decision.id).offset(offset).limit(limit))]
 
-@app.post('/api/cases/{case_id}/open')
-def open_case(case_id:str,u=Depends(moderator),db=Depends(get_db)):
-    case=db.get(ReviewCase,case_id)
-    if not case: raise HTTPException(404,'Case không tồn tại.')
-    if case.status=='CLOSED': return case_view(db,case)
-    case=case_lock(db,case.id,case.version)
-    case.status='UNDER_REVIEW';case.assigned_to=u.id
-    c=db.get(Comment,case.comment_id);c.status='UNDER_REVIEW'
-    p=active_policy(db)
-    if p and case.policy_version!=p.id: case.policy_version=p.id;case.context_version=uid()
-    previous=db.scalar(select(BriefJob).where(BriefJob.case_id==case.id,BriefJob.context_version==case.context_version))
-    if previous and not previous.snapshot.get('metadata',{}).get('generation'):
-        case.context_version=uid()  # Legacy briefs remain history; new work gets a pinned contract.
-    if p: make_job(db,case)
-    audit(db,u.id,'CASE_OPENED',case.id,version=case.version);db.commit();return case_view(db,case)
+@app.get("/api/cases")
+def cases(
+    status: Literal[
+        "open", "closed", "OPEN", "UNDER_REVIEW", "NEEDS_MORE_REVIEW", "APPEALED"
+    ] = "open",
+    offset: int = Query(0, ge=0),
+    limit: int = Query(50, ge=1, le=100),
+    priority: int | None = Query(None, ge=1, le=3),
+    q: str = Query("", max_length=200),
+    u=Depends(moderator),
+    db=Depends(get_db),
+):
+    query = select(ReviewCase)
+    query = (
+        query.where(ReviewCase.status == "CLOSED")
+        if status == "closed"
+        else query.where(ReviewCase.status.in_(OPEN))
+        if status == "open"
+        else query.where(ReviewCase.status == status)
+    )
+    if priority:
+        query = query.where(ReviewCase.priority == priority)
+    if q:
+        query = query.join(Comment).where(
+            Comment.text.icontains(q, autoescape=True)
+            | ReviewCase.reason.icontains(q, autoescape=True)
+        )
+    return [
+        case_view(db, c)
+        for c in db.scalars(
+            query.order_by(ReviewCase.priority.desc(), ReviewCase.created, ReviewCase.id)
+            .offset(offset)
+            .limit(limit)
+        )
+    ]
 
-@app.post('/api/cases/{case_id}/brief')
-def retry_brief(case_id:str,u=Depends(moderator),db=Depends(get_db)):
-    case=db.get(ReviewCase,case_id)
-    if not case or case.status not in OPEN: raise HTTPException(409,'Case đã đóng hoặc không tồn tại.')
+
+@app.get("/api/cases/{case_id}")
+def get_case(case_id: str, u=Depends(moderator), db=Depends(get_db)):
+    c = db.get(ReviewCase, case_id)
+    if not c:
+        raise HTTPException(404, "Case không tồn tại.")
+    return case_view(db, c)
+
+
+@app.get("/api/cases/{case_id}/briefs")
+def brief_history(
+    case_id: str,
+    offset: int = Query(0, ge=0),
+    limit: int = Query(20, ge=1, le=100),
+    u=Depends(moderator),
+    db=Depends(get_db),
+):
+    case = db.get(ReviewCase, case_id)
+    if not case:
+        raise HTTPException(404, "Case không tồn tại.")
+    jobs = db.scalars(
+        select(BriefJob)
+        .where(BriefJob.case_id == case_id)
+        .order_by(BriefJob.created.desc(), BriefJob.id)
+        .offset(offset)
+        .limit(limit)
+    )
+    return [brief_view(job, case) for job in jobs]
+
+
+@app.get("/api/decisions")
+def decisions(
+    offset: int = Query(0, ge=0),
+    limit: int = Query(50, ge=1, le=100),
+    actor_id: str | None = None,
+    action: str | None = None,
+    policy_version: int | None = None,
+    q: str = Query("", max_length=200),
+    u=Depends(moderator),
+    db=Depends(get_db),
+):
+    query = select(Decision)
+    if actor_id:
+        query = query.where(Decision.actor_id == actor_id)
+    if action:
+        query = query.where(Decision.action == action)
+    if policy_version is not None:
+        query = query.where(Decision.versions["policy_version"].as_integer() == policy_version)
+    if q:
+        query = query.where(Decision.reason.icontains(q, autoescape=True))
+    return [
+        {
+            k: getattr(d, k)
+            for k in ("id", "case_id", "actor_id", "action", "reason", "versions", "created")
+        }
+        for d in db.scalars(
+            query.order_by(Decision.created.desc(), Decision.id).offset(offset).limit(limit)
+        )
+    ]
+
+
+@app.post("/api/cases/{case_id}/open")
+def open_case(case_id: str, u=Depends(moderator), db=Depends(get_db)):
+    case = db.get(ReviewCase, case_id)
+    if not case:
+        raise HTTPException(404, "Case không tồn tại.")
+    if case.status == "CLOSED":
+        return case_view(db, case)
+    case = case_lock(db, case.id, case.version)
+    case.status = "UNDER_REVIEW"
+    case.assigned_to = u.id
+    c = db.get(Comment, case.comment_id)
+    c.status = "UNDER_REVIEW"
+    p = active_policy(db)
+    if p and case.policy_version != p.id:
+        case.policy_version = p.id
+        case.context_version = uid()
+    previous = db.scalar(
+        select(BriefJob).where(
+            BriefJob.case_id == case.id, BriefJob.context_version == case.context_version
+        )
+    )
+    if previous and not previous.snapshot.get("metadata", {}).get("generation"):
+        case.context_version = (
+            uid()
+        )  # Legacy briefs remain history; new work gets a pinned contract.
+    if p:
+        make_job(db, case)
+    audit(db, u.id, "CASE_OPENED", case.id, version=case.version)
+    db.commit()
+    return case_view(db, case)
+
+
+@app.post("/api/cases/{case_id}/brief")
+def retry_brief(case_id: str, u=Depends(moderator), db=Depends(get_db)):
+    case = db.get(ReviewCase, case_id)
+    if not case or case.status not in OPEN:
+        raise HTTPException(409, "Case đã đóng hoặc không tồn tại.")
     # Lock case against a concurrent decision while making a new job.
-    case=case_lock(db,case.id,case.version)
-    previous=db.scalar(select(BriefJob).where(BriefJob.case_id==case.id,BriefJob.context_version==case.context_version))
-    if previous and (not previous.snapshot.get('metadata',{}).get('generation') or (previous.status=='FAILED' and previous.error=='PROMPT_VERSION_UNSUPPORTED')):
-        case.context_version=uid()  # Retain the old failure and request a new, versioned brief.
-    job=make_job(db,case,retry=True);db.commit();return {'id':job.id,'status':job.status}
+    case = case_lock(db, case.id, case.version)
+    previous = db.scalar(
+        select(BriefJob).where(
+            BriefJob.case_id == case.id, BriefJob.context_version == case.context_version
+        )
+    )
+    if previous and (
+        not previous.snapshot.get("metadata", {}).get("generation")
+        or (previous.status == "FAILED" and previous.error == "PROMPT_VERSION_UNSUPPORTED")
+    ):
+        case.context_version = uid()  # Retain the old failure and request a new, versioned brief.
+    job = make_job(db, case, retry=True)
+    db.commit()
+    return {"id": job.id, "status": job.status}
 
-@app.post('/api/cases/{case_id}/decision')
-def decide(case_id:str,data:Decide,u=Depends(moderator),db=Depends(get_db)):
-    case=case_lock(db,case_id,data.expected_version)
-    allowed=['UPHELD','OVERTURNED','REQUEST_MORE_REVIEW'] if case.kind=='appeal' else ['APPROVE','HIDE','REQUEST_MORE_REVIEW']
-    if data.action not in allowed: raise HTTPException(422,'Hành động không phù hợp với loại case.')
-    c=db.get(Comment,case.comment_id);pred=db.scalar(select(Prediction).where(Prediction.comment_id==c.id))
-    versions={'content_version':c.content_version,'case_version':case.version,'context_version':case.context_version,'policy_version':case.policy_version,'model_version':pred.model_version if pred else None,'threshold_version':pred.threshold_version if pred else None}
-    db.add(Decision(case_id=case.id,actor_id=u.id,action=data.action,reason=data.reason,versions=versions))
-    c.status={'APPROVE':'PUBLISHED','HIDE':'HIDDEN','REQUEST_MORE_REVIEW':'NEEDS_MORE_REVIEW','UPHELD':'HIDDEN','OVERTURNED':'PUBLISHED'}[data.action]
-    case.status='NEEDS_MORE_REVIEW' if data.action=='REQUEST_MORE_REVIEW' else 'CLOSED'
-    case.context_version=uid();case.assigned_to=None
-    if data.action in ('UPHELD','OVERTURNED'):
-        a=db.scalar(select(Appeal).where(Appeal.case_id==case.id,Appeal.outcome.is_(None)))
-        if a: a.outcome=data.action
-    audit(db,u.id,'MODERATOR_DECISION',c.id,action=data.action,reason=data.reason,**versions)
-    notify(db,c,f'{data.action}: {data.reason}');db.commit();return case_view(db,case)
 
-@app.get('/api/policy')
+@app.post("/api/cases/{case_id}/decision")
+def decide(case_id: str, data: Decide, u=Depends(moderator), db=Depends(get_db)):
+    case = case_lock(db, case_id, data.expected_version)
+    allowed = (
+        ["UPHELD", "OVERTURNED", "REQUEST_MORE_REVIEW"]
+        if case.kind == "appeal"
+        else ["APPROVE", "HIDE", "REQUEST_MORE_REVIEW"]
+    )
+    if data.action not in allowed:
+        raise HTTPException(422, "Hành động không phù hợp với loại case.")
+    c = db.get(Comment, case.comment_id)
+    pred = db.scalar(select(Prediction).where(Prediction.comment_id == c.id))
+    versions = {
+        "content_version": c.content_version,
+        "case_version": case.version,
+        "context_version": case.context_version,
+        "policy_version": case.policy_version,
+        "model_version": pred.model_version if pred else None,
+        "threshold_version": pred.threshold_version if pred else None,
+    }
+    db.add(
+        Decision(
+            case_id=case.id,
+            actor_id=u.id,
+            action=data.action,
+            reason=data.reason,
+            versions=versions,
+        )
+    )
+    c.status = {
+        "APPROVE": "PUBLISHED",
+        "HIDE": "HIDDEN",
+        "REQUEST_MORE_REVIEW": "NEEDS_MORE_REVIEW",
+        "UPHELD": "HIDDEN",
+        "OVERTURNED": "PUBLISHED",
+    }[data.action]
+    case.status = "NEEDS_MORE_REVIEW" if data.action == "REQUEST_MORE_REVIEW" else "CLOSED"
+    case.context_version = uid()
+    case.assigned_to = None
+    if data.action in ("UPHELD", "OVERTURNED"):
+        a = db.scalar(select(Appeal).where(Appeal.case_id == case.id, Appeal.outcome.is_(None)))
+        if a:
+            a.outcome = data.action
+    audit(db, u.id, "MODERATOR_DECISION", c.id, action=data.action, reason=data.reason, **versions)
+    notify(db, c, f"{data.action}: {data.reason}")
+    db.commit()
+    return case_view(db, case)
+
+
+@app.get("/api/policy")
 def policy(db=Depends(get_db)):
-    p=active_policy(db)
-    if not p: raise HTTPException(503,'Policy chưa có.')
-    return {'version':p.id,'name':p.name,'clauses':p.clauses,'created':p.created}
-@app.post('/api/policy')
-def save_policy(data:PolicyInput,u=Depends(admin),db=Depends(get_db)):
-    p=active_policy(db)
-    if not p or p.id!=data.expected_version: raise HTTPException(409,'Policy đã thay đổi. Hãy tải lại.')
+    p = active_policy(db)
+    if not p:
+        raise HTTPException(503, "Policy chưa có.")
+    return {"version": p.id, "name": p.name, "clauses": p.clauses, "created": p.created}
+
+
+@app.post("/api/policy")
+def save_policy(data: PolicyInput, u=Depends(admin), db=Depends(get_db)):
+    p = active_policy(db)
+    if not p or p.id != data.expected_version:
+        raise HTTPException(409, "Policy đã thay đổi. Hãy tải lại.")
     # Serializes policy editors on PostgreSQL, while SQLite's write lock covers local mode.
-    db.execute(update(Policy).where(Policy.id==p.id).values(name=p.name))
-    if active_policy(db).id!=data.expected_version: raise HTTPException(409,'Policy đã thay đổi.')
-    new=Policy(name=data.name,clauses=[c.model_dump() for c in data.clauses]);db.add(new);db.flush()
-    db.execute(update(ReviewCase).where(ReviewCase.status.in_(OPEN)).values(policy_version=new.id,version=ReviewCase.version+1,context_version=uid()))
-    audit(db,u.id,'POLICY_CREATED',str(new.id),previous=p.id);db.commit()
-    return {'version':new.id,'name':new.name,'clauses':new.clauses}
+    db.execute(update(Policy).where(Policy.id == p.id).values(name=p.name))
+    if active_policy(db).id != data.expected_version:
+        raise HTTPException(409, "Policy đã thay đổi.")
+    new = Policy(name=data.name, clauses=[c.model_dump() for c in data.clauses])
+    db.add(new)
+    db.flush()
+    db.execute(
+        update(ReviewCase)
+        .where(ReviewCase.status.in_(OPEN))
+        .values(policy_version=new.id, version=ReviewCase.version + 1, context_version=uid())
+    )
+    audit(db, u.id, "POLICY_CREATED", str(new.id), previous=p.id)
+    db.commit()
+    return {"version": new.id, "name": new.name, "clauses": new.clauses}
 
-@app.get('/api/notifications')
-def notifications(offset:int=Query(0,ge=0),limit:int=Query(50,ge=1,le=100),unread:bool=False,u=Depends(current_user),db=Depends(get_db)):
-    query=select(Notification).where(Notification.user_id==u.id)
-    if unread: query=query.where(Notification.read==0)
-    return [{'id':n.id,'message':n.message,'comment_id':n.comment_id,'read':n.read,'created':n.created} for n in db.scalars(query.order_by(Notification.created.desc(),Notification.id).offset(offset).limit(limit))]
-@app.post('/api/notifications/read')
-def read_notifications(u=Depends(current_user),db=Depends(get_db)):
-    db.execute(update(Notification).where(Notification.user_id==u.id).values(read=1));db.commit();return {'ok':True}
-@app.get('/api/audit')
-def audit_log(offset:int=Query(0,ge=0),limit:int=Query(50,ge=1,le=200),actor_id:str|None=None,event:str|None=None,object_id:str|None=None,q:str=Query('',max_length=200),u=Depends(admin),db=Depends(get_db)):
-    query=select(Audit)
-    if actor_id: query=query.where(Audit.actor_id==actor_id)
-    if event: query=query.where(Audit.event==event)
-    if object_id: query=query.where(Audit.object_id==object_id)
-    if q: query=query.where(Audit.details['reason'].as_string().icontains(q,autoescape=True))
-    return [{'id':a.id,'event':a.event,'actor_id':a.actor_id,'object_id':a.object_id,'details':a.details,'created':a.created} for a in db.scalars(query.order_by(Audit.created.desc(),Audit.id).offset(offset).limit(limit))]
-@app.get('/api/stats')
-def stats(u=Depends(moderator),db=Depends(get_db)):
-    counts=dict(db.execute(select(Comment.status,func.count()).group_by(Comment.status)).all())
-    timings=list(db.scalars(select(Prediction.duration_ms).order_by(Prediction.id).limit(10000)))
+
+@app.get("/api/notifications")
+def notifications(
+    offset: int = Query(0, ge=0),
+    limit: int = Query(50, ge=1, le=100),
+    unread: bool = False,
+    u=Depends(current_user),
+    db=Depends(get_db),
+):
+    query = select(Notification).where(Notification.user_id == u.id)
+    if unread:
+        query = query.where(Notification.read == 0)
+    return [
+        {
+            "id": n.id,
+            "message": n.message,
+            "comment_id": n.comment_id,
+            "read": n.read,
+            "created": n.created,
+        }
+        for n in db.scalars(
+            query.order_by(Notification.created.desc(), Notification.id).offset(offset).limit(limit)
+        )
+    ]
+
+
+@app.post("/api/notifications/read")
+def read_notifications(u=Depends(current_user), db=Depends(get_db)):
+    db.execute(update(Notification).where(Notification.user_id == u.id).values(read=1))
+    db.commit()
+    return {"ok": True}
+
+
+@app.get("/api/audit")
+def audit_log(
+    offset: int = Query(0, ge=0),
+    limit: int = Query(50, ge=1, le=200),
+    actor_id: str | None = None,
+    event: str | None = None,
+    object_id: str | None = None,
+    q: str = Query("", max_length=200),
+    u=Depends(admin),
+    db=Depends(get_db),
+):
+    query = select(Audit)
+    if actor_id:
+        query = query.where(Audit.actor_id == actor_id)
+    if event:
+        query = query.where(Audit.event == event)
+    if object_id:
+        query = query.where(Audit.object_id == object_id)
+    if q:
+        query = query.where(Audit.details["reason"].as_string().icontains(q, autoescape=True))
+    return [
+        {
+            "id": a.id,
+            "event": a.event,
+            "actor_id": a.actor_id,
+            "object_id": a.object_id,
+            "details": a.details,
+            "created": a.created,
+        }
+        for a in db.scalars(
+            query.order_by(Audit.created.desc(), Audit.id).offset(offset).limit(limit)
+        )
+    ]
+
+
+@app.get("/api/stats")
+def stats(u=Depends(moderator), db=Depends(get_db)):
+    counts = dict(db.execute(select(Comment.status, func.count()).group_by(Comment.status)).all())
+    timings = list(db.scalars(select(Prediction.duration_ms).order_by(Prediction.id).limit(10000)))
     timings.sort()
-    return {'counts':counts,'total':sum(counts.values()),'open_cases':db.scalar(select(func.count()).select_from(ReviewCase).where(ReviewCase.status.in_(OPEN))),'p95_ms':round(timings[min(len(timings)-1,int(len(timings)*.95))],1) if timings else None,'ml_mode':settings.ml_mode,'llm_provider':settings.llm_provider,'job_mode':settings.job_mode}
+    return {
+        "counts": counts,
+        "total": sum(counts.values()),
+        "open_cases": db.scalar(
+            select(func.count()).select_from(ReviewCase).where(ReviewCase.status.in_(OPEN))
+        ),
+        "p95_ms": round(timings[min(len(timings) - 1, int(len(timings) * 0.95))], 1)
+        if timings
+        else None,
+        "ml_mode": settings.ml_mode,
+        "llm_provider": settings.llm_provider,
+        "job_mode": settings.job_mode,
+    }
 
-@app.get('/api/ops')
-def operations(u=Depends(admin),db=Depends(get_db)):
-    now=time.time()
-    jobs=dict(db.execute(select(BriefJob.status,func.count()).group_by(BriefJob.status)).all())
-    oldest=db.scalar(select(func.min(BriefJob.created)).where(BriefJob.status.in_(['QUEUED','RETRY','RUNNING'])))
-    return {'jobs':jobs,'oldest_active_job_seconds':round(now-oldest,1) if oldest else None,'pending_analysis':db.scalar(select(func.count()).select_from(Comment).where(Comment.status=='PENDING_ANALYSIS')),'expired_worker_leases':db.scalar(select(func.count()).select_from(BriefJob).where(BriefJob.status=='RUNNING',BriefJob.updated<now-120))}
+
+@app.get("/api/ops")
+def operations(u=Depends(admin), db=Depends(get_db)):
+    now = time.time()
+    jobs = dict(db.execute(select(BriefJob.status, func.count()).group_by(BriefJob.status)).all())
+    oldest = db.scalar(
+        select(func.min(BriefJob.created)).where(
+            BriefJob.status.in_(["QUEUED", "RETRY", "RUNNING"])
+        )
+    )
+    mail_counts = dict(
+        db.execute(select(AccountEmail.status, func.count()).group_by(AccountEmail.status)).all()
+    )
+    return {
+        "jobs": jobs,
+        "oldest_active_job_seconds": round(now - oldest, 1) if oldest else None,
+        "pending_analysis": db.scalar(
+            select(func.count()).select_from(Comment).where(Comment.status == "PENDING_ANALYSIS")
+        ),
+        "expired_worker_leases": db.scalar(
+            select(func.count())
+            .select_from(BriefJob)
+            .where(BriefJob.status == "RUNNING", BriefJob.updated < now - 120)
+        ),
+        "account_emails": mail_counts,
+    }

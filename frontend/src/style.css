@@ -12,18 +12,18 @@
   --border-strong: #383838;
   --border-hairline: rgba(255, 255, 255, 0.08);
 
-  --text-primary: #F3F5F7;
+  --text-primary: #f3f5f7;
   --text-secondary: #777777;
   --text-muted: #555555;
   --text-dim: #999999;
   --text-black: #000000;
 
-  --accent-white: #FFFFFF;
-  --accent-red: #FF3040;
-  --accent-green: #30D158;
-  --accent-yellow: #FFD60A;
-  --accent-blue: #0A84FF;
-  --accent-purple: #BF5AF2;
+  --accent-white: #ffffff;
+  --accent-red: #ff3040;
+  --accent-green: #30d158;
+  --accent-yellow: #ffd60a;
+  --accent-blue: #0a84ff;
+  --accent-purple: #bf5af2;
 
   --radius-xs: 6px;
   --radius-sm: 10px;
@@ -32,17 +32,21 @@
   --radius-xl: 24px;
   --radius-full: 9999px;
 
-  --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  --font-sans:
+    'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
   --font-display: 'Plus Jakarta Sans', var(--font-sans);
   --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 }
 
 /* Base Reset */
-*, *::before, *::after {
+*,
+*::before,
+*::after {
   box-sizing: border-box;
 }
 
-html, body {
+html,
+body {
   margin: 0;
   padding: 0;
   background-color: var(--bg-app);
@@ -72,11 +76,19 @@ html, body {
 }
 
 /* Typography & General */
-h1, h2, h3, h4, h5, h6, p {
+h1,
+h2,
+h3,
+h4,
+h5,
+h6,
+p {
   margin: 0;
 }
 
-h1, h2, h3 {
+h1,
+h2,
+h3 {
   font-family: var(--font-display);
   font-weight: 700;
   letter-spacing: -0.02em;
@@ -105,7 +117,9 @@ button:disabled {
   cursor: not-allowed !important;
 }
 
-input, textarea, select {
+input,
+textarea,
+select {
   font-family: inherit;
   font-size: 14px;
   color: var(--text-primary);
@@ -156,7 +170,9 @@ input, textarea, select {
   font-size: 13px;
   padding: 8px 18px;
   border: 1px solid var(--accent-white);
-  transition: opacity 0.15s ease, transform 0.1s ease;
+  transition:
+    opacity 0.15s ease,
+    transform 0.1s ease;
   white-space: nowrap;
 }
 
@@ -179,9 +195,9 @@ input, textarea, select {
 }
 
 .threads-primary-pill.approve-btn {
-  background-color: #30D158;
+  background-color: #30d158;
   color: #000000;
-  border-color: #30D158;
+  border-color: #30d158;
 }
 
 /* Secondary Action Pill: Dark Elevated, Hairline Border */
@@ -211,7 +227,7 @@ input, textarea, select {
 .threads-danger-pill,
 .danger {
   background-color: rgba(255, 48, 64, 0.14);
-  color: #FF5A68;
+  color: #ff5a68;
   border: 1px solid rgba(255, 48, 64, 0.28);
   border-radius: var(--radius-full);
   font-weight: 500;
@@ -242,7 +258,7 @@ input, textarea, select {
 }
 
 .threads-subtle-link.appeal-link {
-  color: #79B8FF;
+  color: #79b8ff;
 }
 
 /* ============================================================
@@ -269,7 +285,7 @@ input, textarea, select {
 .badge.published,
 .badge.ready {
   background: rgba(48, 209, 88, 0.12);
-  color: #34D399;
+  color: #34d399;
   border-color: rgba(52, 211, 153, 0.25);
 }
 
@@ -280,14 +296,14 @@ input, textarea, select {
 .badge.unanalyzed,
 .badge.pending_analysis {
   background: rgba(255, 214, 10, 0.12);
-  color: #FCD34D;
+  color: #fcd34d;
   border-color: rgba(252, 211, 77, 0.25);
 }
 
 .threads-badge.hidden,
 .badge.hidden {
   background: rgba(255, 48, 64, 0.14);
-  color: #F87171;
+  color: #f87171;
   border-color: rgba(248, 113, 113, 0.28);
 }
 
@@ -296,14 +312,14 @@ input, textarea, select {
 .badge.under_review,
 .badge.appealed {
   background: rgba(10, 132, 255, 0.12);
-  color: #60A5FA;
+  color: #60a5fa;
   border-color: rgba(96, 165, 250, 0.25);
 }
 
 .threads-badge.needs_more_review,
 .badge.needs_more_review {
   background: rgba(191, 90, 242, 0.12);
-  color: #C084FC;
+  color: #c084fc;
   border-color: rgba(192, 132, 252, 0.25);
 }
 
@@ -318,14 +334,16 @@ input, textarea, select {
   color: var(--text-secondary);
 }
 
-.threads-priority-tag.p3, .priority.p3 {
+.threads-priority-tag.p3,
+.priority.p3 {
   background: rgba(255, 48, 64, 0.18);
-  color: #FF5A68;
+  color: #ff5a68;
 }
 
-.threads-priority-tag.p2, .priority.p2 {
+.threads-priority-tag.p2,
+.priority.p2 {
   background: rgba(255, 214, 10, 0.18);
-  color: #FFD60A;
+  color: #ffd60a;
 }
 
 /* ============================================================
@@ -551,7 +569,7 @@ input, textarea, select {
 }
 
 .threads-logout-btn:hover {
-  color: #FF5A68;
+  color: #ff5a68;
 }
 
 /* --- MAIN WRAPPER (Center Column + Right Sidebar) --- */
@@ -982,7 +1000,7 @@ input, textarea, select {
 }
 
 .threads-dropdown-item.danger-item {
-  color: #FF5A68;
+  color: #ff5a68;
 }
 
 .threads-post-content {
@@ -1087,7 +1105,9 @@ input, textarea, select {
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-full);
   padding: 10px 16px;
-  transition: border-color 0.18s ease, background-color 0.18s ease;
+  transition:
+    border-color 0.18s ease,
+    background-color 0.18s ease;
 }
 
 .threads-search-bar-wrap:focus-within {
@@ -1236,8 +1256,14 @@ input, textarea, select {
 }
 
 @keyframes modalFadeIn {
-  from { opacity: 0; transform: scale(0.97); }
-  to { opacity: 1; transform: scale(1); }
+  from {
+    opacity: 0;
+    transform: scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
 }
 
 .threads-compose-modal {
@@ -1736,7 +1762,7 @@ input, textarea, select {
   height: 12px;
   top: -3px;
   width: 2px;
-  background: #FFFFFF;
+  background: #ffffff;
 }
 
 .threads-small-muted {
@@ -1782,7 +1808,7 @@ input, textarea, select {
 .threads-brief-summary {
   font-size: 13.5px;
   line-height: 1.6;
-  color: #DDD4EC;
+  color: #ddd4ec;
   margin-bottom: 16px;
 }
 
@@ -1807,12 +1833,12 @@ input, textarea, select {
 }
 
 .threads-blockquote p {
-  color: #EDE8F5;
+  color: #ede8f5;
   margin-bottom: 4px;
 }
 
 .threads-blockquote small {
-  color: #9C94AB;
+  color: #9c94ab;
 }
 
 .threads-suggestion-card {
@@ -1821,13 +1847,13 @@ input, textarea, select {
   background: rgba(191, 90, 242, 0.1);
   border-radius: var(--radius-md);
   font-size: 12px;
-  color: #D3C4E8;
+  color: #d3c4e8;
 }
 
 .threads-suggestion-card small {
   display: block;
   margin-top: 4px;
-  color: #9C94AB;
+  color: #9c94ab;
 }
 
 .threads-decision-btn-row {
@@ -2019,7 +2045,7 @@ input, textarea, select {
   background-color: rgba(255, 48, 64, 0.14);
   border: 1px solid rgba(255, 48, 64, 0.3);
   border-radius: var(--radius-md);
-  color: #FF5A68;
+  color: #ff5a68;
   font-size: 12.5px;
   display: flex;
   align-items: center;
@@ -2031,7 +2057,7 @@ input, textarea, select {
   position: fixed;
   bottom: 24px;
   right: 24px;
-  background: #FFFFFF;
+  background: #ffffff;
   color: #000000;
   font-weight: 600;
   font-size: 13px;
@@ -2046,8 +2072,14 @@ input, textarea, select {
 }
 
 @keyframes toastSlideUp {
-  from { opacity: 0; transform: translateY(12px); }
-  to { opacity: 1; transform: translateY(0); }
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
 }
 
 .threads-spinner {
@@ -2060,7 +2092,9 @@ input, textarea, select {
 }
 
 @keyframes spin {
-  to { transform: rotate(360deg); }
+  to {
+    transform: rotate(360deg);
+  }
 }
 
 /* ============================================================
@@ -2157,7 +2191,7 @@ input, textarea, select {
   background: rgba(255, 48, 64, 0.12);
   border: 1px solid rgba(255, 48, 64, 0.28);
   border-radius: var(--radius-sm);
-  color: #FF5A68;
+  color: #ff5a68;
   font-size: 12px;
 }
 
@@ -2240,8 +2274,15 @@ input, textarea, select {
 }
 
 @keyframes pulse {
-  0%, 100% { opacity: 0.6; transform: scale(0.96); }
-  50% { opacity: 1; transform: scale(1.04); }
+  0%,
+  100% {
+    opacity: 0.6;
+    transform: scale(0.96);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.04);
+  }
 }
 
 /* ============================================================
@@ -2326,7 +2367,7 @@ input, textarea, select {
 
 .threads-topic-select option {
   background: #242424;
-  color: #FFFFFF;
+  color: #ffffff;
 }
 
 @media (max-width: 700px) {
@@ -2434,6 +2475,105 @@ input, textarea, select {
   }
 }
 /* Navigation for server-side paginated lists. */
-.threads-pagination { display: flex; align-items: center; justify-content: center; gap: 12px; padding: 20px 8px; flex-wrap: wrap; }
-.threads-review-toolbar input, .threads-review-toolbar select { max-width: 100%; min-width: 0; padding: 9px; border: 1px solid #dedede; border-radius: 10px; background: transparent; color: inherit; }
-.threads-details pre { max-width: 100%; overflow-wrap: anywhere; white-space: pre-wrap; }
+.threads-pagination {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 20px 8px;
+  flex-wrap: wrap;
+}
+.threads-review-toolbar input,
+.threads-review-toolbar select {
+  max-width: 100%;
+  min-width: 0;
+  padding: 9px;
+  border: 1px solid #dedede;
+  border-radius: 10px;
+  background: transparent;
+  color: inherit;
+}
+.threads-details pre {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.account-notice {
+  padding: 14px;
+  margin: 14px 0;
+  border: 1px solid #3d6158;
+  border-radius: 12px;
+  color: #b8e5d7;
+  background: #172721;
+  overflow-wrap: anywhere;
+}
+.account-auth-links {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 2px;
+  margin-top: 12px;
+}
+.account-auth-links p {
+  font-size: 13px;
+  line-height: 1.6;
+  color: #aaa;
+}
+.account-settings {
+  padding: 24px;
+  overflow-wrap: anywhere;
+}
+.account-settings h1 {
+  font-size: 24px;
+  margin: 0 0 12px;
+}
+.account-settings h2 {
+  font-size: 19px;
+  margin: 0 0 12px;
+}
+.account-settings p {
+  line-height: 1.6;
+}
+.account-section {
+  border-top: 1px solid #333;
+  padding: 24px 0;
+  margin-top: 20px;
+}
+.account-section .threads-auth-form {
+  max-width: 420px;
+}
+.account-session {
+  padding: 16px 0;
+  border-bottom: 1px solid #333;
+  display: flex;
+  gap: 16px;
+  justify-content: space-between;
+  align-items: center;
+}
+.account-session > div {
+  min-width: 0;
+}
+.account-device {
+  font-size: 13px;
+  color: #aaa;
+  overflow-wrap: anywhere;
+  margin: 6px 0;
+}
+.account-session small {
+  color: #aaa;
+}
+.account-session-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 18px;
+}
+@media (max-width: 600px) {
+  .account-settings {
+    padding: 18px 16px;
+  }
+  .account-session {
+    flex-direction: column;
+    align-items: stretch;
+  }
+}

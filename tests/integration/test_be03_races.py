@@ -1,6 +1,5 @@
 import httpx
 import pytest
-
 from integration_support import (
     BASE_URL,
     make_admin_with_identity,
@@ -65,11 +64,14 @@ def _assert_single_decision(admin, moderator, author, opened, submitted, winner)
         **decision["versions"],
     }
     notifications = _json(author.get("/api/notifications"))
-    assert sum(
-        item["comment_id"] == submitted["id"]
-        and item["message"] == f"{winner['action']}: {winner['reason']}"
-        for item in notifications
-    ) == 1
+    assert (
+        sum(
+            item["comment_id"] == submitted["id"]
+            and item["message"] == f"{winner['action']}: {winner['reason']}"
+            for item in notifications
+        )
+        == 1
+    )
     return case
 
 
@@ -93,7 +95,9 @@ def test_decision_decision_race_has_one_winner_and_consistent_trace():
             ),
         )
         assert sorted(response.status_code for response in responses) == [200, 409]
-        winner_index = next(i for i, response in enumerate(responses) if response.status_code == 200)
+        winner_index = next(
+            i for i, response in enumerate(responses) if response.status_code == 200
+        )
         winner = {
             **(first if winner_index == 0 else second),
             "actor_id": moderator_user["id"] if winner_index == 0 else second_user["id"],
@@ -139,9 +143,7 @@ def test_policy_decision_race_is_serializable_and_keeps_case_trace_pinned():
         updated_policy = policy_response.json()
         if decision_response.status_code == 200:
             winner = {**action, "actor_id": moderator_user["id"]}
-            case = _assert_single_decision(
-                admin, moderator, author, opened, submitted, winner
-            )
+            case = _assert_single_decision(admin, moderator, author, opened, submitted, winner)
             assert case["status"] == "CLOSED"
             assert case["policy_version"] == opened["policy_version"]
         else:
@@ -162,8 +164,7 @@ def test_policy_decision_race_is_serializable_and_keeps_case_trace_pinned():
             )
             assert audit == []
             assert not any(
-                item["comment_id"] == submitted["id"]
-                and item["message"].startswith("APPROVE:")
+                item["comment_id"] == submitted["id"] and item["message"].startswith("APPROVE:")
                 for item in _json(author.get("/api/notifications"))
             )
 
@@ -205,9 +206,7 @@ def test_report_racing_closed_case_decision_reopens_without_orphaned_side_effect
             )
         ) == {"ok": True}
         case_items = _json(moderator.get("/api/cases"))
-        initial_case = next(
-            item for item in case_items if item["comment"]["id"] == submitted["id"]
-        )
+        initial_case = next(item for item in case_items if item["comment"]["id"] == submitted["id"])
         opened = _json(moderator.post(f"/api/cases/{initial_case['id']}/open"))
         approved = _json(
             moderator.post(
@@ -272,16 +271,22 @@ def test_report_racing_closed_case_decision_reopens_without_orphaned_side_effect
         assert len(report_audits) == 2
 
         notifications = _json(author.get("/api/notifications"))
-        assert sum(
-            item["comment_id"] == submitted["id"]
-            and item["message"] == "APPROVE: The comment is appropriate."
-            for item in notifications
-        ) == 1
-        assert sum(
-            item["comment_id"] == submitted["id"]
-            and item["message"] == "Bình luận được tạm giữ sau report để kiểm duyệt."
-            for item in notifications
-        ) == 2
+        assert (
+            sum(
+                item["comment_id"] == submitted["id"]
+                and item["message"] == "APPROVE: The comment is appropriate."
+                for item in notifications
+            )
+            == 1
+        )
+        assert (
+            sum(
+                item["comment_id"] == submitted["id"]
+                and item["message"] == "Bình luận được tạm giữ sau report để kiểm duyệt."
+                for item in notifications
+            )
+            == 2
+        )
     finally:
         author.close()
         first_reporter.close()

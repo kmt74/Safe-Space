@@ -1,0 +1,126 @@
+name: safespace
+x-app: &app
+  build:
+    context: ../..
+    dockerfile: deploy/docker/backend.Dockerfile
+    target: app
+  env_file: ../../.env
+  environment: &environment
+    DATABASE_URL: postgresql+psycopg://ss_api:${API_DB_PASSWORD:?Set API_DB_PASSWORD in .env}@postgres:5432/safespace
+    WORKER_DATABASE_URL: ''
+    REDIS_URL: redis://redis:6379/0
+    ML_URL: http://ml:8001
+    MODEL_DIR: /models
+    JOB_MODE: celery
+  volumes:
+    - ../../artifacts/current:/models:ro
+  restart: unless-stopped
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: safespace
+      POSTGRES_USER: safespace
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+    volumes: ["postgres_data:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U safespace -d safespace"]
+      interval: 3s
+      retries: 20
+    restart: unless-stopped
+  db-roles:
+    image: postgres:16-alpine
+    environment:
+      PGHOST: postgres
+      PGUSER: safespace
+      PGPASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+      PGDATABASE: safespace
+      OWNER_DB_PASSWORD: ${OWNER_DB_PASSWORD:?Set OWNER_DB_PASSWORD}
+      API_DB_PASSWORD: ${API_DB_PASSWORD:?Set API_DB_PASSWORD}
+      WORKER_DB_PASSWORD: ${WORKER_DB_PASSWORD:?Set WORKER_DB_PASSWORD}
+    volumes: ['../postgres/bootstrap.sql:/bootstrap.sql:ro']
+    entrypoint: ['sh', '-c', 'psql -v ON_ERROR_STOP=1 -f /bootstrap.sql']
+    depends_on:
+      postgres: {condition: service_healthy}
+    restart: 'no'
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server","--appendonly","yes"]
+    volumes: ["redis_data:/data"]
+    healthcheck:
+      test: ["CMD","redis-cli","ping"]
+      interval: 3s
+      retries: 20
+    restart: unless-stopped
+  ml:
+    <<: *app
+    env_file: []
+    environment:
+      ML_MODE: ${ML_MODE:-demo}
+      ML_SERVICE_TOKEN: ${ML_SERVICE_TOKEN:?Set ML_SERVICE_TOKEN}
+      MODEL_DIR: /models
+      MAX_COMMENT_CHARS: ${MAX_COMMENT_CHARS:-1000}
+    command: ["uvicorn","ml_service.app:app","--host","0.0.0.0","--port","8001"]
+    healthcheck:
+      test: ["CMD","python","-c","import urllib.request; urllib.request.urlopen('http://localhost:8001/health')"]
+      interval: 5s
+      retries: 30
+  init:
+    <<: *app
+    environment:
+      <<: *environment
+      DATABASE_URL: postgresql+psycopg://ss_owner:${OWNER_DB_PASSWORD:?Set OWNER_DB_PASSWORD}@postgres:5432/safespace
+    command: ["python","scripts/init_db.py"]
+    restart: "no"
+    depends_on:
+      postgres: {condition: service_healthy}
+      db-roles: {condition: service_completed_successfully}
+      ml: {condition: service_healthy}
+  api:
+    <<: *app
+    ports: ["127.0.0.1:8000:8000"]
+    depends_on:
+      init: {condition: service_completed_successfully}
+    healthcheck:
+      test: ["CMD","python","-c","import urllib.request; urllib.request.urlopen('http://localhost:8000/api/health')"]
+      interval: 5s
+      retries: 20
+  worker:
+    <<: *app
+    env_file: []
+    command: ["celery","-A","backend.tasks:celery","worker","--loglevel=info","--concurrency=2"]
+    environment:
+      DATABASE_URL: postgresql+psycopg://ss_worker:${WORKER_DB_PASSWORD}@postgres:5432/safespace
+      WORKER_DATABASE_URL: postgresql+psycopg://ss_worker:${WORKER_DB_PASSWORD}@postgres:5432/safespace
+      REDIS_URL: redis://redis:6379/0
+      JOB_MODE: celery
+      LLM_PROVIDER: ${LLM_PROVIDER:-demo}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GEMINI_MODEL: ${GEMINI_MODEL:-gemini-3.6-flash}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      ANTHROPIC_MODEL: ${ANTHROPIC_MODEL:-}
+      LLM_TIMEOUT_SECONDS: ${LLM_TIMEOUT_SECONDS:-40}
+      JOB_MAX_ATTEMPTS: ${JOB_MAX_ATTEMPTS:-3}
+    depends_on:
+      init: {condition: service_completed_successfully}
+      redis: {condition: service_healthy}
+  account-mailer:
+    <<: *app
+    command: ['python', '-m', 'backend.account_mail']
+    depends_on:
+      init: {condition: service_completed_successfully}
+  dispatcher:
+    <<: *app
+    command: ["python","-m","backend.dispatcher"]
+    depends_on:
+      init: {condition: service_completed_successfully}
+      redis: {condition: service_healthy}
+  web:
+    build: ../../frontend
+    ports: ["127.0.0.1:8080:80"]
+    depends_on:
+      api: {condition: service_healthy}
+    restart: unless-stopped
+volumes:
+  postgres_data:
+  redis_data:

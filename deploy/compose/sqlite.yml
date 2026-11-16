@@ -1,0 +1,117 @@
+# Real baseline ML + Gemini + Redis/Celery, retaining the local SQLite database.
+name: safespace-sqlite
+x-account-environment: &account-environment
+  EMAIL_VERIFICATION_REQUIRED: ${EMAIL_VERIFICATION_REQUIRED:-false}
+  PUBLIC_APP_URL: ${PUBLIC_APP_URL:-http://localhost:8080}
+  ACCOUNT_TOKEN_SECRET: ${ACCOUNT_TOKEN_SECRET:-}
+  MAIL_BACKEND: ${MAIL_BACKEND:-disabled}
+  SMTP_HOST: ${SMTP_HOST:-}
+  SMTP_PORT: ${SMTP_PORT:-587}
+  SMTP_USERNAME: ${SMTP_USERNAME:-}
+  SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+  SMTP_SECURITY: ${SMTP_SECURITY:-starttls}
+  SMTP_TIMEOUT_SECONDS: ${SMTP_TIMEOUT_SECONDS:-10}
+  VERIFICATION_TOKEN_SECONDS: ${VERIFICATION_TOKEN_SECONDS:-86400}
+  RESET_TOKEN_SECONDS: ${RESET_TOKEN_SECONDS:-1800}
+  ACCOUNT_EMAIL_COOLDOWN_SECONDS: ${ACCOUNT_EMAIL_COOLDOWN_SECONDS:-60}
+  SMTP_FROM: ${SMTP_FROM:-SafeSpace <noreply@example.com>}
+x-app: &app
+  build:
+    context: ../..
+    dockerfile: deploy/docker/backend.Dockerfile
+    target: app
+  environment: &environment
+    APP_ENV: development
+    DATABASE_URL: sqlite:////app/data/safespace.db
+    WORKER_DATABASE_URL: ''
+    REDIS_URL: redis://redis:6379/0
+    JOB_MODE: celery
+    ML_URL: http://ml:8001
+    ML_MODE: baseline
+    ML_SERVICE_TOKEN: ${ML_SERVICE_TOKEN:?Set ML_SERVICE_TOKEN in .env}
+    MODEL_DIR: /models
+    LLM_PROVIDER: gemini
+    GEMINI_MODEL: ${GEMINI_MODEL:-gemini-3.6-flash}
+    LLM_TIMEOUT_SECONDS: ${LLM_TIMEOUT_SECONDS:-40}
+    JOB_MAX_ATTEMPTS: ${JOB_MAX_ATTEMPTS:-3}
+    ALLOWED_ORIGINS: http://localhost:8080,http://127.0.0.1:8080
+    COOKIE_SECURE: 'false'
+    DEMO_SEED: 'false'
+    REGISTRATION_ENABLED: ${REGISTRATION_ENABLED:-true}
+    MAX_COMMENT_CHARS: ${MAX_COMMENT_CHARS:-1000}
+    ML_TIMEOUT_SECONDS: ${ML_TIMEOUT_SECONDS:-1.2}
+  volumes:
+    - ../../data:/app/data
+    - ${MODEL_BUNDLE_DIR:-../../artifacts/current}:/models:ro
+  restart: unless-stopped
+services:
+  redis:
+    image: redis:7-alpine
+    command: ['redis-server', '--appendonly', 'yes']
+    volumes: ['redis_data:/data']
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 3s
+      retries: 20
+    restart: unless-stopped
+  ml:
+    <<: *app
+    environment:
+      ML_MODE: baseline
+      ML_SERVICE_TOKEN: ${ML_SERVICE_TOKEN:?Set ML_SERVICE_TOKEN in .env}
+      MODEL_DIR: /models
+      MAX_COMMENT_CHARS: ${MAX_COMMENT_CHARS:-1000}
+    volumes: ['${MODEL_BUNDLE_DIR:-../../artifacts/current}:/models:ro']
+    command: ['uvicorn', 'ml_service.app:app', '--host', '0.0.0.0', '--port', '8001']
+    ports: ['127.0.0.1:8001:8001']
+    healthcheck:
+      test: ['CMD', 'python', '-c', "import urllib.request; urllib.request.urlopen('http://localhost:8001/health')"]
+      interval: 5s
+      retries: 30
+  init:
+    <<: *app
+    command: ['python', 'scripts/init_db.py']
+    restart: 'no'
+    depends_on:
+      ml: {condition: service_healthy}
+  api:
+    <<: *app
+    environment:
+      <<: [*environment, *account-environment]
+    ports: ['127.0.0.1:8000:8000']
+    depends_on:
+      init: {condition: service_completed_successfully}
+    healthcheck:
+      test: ['CMD', 'python', '-c', "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/health')"]
+      interval: 5s
+      retries: 20
+  worker:
+    <<: *app
+    environment:
+      <<: *environment
+      GEMINI_API_KEY: ${GEMINI_API_KEY:?Fill GEMINI_API_KEY in .env}
+    command: ['celery', '-A', 'backend.tasks:celery', 'worker', '--loglevel=info', '--concurrency=2']
+    depends_on:
+      init: {condition: service_completed_successfully}
+      redis: {condition: service_healthy}
+  account-mailer:
+    <<: *app
+    environment:
+      <<: [*environment, *account-environment]
+    command: ['python', '-m', 'backend.account_mail']
+    depends_on:
+      init: {condition: service_completed_successfully}
+  dispatcher:
+    <<: *app
+    command: ['python', '-m', 'backend.dispatcher']
+    depends_on:
+      init: {condition: service_completed_successfully}
+      redis: {condition: service_healthy}
+  web:
+    build: ../../frontend
+    ports: ['127.0.0.1:8080:80']
+    depends_on:
+      api: {condition: service_healthy}
+    restart: unless-stopped
+volumes:
+  redis_data:

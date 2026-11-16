@@ -1,0 +1,52 @@
+# Quy ước phát triển và release
+
+## Cấu trúc và thay đổi mã nguồn
+
+Thư mục gốc chỉ giữ README, cấu hình công cụ chung và các dotfile cần thiết. Cấu hình service nằm ở `config/` hoặc `deploy/`; tài liệu ở `docs/`; dependencies ở `requirements/`. `.env` local vẫn nằm tại root để các launcher và Compose cùng đọc, được Git bỏ qua. Tạo từ `config/.env.example`, không commit secret thật.
+
+Python dùng Ruff 0.14.5, cấu hình trong `pyproject.toml`; TypeScript/CSS dùng Prettier được pin trong frontend lockfile. Không dùng wildcard import, không ghép nhiều câu lệnh trên một dòng, không đổi API/schema trong một thay đổi chỉ định dạng nếu không có lý do và regression phù hợp.
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install -r requirements/windows.lock ruff==0.14.5
+.\.venv\Scripts\python.exe -m ruff check
+.\.venv\Scripts\python.exe -m ruff format
+npm.cmd --prefix frontend ci
+npm.cmd --prefix frontend run format
+```
+
+Linux thay lockfile bằng `requirements/linux.lock`. Thay đổi dependency phải cập nhật đúng lock, không tự nâng dependency của model nếu chưa có bàn giao tương thích.
+
+## DB và migration
+
+```powershell
+.\.venv\Scripts\python.exe -m alembic -c config/alembic.ini current
+# Chỉ upgrade sau khi đã backup và dừng code cũ khi cần:
+.\.venv\Scripts\python.exe scripts/init_db.py
+```
+
+`init_db.py` chạy migration và cấp lại quyền PostgreSQL. Alembic xác định đường dẫn migration theo file config, không còn cần `alembic.ini` ở root. Không chạy upgrade, downgrade, seed hoặc phép thử destructive trên DB người dùng để kiểm tra một thay đổi. Test dùng DB tạm/stack riêng.
+
+## Image và kiểm tra release
+
+Backend image dùng `deploy/docker/backend.Dockerfile`, chạy bằng user không có quyền root và chỉ cài `requirements/production.lock`. Không copy test, huấn luyện, báo cáo, `.env`, backup hoặc dữ liệu local vào image. Frontend dùng build nhiều stage và chỉ đưa static bundle vào Nginx runtime.
+
+```powershell
+docker build --target app -f deploy/docker/backend.Dockerfile -t safespace-api:check .
+docker build -t safespace-web:check frontend
+.\.venv\Scripts\python.exe scripts/check_compose.py
+.\.venv\Scripts\python.exe scripts/test_pg_roles.py
+.\.venv\Scripts\python.exe -m pytest -q
+npm.cmd --prefix frontend run build
+```
+
+`check_compose.py` dùng cấu hình giả, không đọc `.env`/SMTP credential thật, không gọi Docker daemon hay khởi động container. Nó kiểm tra 7 topology, đường dẫn build/mount và việc service private không publish cổng production.
+
+CI trong `.github/workflows/ci.yml` chạy lint/format, unit tests, 8 PostgreSQL role tests trên DB tạm, build frontend, browser mock, account E2E với API/DB/SMTP local thật, và build/smoke image. CI không tự deploy. Integration/race/fault PostgreSQL, SMTP TLS/domain, HTTPS, restore/reboot và chất lượng nghiệp vụ vẫn cần chạy trên môi trường nghiệm thu riêng; các test skip không được tính là PASS.
+
+## Báo cáo và dữ liệu sinh ra
+
+Báo cáo đã bàn giao được giữ nguyên nội dung trong `docs/reports/`. `logs/`, `backups/`, `.cache/`, DB local và output Playwright là dữ liệu sinh ra, không commit. Baseline hiện có trong `artifacts/current` là artifact được bàn giao; không xóa hoặc thay bundle trong một lượt dọn source.
+
+Các script sinh bằng chứng một lần cho schema 003 đã được bỏ khỏi `scripts/`; báo cáo cũ vẫn được giữ. Dùng regression migration/account, integrity và release/backup trong `tests/` thay cho script ghi đè các đường dẫn test cố định. Nghiệm thu downgrade/full rollback trên topology production vẫn là một gate riêng, không suy ra từ các test này.
+
+Release cần gắn source revision, image/model version, schema và môi trường; backup trước migration, giữ bản cũ tương thích và diễn tập restore/rollback theo [kế hoạch](PLAN.md). Các cấu hình hiện có chưa phải bằng chứng ứng dụng đã sẵn sàng phục vụ public.

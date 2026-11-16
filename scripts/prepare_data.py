@@ -6,6 +6,7 @@ Usage:
     python scripts/prepare_data.py
     python scripts/prepare_data.py --input-dir data --output-dir data/clean --max-chars 1000
 """
+
 from __future__ import annotations
 
 import argparse
@@ -57,9 +58,7 @@ def process_split(
     }
 
     # 1. Missing or blank comment_text
-    blank_mask = df["comment_text"].isna() | (
-        df["comment_text"].astype(str).str.strip() == ""
-    )
+    blank_mask = df["comment_text"].isna() | (df["comment_text"].astype(str).str.strip() == "")
     exclusions["missing_or_blank_text"] = int(blank_mask.sum())
     curr = df[~blank_mask].copy()
 
@@ -98,10 +97,10 @@ def process_split(
         "clean_rows": len(curr),
         "total_excluded": total_excluded,
         "exclusion_details": exclusions,
-        "label_support": {l: int(curr[l].sum()) for l in LABELS},
+        "label_support": {label_key: int(curr[label_key].sum()) for label_key in LABELS},
         "label_percentages": {
-            l: round(float(curr[l].sum() / max(1, len(curr)) * 100), 2)
-            for l in LABELS
+            label_key: round(float(curr[label_key].sum() / max(1, len(curr)) * 100), 2)
+            for label_key in LABELS
         },
     }
 
@@ -131,9 +130,7 @@ def prepare_dataset(
         df = pd.read_csv(input_csv)
         for col in ["comment_text"] + LABELS:
             if col not in df.columns:
-                raise ValueError(
-                    f"{input_csv} is missing required column '{col}'"
-                )
+                raise ValueError(f"{input_csv} is missing required column '{col}'")
 
         clean_df, stats = process_split(
             df,
@@ -156,9 +153,7 @@ def prepare_dataset(
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(
-        description="Prepare clean SafeSpace dataset splits"
-    )
+    parser = argparse.ArgumentParser(description="Prepare clean SafeSpace dataset splits")
     parser.add_argument(
         "--input-dir",
         type=Path,
@@ -188,4 +183,3 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
-

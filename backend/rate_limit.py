@@ -1,7 +1,9 @@
 """Atomic shared sliding-window rate limit for multiple API processes."""
+
 import hashlib
 import secrets
 import time
+
 from redis.asyncio import Redis
 
 SCRIPT = """
@@ -15,6 +17,6 @@ return 1
 
 async def allowed(url, client_ip, path, limit):
     now = time.time()
-    key = 'ss:rate:' + hashlib.sha256((client_ip + ':' + path).encode()).hexdigest()
+    key = "ss:rate:" + hashlib.sha256((client_ip + ":" + path).encode()).hexdigest()
     async with Redis.from_url(url, socket_connect_timeout=2, socket_timeout=2) as redis:
         return bool(await redis.eval(SCRIPT, 1, key, now - 60, now, limit, secrets.token_hex(16)))

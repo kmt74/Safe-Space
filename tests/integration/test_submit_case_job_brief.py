@@ -3,9 +3,7 @@ import uuid
 
 import httpx
 import pytest
-
 from integration_support import BASE_URL, MODERATOR_EMAIL, MODERATOR_PASSWORD
-
 
 pytestmark = pytest.mark.integration
 BRIEF_TIMEOUT_SECONDS = 45
@@ -29,7 +27,7 @@ def test_submit_case_job_brief_through_compose_stack():
         except httpx.HTTPError as exc:
             pytest.fail(
                 f"Integration stack is not reachable at {BASE_URL}; "
-                "start it with `docker compose -f compose.test.yml up --build -d` "
+                "start it with `docker compose -f deploy/compose/test.yml up --build -d` "
                 f"before running this test. Original error: {exc}"
             )
         assert health["job_mode"] == "celery"

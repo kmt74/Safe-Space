@@ -1,10 +1,6 @@
-import time
-
 import httpx
 import pytest
-
 from integration_support import (
-    BASE_URL,
     CONTROL_TOKEN,
     LLM_CONTROL_URL,
     ML_CONTROL_URL,
@@ -12,9 +8,9 @@ from integration_support import (
     make_author,
     make_moderator,
     poll_until,
+    read_fault,
     run_in_api_container,
     run_sql,
-    read_fault,
     set_fault,
     submit_comment,
 )
@@ -119,10 +115,7 @@ def test_redis_outage_returns_explicit_error_and_service_recovers():
         response, text = submit_comment(author, marker)
         assert response.status_code == 503
         assert "gián đoạn" in response.text
-        assert not any(
-            item["text"] == text
-            for item in _json(author.get("/api/comments/mine"))
-        )
+        assert not any(item["text"] == text for item in _json(author.get("/api/comments/mine")))
 
         docker_compose("start", "redis")
         poll_until(
@@ -235,10 +228,7 @@ def test_database_failure_before_submit_commit_does_not_save_comment():
         response, text = submit_comment(author, marker)
         assert response.status_code == 503
         assert "chưa xác nhận" in response.text
-        assert not any(
-            item["text"] == text
-            for item in _json(author.get("/api/comments/mine"))
-        )
+        assert not any(item["text"] == text for item in _json(author.get("/api/comments/mine")))
     finally:
         run_sql(f"DROP TRIGGER IF EXISTS {trigger}")
         author.close()
@@ -260,10 +250,7 @@ def test_database_failure_after_submit_commit_preserves_and_recovers_comment():
         assert persisted["status"] == "PENDING_ANALYSIS"
 
         run_sql(f"DROP TRIGGER IF EXISTS {trigger}")
-        run_sql(
-            f"UPDATE comments SET created = created - 31 "
-            f"WHERE id = '{persisted['id']}'"
-        )
+        run_sql(f"UPDATE comments SET created = created - 31 WHERE id = '{persisted['id']}'")
         recovered = poll_until(
             lambda: next(
                 (

@@ -1,5 +1,0 @@
--r requirements.txt
-torch>=2.4,<3
-transformers>=4.45,<5
-accelerate>=1,<2
-datasets>=3,<4

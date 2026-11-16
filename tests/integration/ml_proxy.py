@@ -4,10 +4,10 @@ import secrets
 from typing import Literal
 
 import httpx
+import uvicorn
 from fastapi import FastAPI, Header, HTTPException, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
-import uvicorn
 
 app = FastAPI(title="SafeSpace integration ML fault proxy")
 mode = "forward"

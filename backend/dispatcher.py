@@ -1,36 +1,80 @@
 import logging
 import time
+
 from sqlalchemy import select, update
+
 from .config import settings
 from .db import Session
-from .models import BriefJob, Outbox, Comment
+from .models import BriefJob, Comment, Outbox
 from .services import analyze
 
 logging.basicConfig(level=logging.INFO)
-log=logging.getLogger('dispatcher')
+log = logging.getLogger("dispatcher")
+
+
 def tick():
-    now=time.time()
+    now = time.time()
     with Session() as db:
-        expired=list(db.scalars(select(BriefJob).where(BriefJob.status=='RUNNING',BriefJob.updated<now-settings.job_lease_seconds)))
+        expired = list(
+            db.scalars(
+                select(BriefJob).where(
+                    BriefJob.status == "RUNNING",
+                    BriefJob.updated < now - settings.job_lease_seconds,
+                )
+            )
+        )
         for job in expired:
-            db.execute(update(BriefJob).where(BriefJob.id==job.id,BriefJob.status=='RUNNING',BriefJob.updated<now-settings.job_lease_seconds).values(status='RETRY' if job.attempts<settings.job_max_attempts else 'FAILED',error='WORKER_LEASE_EXPIRED',lease=None,updated=now))
+            db.execute(
+                update(BriefJob)
+                .where(
+                    BriefJob.id == job.id,
+                    BriefJob.status == "RUNNING",
+                    BriefJob.updated < now - settings.job_lease_seconds,
+                )
+                .values(
+                    status="RETRY" if job.attempts < settings.job_max_attempts else "FAILED",
+                    error="WORKER_LEASE_EXPIRED",
+                    lease=None,
+                    updated=now,
+                )
+            )
         db.commit()
-        ids=list(db.scalars(select(Outbox.job_id).join(BriefJob,Outbox.job_id==BriefJob.id).where(BriefJob.status.in_(['QUEUED','RETRY']),Outbox.last_sent<now-10).limit(20)))
-        pending=list(db.scalars(select(Comment.id).where(Comment.status=='PENDING_ANALYSIS',Comment.created<now-30).limit(10)))
-    for cid in pending: analyze(cid)
+        ids = list(
+            db.scalars(
+                select(Outbox.job_id)
+                .join(BriefJob, Outbox.job_id == BriefJob.id)
+                .where(BriefJob.status.in_(["QUEUED", "RETRY"]), Outbox.last_sent < now - 10)
+                .limit(20)
+            )
+        )
+        pending = list(
+            db.scalars(
+                select(Comment.id)
+                .where(Comment.status == "PENDING_ANALYSIS", Comment.created < now - 30)
+                .limit(10)
+            )
+        )
+    for cid in pending:
+        analyze(cid)
     for job_id in ids:
-        if settings.job_mode=='celery':
+        if settings.job_mode == "celery":
             from .tasks import celery
-            celery.send_task('generate_brief',args=[job_id],task_id=job_id,retry=False)
+
+            celery.send_task("generate_brief", args=[job_id], task_id=job_id, retry=False)
         else:
             from .jobs import process_job
+
             process_job(job_id)
         # If publish succeeded but this commit fails, replay is safe due to job CAS.
         with Session() as db:
-            db.execute(update(Outbox).where(Outbox.job_id==job_id).values(last_sent=time.time()));db.commit()
+            db.execute(update(Outbox).where(Outbox.job_id == job_id).values(last_sent=time.time()))
+            db.commit()
 
-if __name__=='__main__':
+
+if __name__ == "__main__":
     while True:
-        try: tick()
-        except Exception: log.exception('Dispatch/recovery failed; retrying in 2 seconds')
+        try:
+            tick()
+        except Exception:
+            log.exception("Dispatch/recovery failed; retrying in 2 seconds")
         time.sleep(2)

@@ -8,8 +8,11 @@ ALTER DEFAULT PRIVILEGES FOR ROLE ss_owner IN SCHEMA public GRANT USAGE, SELECT 
 GRANT SELECT ON ALL TABLES IN SCHEMA public TO ss_api;
 GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO ss_api;
 GRANT SELECT, INSERT ON users TO ss_api;
-GRANT UPDATE (password_hash) ON users TO ss_api;
+GRANT UPDATE (password_hash, email_verified) ON users TO ss_api;
 GRANT SELECT, INSERT, DELETE ON sessions TO ss_api;
+GRANT SELECT, INSERT ON account_tokens, account_emails TO ss_api;
+GRANT UPDATE (used_at) ON account_tokens TO ss_api;
+GRANT UPDATE (status, attempts, next_attempt, lease, lease_until, error) ON account_emails TO ss_api;
 GRANT SELECT, INSERT ON policies TO ss_api;
 GRANT UPDATE (name) ON policies TO ss_api;
 GRANT SELECT, INSERT ON comments TO ss_api;

@@ -8,10 +8,11 @@ node_modules/
 dist/
 __pycache__/
 .pytest_cache/
+.cache/
+.ruff_cache/
 *.pyc
 data/*
 !data/.gitkeep
-!data/parity_samples_50.txt
 artifacts/*
 !artifacts/.gitkeep
 logs/

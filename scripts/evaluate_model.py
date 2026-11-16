@@ -5,7 +5,7 @@ reproducible outputs:
   - predictions.csv  : per-sample probabilities + ground-truth + binary predictions
   - ml_metrics.json  : aggregated metrics with full provenance
 
-Rules (from PLAN.md ML-02 / ML rules):
+Rules (from docs/PLAN.md ML-02 / ML rules):
   * No training, no threshold tuning inside this script.
   * Thresholds are read exclusively from the bundle manifest (frozen by training).
   * Synthetic/fixture data is only allowed for tool tests, never for final metrics.
@@ -27,6 +27,7 @@ Usage:
 Exit code 0 = success (regardless of PASS/FAIL on targets).
 Targets are reported in ml_metrics.json, never enforced here.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -41,14 +42,14 @@ from typing import Any
 
 import numpy as np
 import pandas as pd
-from sklearn.metrics import precision_recall_fscore_support, f1_score
+from sklearn.metrics import f1_score, precision_recall_fscore_support
 
 # Allow importing backend modules from the repo root
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from backend.releases import load_release, fingerprint
+from backend.releases import fingerprint, load_release
 from backend.schemas import LABELS
 
-# Acceptance thresholds from PLAN.md / REQ-01/02
+# Acceptance thresholds from docs/PLAN.md / REQ-01/02
 TARGET_ANY_TOXIC_RECALL = 0.85
 TARGET_HUMAN_REVIEW_RATE = 0.30
 
@@ -56,6 +57,7 @@ TARGET_HUMAN_REVIEW_RATE = 0.30
 # ---------------------------------------------------------------------------
 # Data loading
 # ---------------------------------------------------------------------------
+
 
 def load_test_csv(path: Path) -> pd.DataFrame:
     """Load and validate the test CSV. Fails fast on schema / label errors."""
@@ -80,6 +82,7 @@ def load_test_csv(path: Path) -> pd.DataFrame:
 # Inference
 # ---------------------------------------------------------------------------
 
+
 def predict_baseline(model: Any, texts: list[str]) -> np.ndarray:
     """Return probability matrix (N, 6) for a sklearn pipeline."""
     return model.predict_proba(texts)
@@ -91,6 +94,7 @@ def predict_distilbert(model: Any, tokenizer: Any, texts: list[str], max_tokens:
     then restores the exact original order.
     """
     import torch
+
     model.eval()
     indexed_texts = sorted(enumerate(texts), key=lambda x: len(x[1]))
     orig_indices = [x[0] for x in indexed_texts]
@@ -130,15 +134,16 @@ def predict_distilbert(model: Any, tokenizer: Any, texts: list[str], max_tokens:
 # Metrics
 # ---------------------------------------------------------------------------
 
+
 def compute_metrics(
     y_true: np.ndarray,
     y_prob: np.ndarray,
     thresholds: np.ndarray,
 ) -> dict[str, Any]:
-    """Compute all required metrics from PLAN.md ML-02 / REQ-01/02."""
+    """Compute all required metrics from docs/PLAN.md ML-02 / REQ-01/02."""
     y_pred = y_prob >= thresholds
-    truth = y_true.any(axis=1)   # any label = 1  → actually toxic
-    flagged = y_pred.any(axis=1) # any prediction = 1 → model flags for review
+    truth = y_true.any(axis=1)  # any label = 1  → actually toxic
+    flagged = y_pred.any(axis=1)  # any prediction = 1 → model flags for review
 
     precision, recall, f1, _ = precision_recall_fscore_support(
         y_true, y_pred, average=None, zero_division=0
@@ -186,6 +191,7 @@ def compute_metrics(
 # Hashing helpers
 # ---------------------------------------------------------------------------
 
+
 def sha256_file(path: Path) -> str:
     h = hashlib.sha256()
     with path.open("rb") as f:
@@ -213,6 +219,7 @@ def git_revision() -> tuple[str, bool]:
 # Main
 # ---------------------------------------------------------------------------
 
+
 def evaluate(
     bundle_dir: Path,
     test_csv: Path,
@@ -229,11 +236,11 @@ def evaluate(
     manifest = load_release(
         mode or _detect_mode(bundle_dir),
         str(bundle_dir.resolve()),
-        verify_dependencies=False,   # allow mismatched env; logged in report
+        verify_dependencies=False,  # allow mismatched env; logged in report
     )
     detected_mode: str = manifest["mode"]
     thresholds_dict: dict[str, float] = manifest["thresholds"]
-    thresholds = np.array([thresholds_dict[l] for l in LABELS])
+    thresholds = np.array([thresholds_dict[label_key] for label_key in LABELS])
     model_version: str = manifest["model_version"]
     threshold_version: str = manifest["threshold_version"]
     release_id: str = fingerprint(manifest)
@@ -248,11 +255,13 @@ def evaluate(
     # -- Run inference (no training, no tuning) --------------------------------
     if detected_mode == "baseline":
         import joblib
+
         model = joblib.load(bundle_dir / "model.joblib")
         y_prob = predict_baseline(model, texts)
 
     elif detected_mode == "distilbert":
-        from transformers import AutoTokenizer, AutoModelForSequenceClassification
+        from transformers import AutoModelForSequenceClassification, AutoTokenizer
+
         tokenizer = AutoTokenizer.from_pretrained(str(bundle_dir), local_files_only=True)
         model = AutoModelForSequenceClassification.from_pretrained(
             str(bundle_dir), local_files_only=True
@@ -339,26 +348,30 @@ def _print_summary(report: dict[str, Any]) -> None:
     t = m["targets"]
     prov = report["provenance"]
 
-    print(f"\n{'='*60}")
+    print(f"\n{'=' * 60}")
     print(f"  ML Evaluation Report — {report['verdict']}")
-    print(f"{'='*60}")
+    print(f"{'=' * 60}")
     print(f"  Model   : {prov['model_version']}  ({prov['mode']})")
     print(f"  Test    : {Path(prov['test_csv']).name}  ({prov['test_rows']:,} rows)")
     print(f"  SHA256  : {prov['test_sha256'][:20]}...")
     print(f"  Elapsed : {report['elapsed_seconds']}s")
     print()
     print(f"  {'Metric':<30} {'Value':>10}  {'Target':>10}  {'Met?':>6}")
-    print(f"  {'-'*58}")
+    print(f"  {'-' * 58}")
     atr = m["any_toxic_recall"]
     hrr = m["human_review_rate"]
-    print(f"  {'any_toxic_recall':<30} {atr:>10.4f}  {TARGET_ANY_TOXIC_RECALL:>10.2f}  {'✓' if t['any_toxic_recall_met'] else '✗':>6}")
-    print(f"  {'human_review_rate':<30} {hrr:>10.4f}  {TARGET_HUMAN_REVIEW_RATE:>10.2f}  {'✓' if t['human_review_rate_met'] else '✗':>6}")
+    print(
+        f"  {'any_toxic_recall':<30} {atr:>10.4f}  {TARGET_ANY_TOXIC_RECALL:>10.2f}  {'✓' if t['any_toxic_recall_met'] else '✗':>6}"
+    )
+    print(
+        f"  {'human_review_rate':<30} {hrr:>10.4f}  {TARGET_HUMAN_REVIEW_RATE:>10.2f}  {'✓' if t['human_review_rate_met'] else '✗':>6}"
+    )
     print(f"  {'macro_f1':<30} {m['macro_f1']:>10.4f}")
     print(f"  {'micro_f1':<30} {m['micro_f1']:>10.4f}")
     print(f"  {'non_toxic_fpr':<30} {m['non_toxic_fpr']:>10.4f}")
     print()
     print(f"  {'Label':<18} {'Precision':>10} {'Recall':>8} {'F1':>8} {'FN':>6} {'Support':>8}")
-    print(f"  {'-'*62}")
+    print(f"  {'-' * 62}")
     for label, s in m["per_label"].items():
         print(
             f"  {label:<18} {s['precision']:>10.4f} {s['recall']:>8.4f} "
@@ -441,4 +454,3 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
-

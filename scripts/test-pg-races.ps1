@@ -4,11 +4,12 @@ Set-Location -LiteralPath (Split-Path -Parent $PSScriptRoot)
 $composeArgs = @(
     'compose',
     '-p', 'safespace-pg-races',
-    '-f', 'compose.test.yml',
-    '-f', 'compose.pg-races.yml'
+    '-f', 'deploy/compose/test.yml',
+    '-f', 'deploy/compose/pg-races.yml'
 )
 $python = '.\.venv\Scripts\python.exe'
-$logPath = Join-Path (Get-Location) 'pg_races.txt'
+$logDirectory = Join-Path (Get-Location) 'logs/evaluation/pg-races'
+$logPath = Join-Path $logDirectory "$(Get-Date -Format 'yyyyMMdd-HHmmss-fff').txt"
 $testExitCode = 1
 $oldApiUrl = $env:SAFESPACE_TEST_API_URL
 $oldPgDsn = $env:SAFESPACE_TEST_PG_DSN
@@ -42,6 +43,8 @@ try {
         'postgresql://safespace_test:pg-race-test-only@127.0.0.1:15439/safespace_pg_races'
     $env:SAFESPACE_PG_RACE_PROJECT = 'safespace-pg-races'
 
+    [System.IO.Directory]::CreateDirectory($logDirectory) | Out-Null
+    Write-Host "Race-test log: $logPath"
     [System.IO.File]::WriteAllText(
         $logPath,
         "PostgreSQL BE-03 race acceptance run: $(Get-Date -Format o)`r`n",
