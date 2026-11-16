@@ -28,6 +28,8 @@ Manifest baseline lưu **test recall 83,97%**, **ML-review rate 11,40%**; chưa 
 
 Nhánh ML đã bổ sung validator, evaluator, comparator, notebook và [báo cáo so sánh](evaluation/ml_comparison_report.md), nhưng checkout hiện tại chưa có CSV test, predictions/metrics gốc hoặc bundle `artifacts/distilbert-v1` để tái kiểm chứng. Báo cáo có số recall DistilBERT không thống nhất giữa phần diễn giải (84,28%) và bảng (84,35%); cả hai đều dưới 85%, nên chưa coi ML-03/04 là nghiệm thu đạt.
 
+Mục tiêu bàn giao theo yêu cầu cập nhật 16/11 là **website công khai cho mọi người sử dụng**. [PLAN.md](PLAN.md) tập trung vào các requirement ngoài ML, cách kiểm chứng bằng test/đánh giá người dùng/host thật và lộ trình staging → production → đăng ký tự phục vụ. [Ma trận nghiệm thu](evaluation/acceptance.csv) theo dõi 50 mục yêu cầu/kiến trúc/giá trị người dùng và 10 mục public-release, kèm công cụ, môi trường, tiêu chí PASS và evidence cần lưu. Phần train/đánh giá ML do người phụ trách khác bàn giao; đội web kiểm tích hợp runtime. Production hiện tắt đăng ký, chưa có email verification/password recovery tự phục vụ, quota chi phí LLM và alert/backup ngoài host hoàn chỉnh; chưa coi cấu hình Compose hiện có là bản public đã nghiệm thu.
+
 Lần kiểm tra 16/11: Docker daemon không phản hồi trong 15 giây; chưa chạy lại 17 SQLite integration cases, 240 PostgreSQL race cases hoặc 7 PostgreSQL role tests. Cả năm cấu hình Compose (local PostgreSQL, local SQLite, production SQLite, production PostgreSQL, integration) validate PASS. Bản merge bổ sung quyền `lease` cho API/dispatcher PostgreSQL để khôi phục worker hết hạn; regression quyền DB cần chạy khi có stack PostgreSQL riêng.
 
 ## 2. Kiến trúc và luồng xử lý
@@ -272,7 +274,7 @@ Theo dõi API/ML health và `/api/ops` bằng admin để xem backlog/pending/le
 Backup volume production bằng `exec api python scripts/sqlite_backup.py backup --source /app/data/safespace.db --output /app/data/backup-01.db`, sau đó dùng `docker compose -f compose.production.yml cp` đưa file ra kho backup. Không dùng DB/tài khoản demo trên Internet. Nghiệm thu login/logout, cookie/quyền, routing, brief, decision/appeal, restart và restore trên HTTPS thật.
 
 
-**PostgreSQL production (tùy chọn):** dùng file độc lập `compose.production.pg.yml` thay cho `compose.production.yml` trong các lệnh trên. Cần thêm `POSTGRES_PASSWORD`, `OWNER_DB_PASSWORD`, `API_DB_PASSWORD`, `WORKER_DB_PASSWORD`. `db-roles` provision ba role, `init` chạy migration và grants bằng `ss_owner`, API dùng `ss_api`, worker dùng `ss_worker`. Cấu hình này dùng volume PostgreSQL riêng và không tự chuyển dữ liệu SQLite; chỉ chọn khi đã chốt phạm vi PostgreSQL và kế hoạch chuyển dữ liệu. Backup/restore bằng `pg_dump -Fc`/`pg_restore` trên database mới; không dùng công cụ SQLite cho stack này.
+**PostgreSQL production (mục tiêu bản public theo kế hoạch mới):** dùng file độc lập `compose.production.pg.yml` thay cho `compose.production.yml` trong các lệnh trên. Cần thêm `POSTGRES_PASSWORD`, `OWNER_DB_PASSWORD`, `API_DB_PASSWORD`, `WORKER_DB_PASSWORD`. `db-roles` provision ba role, `init` chạy migration và grants bằng `ss_owner`, API dùng `ss_api`, worker dùng `ss_worker`. Cấu hình này dùng volume PostgreSQL riêng và không tự chuyển dữ liệu SQLite; giữ SQLite local hiện tại; nếu chuyển dữ liệu cũ phải có kế hoạch migrate và đối soát riêng. Backup/restore bằng `pg_dump -Fc`/`pg_restore` trên database mới; không dùng công cụ SQLite cho stack này.
 
 **Rollback code:** dừng API/worker/dispatcher, tạo backup theo loại DB đang dùng, checkout tag release trước và build/deploy lại; không chạy downgrade migration tự động. Sau khi xác nhận code cũ tương thích schema hiện tại, bật dịch vụ rồi chạy `smoke_workflow.py`. Nếu không tương thích, khôi phục backup vào DB mới và chỉ trỏ stack về DB đó sau khi smoke PASS.
 
@@ -282,6 +284,6 @@ Backup volume production bằng `exec api python scripts/sqlite_backup.py backup
 
 ## 8. Việc còn lại
 
-Xem [PLAN.md](PLAN.md): Người 1 phụ trách Backend/tích hợp/vận hành; Người 2 ML/dữ liệu; Người 3 LLM/policy; Người 4 Frontend/QA/nghiệm thu. Ưu tiên hiện tại là dataset/policy chung, evaluator, integration/fault/race, CI và bằng chứng chất lượng. Chưa cần viết lại chức năng đã có hoặc biến MVP thành mạng xã hội đầy đủ.
+Xem [PLAN.md](PLAN.md): phần ML do người phụ trách khác bàn giao; đội web tập trung account lifecycle, quota/chống lạm dụng, E2E/CI, đánh giá brief bằng người, latency/user study và full recovery trên topology cuối. Mục tiêu phát hành là PostgreSQL + Redis/Celery + API/Web sau Caddy HTTPS, qua staging, public beta rồi đăng ký tự phục vụ. Cần hoàn tất backup ngoài host, cảnh báo, người vận hành và ma trận bằng chứng trước khi coi bản public đã nghiệm thu. Tận dụng các bộ BE tests hiện có và chạy lại phần ảnh hưởng trên release cuối.
 
 Các báo cáo audit/deploy/validation cũ đã được hợp nhất vào hai tài liệu này; lịch sử chi tiết vẫn có trong Git tại `f228a73`.
