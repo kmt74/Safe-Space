@@ -18,7 +18,7 @@ MODERATOR_PASSWORD = os.getenv("SAFESPACE_TEST_MODERATOR_PASSWORD", "Integration
 
 def docker_compose(*args, check=True, timeout=30):
     result = subprocess.run(
-        ["docker", "compose", "-f", "compose.test.yml", *args],
+        ["docker", "compose", "-f", "deploy/compose/test.yml", *args],
         cwd=ROOT,
         capture_output=True,
         text=True,

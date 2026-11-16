@@ -17,7 +17,7 @@ x-account-environment: &account-environment
   SMTP_FROM: ${SMTP_FROM:-SafeSpace <noreply@example.com>}
 x-app: &app
   build:
-    context: .
+    context: ../..
     target: app
   environment: &environment
     APP_ENV: development
@@ -40,8 +40,8 @@ x-app: &app
     MAX_COMMENT_CHARS: ${MAX_COMMENT_CHARS:-1000}
     ML_TIMEOUT_SECONDS: ${ML_TIMEOUT_SECONDS:-1.2}
   volumes:
-    - ./data:/app/data
-    - ${MODEL_BUNDLE_DIR:-./artifacts/current}:/models:ro
+    - ../../data:/app/data
+    - ${MODEL_BUNDLE_DIR:-../../artifacts/current}:/models:ro
   restart: unless-stopped
 services:
   redis:
@@ -60,7 +60,7 @@ services:
       ML_SERVICE_TOKEN: ${ML_SERVICE_TOKEN:?Set ML_SERVICE_TOKEN in .env}
       MODEL_DIR: /models
       MAX_COMMENT_CHARS: ${MAX_COMMENT_CHARS:-1000}
-    volumes: ['${MODEL_BUNDLE_DIR:-./artifacts/current}:/models:ro']
+    volumes: ['${MODEL_BUNDLE_DIR:-../../artifacts/current}:/models:ro']
     command: ['uvicorn', 'ml_service.app:app', '--host', '0.0.0.0', '--port', '8001']
     ports: ['127.0.0.1:8001:8001']
     healthcheck:
@@ -107,7 +107,7 @@ services:
       init: {condition: service_completed_successfully}
       redis: {condition: service_healthy}
   web:
-    build: ./frontend
+    build: ../../frontend
     ports: ['127.0.0.1:8080:80']
     depends_on:
       api: {condition: service_healthy}

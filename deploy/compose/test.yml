@@ -2,7 +2,7 @@ name: safespace-test
 
 x-test-app: &test-app
   build:
-    context: .
+    context: ../..
     target: app
   working_dir: /app
   environment: &test-environment
@@ -54,7 +54,7 @@ services:
     ports:
       - "127.0.0.1:19002:9000"
     volumes:
-      - ./tests/integration/llm_mock.py:/app/llm_mock.py:ro
+      - ../../tests/integration/llm_mock.py:/app/llm_mock.py:ro
     expose:
       - "9000"
     healthcheck:
@@ -94,7 +94,7 @@ services:
     ports:
       - "127.0.0.1:19001:8001"
     volumes:
-      - ./tests/integration/ml_proxy.py:/app/ml_proxy.py:ro
+      - ../../tests/integration/ml_proxy.py:/app/ml_proxy.py:ro
     depends_on:
       ml:
         condition: service_healthy
@@ -113,7 +113,7 @@ services:
     command: ["python", "/app/integration_bootstrap.py"]
     volumes:
       - test_data:/app/data
-      - ./tests/integration/bootstrap.py:/app/integration_bootstrap.py:ro
+      - ../../tests/integration/bootstrap.py:/app/integration_bootstrap.py:ro
     restart: "no"
     depends_on:
       ml:

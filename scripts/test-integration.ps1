@@ -1,7 +1,7 @@
 $ErrorActionPreference = 'Stop'
 Set-Location -LiteralPath (Split-Path -Parent $PSScriptRoot)
 
-$composeArgs = @('compose', '-f', 'compose.test.yml')
+$composeArgs = @('compose', '-f', 'deploy/compose/test.yml')
 $python = '.\.venv\Scripts\python.exe'
 $testExitCode = 1
 

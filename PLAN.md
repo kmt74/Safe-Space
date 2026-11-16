@@ -6,6 +6,8 @@ Chưa deploy hoặc mua dịch vụ trong lượt lập kế hoạch. Chưa có 
 
 **Cập nhật code tài khoản 17/11:** đã triển khai UI/API đăng ký author, email verify/resend, forgot/reset/change password và list/revoke sessions; migration 004 giữ user cũ, token single-use hashed/HMAC, durable SMTP outbox/mailer riêng, cooldown/lease/retry, production configuration gates và grants PG. Đã chạy suite chung 110 passed (8 PG skipped, 257 integration deselected), bộ account/workflow/hardening cuối 53 passed (25 account tests, có nâng hash legacy), real API/SMTP browser E2E 1 passed, 3 browser mocks và frontend build PASS. Docker/PG và SMTP TLS/domain/provider thật chưa được kiểm chứng; **PROD-03 = PARTIAL, code/test xong nhưng deployment evidence còn thiếu**. Hướng dẫn ở README mục 4. Các mục LLM, load, quota toàn cục, hosting/backup/alerts vẫn giữ nguyên phạm vi còn lại.
 
+**Dọn cấu trúc repo 17/11:** toàn bộ Docker Compose nằm ở `deploy/compose/`; xem [deploy/README.md](deploy/README.md). Giữ SQLite local, thống nhất PostgreSQL production, bỏ production SQLite/override debug và script race thủ công đã có bộ integration thay thế. Log race được lưu trong `logs/evaluation/pg-races/`. Đã đối chiếu 7 cấu hình/tổ hợp Compose sau resolve với bản trước: services, build context, bind mounts, project name và volumes không đổi; runner PowerShell parse PASS, pytest collection không lỗi. Không restart stack hoặc migrate DB ứng dụng trong lượt dọn này.
+
 ## 1. Thế nào là hoàn thành
 
 Bản cuối phải đồng thời có:
@@ -28,7 +30,7 @@ Trong [evaluation/acceptance.csv](evaluation/acceptance.csv): `IMPLEMENTED_TESTE
 | Ngày 16/11 trước lượt lập kế hoạch: 91 pytest passed, 3 Playwright mock passed, build PASS; Compose validate | Đây là kết quả local. 257 integration cases không chạy trong lượt mặc định; hiện có 7 PG role tests cần DB riêng |
 | REC-04 đã có TestClient kiểm `/health` và `/predict` trả 503 cho bundle baseline hỏng | Cần smoke ở process/container với artifact release bàn giao; không gọi phần TestClient hiện có là “chưa test HTTP” |
 | Backup/migration/restore tools và kiểm tra baseline; rollback code cũ đã qua login/submit SQLite | Restore/rollback cần đủ case→brief→decision→notification trên topology cuối, không chỉ counts/hash/health |
-| `compose.production.pg.yml`, PostgreSQL 3 role, Redis/Celery, Nginx/Caddy, secure cookie, no demo seed | Chưa có server/domain thật, backup ngoài host, cảnh báo, tài khoản public hoặc nghiệm thu HTTPS |
+| `deploy/compose/production.yml`, PostgreSQL 3 role, Redis/Celery, Nginx/Caddy, secure cookie, no demo seed | Chưa có server/domain thật, backup ngoài host, cảnh báo, tài khoản public hoặc nghiệm thu HTTPS |
 | Endpoint `/api/ops`, rate limit Redis, retry/lease/outbox | Chưa có cảnh báo ra ngoài, quota chi phí LLM toàn cục, giới hạn theo tài khoản và lịch trực moderator |
 | Adapter Gemini và validators quote/clause/schema | Chưa có case set/rubric/rating report để chứng minh brief phù hợp ≥90% |
 
@@ -86,7 +88,7 @@ Tận dụng `scripts/test-integration.ps1`, `scripts/test-pg-races.ps1`, `tests
 
 | Mã | Hiện trạng / công việc | Kiểm chứng và điều kiện mở public |
 | --- | --- | --- |
-| **PROD-01 host/runtime** | Chọn VPS Linux chạy dịch vụ liên tục; PostgreSQL theo `compose.production.pg.yml`; DB và model volume bền vững | Clean install trên host mới; khởi động lại server/container không mất comment/decision/job; chỉ edge publish public ports |
+| **PROD-01 host/runtime** | Chọn VPS Linux chạy dịch vụ liên tục; PostgreSQL theo `deploy/compose/production.yml`; DB và model volume bền vững | Clean install trên host mới; khởi động lại server/container không mất comment/decision/job; chỉ edge publish public ports |
 | **PROD-02 domain/HTTPS** | Domain/subdomain, DNS về VPS, Caddy certificate/renewal, Nginx reverse proxy | Truy cập từ mạng ngoài; HTTP redirect HTTPS; chứng chỉ hợp lệ; cookie Secure/HttpOnly/SameSite; routing reload SPA đúng; real IP không bị giả mạo qua forwarded headers |
 | **PROD-03 account lifecycle** | Code/UI/API đã có trên kmt; production mặc định `REGISTRATION_ENABLED=false` nhưng đã cấu hình được. Còn cần sender/SMTP TLS thật, domain/secret và delivery/flow evidence trên host đích | Đăng ký mới chỉ role author; email/token sai/hết hạn/replay bị từ chối; reset không rò tài khoản; email thật tới được; người thường không tự cấp role. Nếu dùng OIDC thay local email phải có thiết kế/migration/test liên kết identity rõ |
 | **PROD-04 anti-abuse/cost** | Rate limit Redis hiện chủ yếu theo IP/path; chưa có quota user và budget stop toàn hệ thống | Giới hạn submit/report/retry-brief theo user + IP và quota LLM toàn cục; tránh report spam/queue growth; hết budget không gọi provider tiếp, manual review vẫn dùng được; cơ chế xử lý tài khoản spam có người phụ trách |
@@ -145,12 +147,12 @@ Dùng VPS + Docker Compose là phương án ban đầu vì repo đã có đầy 
 Lệnh Compose dưới đây chỉ minh họa điểm vào triển khai sau khi chuẩn bị host/env/runtime; bản hiện tại vẫn tắt registration và chưa đủ các mục PROD để mở rộng public:
 
 ```bash
-docker compose --env-file /etc/safespace/production.env -p safespace-production -f compose.production.pg.yml config --quiet
-docker compose --env-file /etc/safespace/production.env -p safespace-production -f compose.production.pg.yml up --build -d
-docker compose --env-file /etc/safespace/production.env -p safespace-production -f compose.production.pg.yml ps
+docker compose --env-file /etc/safespace/production.env -p safespace-production -f deploy/compose/production.yml config --quiet
+docker compose --env-file /etc/safespace/production.env -p safespace-production -f deploy/compose/production.yml up --build -d
+docker compose --env-file /etc/safespace/production.env -p safespace-production -f deploy/compose/production.yml ps
 ```
 
-File PG là file độc lập, không ghép với file production SQLite. Deploy bằng image/tag đã test được ưu tiên khi pipeline sẵn; `up --build` phù hợp bước bootstrap ban đầu đã kiểm trên staging. `compose.ml.yml` hiện chỉ chọn transformer build target; đội runtime phải bảo đảm image/dependencies phù hợp bundle bàn giao trước khi dùng ở production.
+`deploy/compose/production.yml` là cấu hình production PostgreSQL độc lập; cấu hình production SQLite cũ đã được bỏ. Xem [deploy/README.md](deploy/README.md) để chọn môi trường. Deploy bằng image/tag đã test được ưu tiên khi pipeline sẵn; `up --build` phù hợp bước bootstrap ban đầu đã kiểm trên staging. `deploy/compose/ml.yml` hiện chỉ chọn transformer build target; đội runtime phải bảo đảm image/dependencies phù hợp bundle bàn giao trước khi dùng ở production.
 
 ## 7. Chia việc và thứ tự
 

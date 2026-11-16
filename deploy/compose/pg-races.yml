@@ -40,7 +40,7 @@ services:
       DATABASE_URL: postgresql+psycopg://safespace_test:pg-race-test-only@postgres:5432/safespace_pg_races
     volumes:
       - test_data:/app/data
-      - ./tests/integration/bootstrap_pg.py:/app/postgres_bootstrap.py:ro
+      - ../../tests/integration/bootstrap_pg.py:/app/postgres_bootstrap.py:ro
     depends_on:
       postgres:
         condition: service_healthy

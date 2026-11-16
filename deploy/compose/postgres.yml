@@ -1,9 +1,9 @@
 name: safespace
 x-app: &app
   build:
-    context: .
+    context: ../..
     target: app
-  env_file: .env
+  env_file: ../../.env
   environment: &environment
     DATABASE_URL: postgresql+psycopg://ss_api:${API_DB_PASSWORD:?Set API_DB_PASSWORD in .env}@postgres:5432/safespace
     WORKER_DATABASE_URL: ''
@@ -12,7 +12,7 @@ x-app: &app
     MODEL_DIR: /models
     JOB_MODE: celery
   volumes:
-    - ./artifacts/current:/models:ro
+    - ../../artifacts/current:/models:ro
   restart: unless-stopped
 services:
   postgres:
@@ -37,7 +37,7 @@ services:
       OWNER_DB_PASSWORD: ${OWNER_DB_PASSWORD:?Set OWNER_DB_PASSWORD}
       API_DB_PASSWORD: ${API_DB_PASSWORD:?Set API_DB_PASSWORD}
       WORKER_DB_PASSWORD: ${WORKER_DB_PASSWORD:?Set WORKER_DB_PASSWORD}
-    volumes: ['./deploy/postgres/bootstrap.sql:/bootstrap.sql:ro']
+    volumes: ['../postgres/bootstrap.sql:/bootstrap.sql:ro']
     entrypoint: ['sh', '-c', 'psql -v ON_ERROR_STOP=1 -f /bootstrap.sql']
     depends_on:
       postgres: {condition: service_healthy}
@@ -115,7 +115,7 @@ services:
       init: {condition: service_completed_successfully}
       redis: {condition: service_healthy}
   web:
-    build: ./frontend
+    build: ../../frontend
     ports: ["127.0.0.1:8080:80"]
     depends_on:
       api: {condition: service_healthy}

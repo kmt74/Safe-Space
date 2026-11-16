@@ -23,7 +23,7 @@ ROUNDS = 30
 ROOT = Path(__file__).resolve().parents[2]
 PG_DSN = os.environ.get("SAFESPACE_TEST_PG_DSN")
 COMPOSE_PROJECT = os.environ.get("SAFESPACE_PG_RACE_PROJECT", "safespace-pg-races")
-COMPOSE_FILES = ("compose.test.yml", "compose.pg-races.yml")
+COMPOSE_FILES = ("deploy/compose/test.yml", "deploy/compose/pg-races.yml")
 
 
 def _json(response, expected_status=200):

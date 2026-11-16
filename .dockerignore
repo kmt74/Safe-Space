@@ -1,10 +1,17 @@
 .venv
 .env
+.env.*
+!.env.example
 frontend/node_modules
 frontend/dist
 data
 artifacts
 logs
+backups
+.local-pids.json
+**/.pytest_cache
+**/test-results
+**/playwright-report
 .git
 work
 **/__pycache__

@@ -4,10 +4,12 @@
 
 **Hai tài liệu chính:** README hướng dẫn kiến trúc, cài đặt và vận hành; [PLAN.md](PLAN.md) ghi việc còn lại, phân công 4 người và điều kiện nghiệm thu.
 
+Các cấu hình Docker nằm trong [`deploy/compose/`](deploy/README.md). Chạy lệnh từ thư mục gốc repo: SQLite cho local, PostgreSQL cho production; bộ kiểm thử và hộp thư thử có cấu hình riêng.
+
 ## 1. Trạng thái hiện tại
 
 - Đã có đăng nhập/phân quyền, đăng bình luận, publish/hold, report, quyết định kèm lý do, notification, appeal, policy version và audit.
-- Baseline **TF-IDF word/char + Logistic Regression** và **Gemini thật** đang được dùng trong stack local. Stack local và production mặc định giữ SQLite; PostgreSQL Compose tách role owner/API/worker và có cấu hình production riêng.
+- Baseline **TF-IDF word/char + Logistic Regression** và **Gemini thật** đang được dùng trong stack local SQLite. Production dùng PostgreSQL với ba role owner/API/worker.
 - Đã bổ sung strict ML contract/version, retry chống trùng, truy cập comment cũ, phân trang, lịch sử brief và pin provider/model/prompt theo job.
 - Có code huấn luyện DistilBERT, release/checksum, backup/restore, quản lý tài khoản và cấu hình production. **Chưa có bundle DistilBERT, đánh giá nghiệm thu đầy đủ hoặc triển khai domain thật.**
 
@@ -18,11 +20,11 @@ Trạng thái tích hợp **16/11/2026**; kết quả lịch sử được ghi r
 | Pytest | 91 passed ngày 16/11; chạy lại parity/integrity 7/7 passed | Suite bỏ qua 6 PG role tests và loại 257 integration cases; sau bổ sung regression có tổng 7 PG role tests chưa chạy |
 | Playwright `product.spec.ts` | 3 passed trên Edge ngày 16/11 | API mock, có kiểm tra mobile overflow |
 | Frontend | Build PASS ngày 16/11 | TypeScript + Vite |
-| PostgreSQL race | 240/240 passed ngày 14/11 | Nghiệm thu đủ RACE-01–07 từ nhánh thao; `pg_races.txt` |
+| PostgreSQL race | 240/240 passed ngày 14/11 | Nghiệm thu đủ RACE-01–07 từ nhánh thao; [log gốc](logs/evaluation/pg-races/2026-11-14.txt) |
 | PostgreSQL roles/workflow | 6/6 role tests và smoke PASS theo báo cáo nhánh BE ngày 14/11 | Có bổ sung regression cho dispatcher lease recovery trong lần merge |
 | Baseline parity | 50/50 mẫu PASS ngày 16/11 | Max diff 0.0, cùng release; dịch vụ ML HTTP riêng tại loopback |
 | Rollback code SQLite | PASS ngày 16/11 | Code `7baec88` đăng nhập/submit trên bản sao schema `003`; hash snapshot nguồn giữ nguyên; ML demo |
-| Production | Cấu hình SQLite mặc định; PostgreSQL có file riêng | Chưa deploy/DNS/cấp certificate/backup off-site hoặc nghiệm thu HTTPS thật |
+| Production | PostgreSQL trong `deploy/compose/production.yml` | Chưa deploy/DNS/cấp certificate/backup off-site hoặc nghiệm thu HTTPS thật |
 
 Manifest baseline lưu **test recall 83,97%**, **ML-review rate 11,40%**; chưa tái tính vì thiếu CSV. Recall còn dưới mục tiêu 85%. Chưa có bằng chứng brief phù hợp ≥90% hoặc routing p95 ≤3 giây. Các test xanh không thay thế đánh giá chất lượng trong PLAN.
 
@@ -55,7 +57,7 @@ flowchart LR
 3. Mở case tạo snapshot và outbox trong transaction; dispatcher gửi `job_id`; worker claim job, gọi LLM và kiểm tra schema/quote/clause trước khi lưu. Có lease/retry/dedupe và đánh dấu kết quả cũ khi context đổi.
 4. Moderator đọc nguồn và quyết định với reason/version; status, decision, audit và notification được commit cùng nhau. LLM không có quyền quyết định cuối. Tác giả có thể appeal quyết định ẩn.
 
-**So với bản kiến trúc:** C3 hiện dùng baseline, chưa hoàn thành DistilBERT đã chọn. Chế độ local SQLite là lựa chọn phát triển; Compose PostgreSQL dùng ba role DB riêng; production mặc định giữ SQLite theo phạm vi hiện tại. Gemini qua adapter phù hợp lựa chọn provider. Admin được review như moderator; `assigned_to` ghi người mở gần nhất, không khóa độc quyền.
+**So với bản kiến trúc:** C3 hiện dùng baseline, chưa hoàn thành DistilBERT đã chọn. Chế độ local SQLite là lựa chọn phát triển; Compose PostgreSQL dùng ba role DB riêng và là cấu hình production hiện tại. Gemini qua adapter phù hợp lựa chọn provider. Admin được review như moderator; `assigned_to` ghi người mở gần nhất, không khóa độc quyền.
 
 ## 3. Chạy local bằng Docker — baseline + Gemini + SQLite
 
@@ -79,14 +81,14 @@ ML_SERVICE_TOKEN=your-random-service-token-at-least-32-characters
 DEMO_SEED=false
 ```
 
-Các giá trị `your-...` là placeholder cần thay. Token nội bộ phải giống giữa API và ML. `.env` bị bỏ qua Git; không đặt secret trong biến `VITE_*`. `compose.sqlite.yml` cố định baseline/Gemini/Celery và tắt seed, chỉ worker nhận Gemini key.
+Các giá trị `your-...` là placeholder cần thay. Token nội bộ phải giống giữa API và ML. `.env` bị bỏ qua Git; không đặt secret trong biến `VITE_*`. `deploy/compose/sqlite.yml` cố định baseline/Gemini/Celery và tắt seed, chỉ worker nhận Gemini key.
 
 **Bước 2 — Khởi động.** Dừng bản native trước nếu đang dùng cùng cổng/DB:
 
 ```powershell
 .\Start-Local.ps1 -Stop
-docker compose -f compose.sqlite.yml up --build -d
-docker compose -f compose.sqlite.yml ps
+docker compose --env-file .env -f deploy/compose/sqlite.yml up --build -d
+docker compose --env-file .env -f deploy/compose/sqlite.yml ps
 ```
 
 | Dịch vụ | Địa chỉ |
@@ -98,16 +100,16 @@ docker compose -f compose.sqlite.yml ps
 DB nằm tại `data/safespace.db`, Redis có volume riêng; `init` chạy migration tới `004`. Không chạy native và Docker cùng DB/cổng. Các thao tác thường dùng:
 
 ```powershell
-docker compose -f compose.sqlite.yml logs -f api dispatcher worker
-docker compose -f compose.sqlite.yml exec api python -m backend.create_admin
-docker compose -f compose.sqlite.yml down
+docker compose --env-file .env -f deploy/compose/sqlite.yml logs -f api dispatcher worker
+docker compose --env-file .env -f deploy/compose/sqlite.yml exec api python -m backend.create_admin
+docker compose --env-file .env -f deploy/compose/sqlite.yml down
 ```
 
 Dùng tài khoản hiện có hoặc tạo admin thật qua CLI. `DEMO_SEED=false` không xóa tài khoản/dữ liệu đã tồn tại; đổi `DEMO_PASSWORD` không đổi mật khẩu tài khoản cũ. `down` giữ dữ liệu; không dùng `down -v` nếu cần giữ volumes.
 
 ### Stack kiểm thử tích hợp
 
-Stack riêng trong `compose.test.yml` dùng SQLite và Redis volumes độc lập, ML demo, Celery và LLM HTTP mock; không dùng `.env`, DB ứng dụng hay API key thật. API kiểm thử mở tại http://localhost:18000. `init` chạy migration và seed policy, không tạo tài khoản demo.
+Stack riêng trong `deploy/compose/test.yml` dùng SQLite và Redis volumes độc lập, ML demo, Celery và LLM HTTP mock; không dùng `.env`, DB ứng dụng hay API key thật. API kiểm thử mở tại http://localhost:18000. `init` chạy migration và seed policy, không tạo tài khoản demo.
 
 Chạy trọn vòng setup, test và cleanup bằng PowerShell:
 
@@ -115,7 +117,7 @@ Chạy trọn vòng setup, test và cleanup bằng PowerShell:
 .\scripts\test-integration.ps1
 ```
 
-Script xóa trước trạng thái cũ của riêng Compose project `safespace-test`, dựng/chờ stack khỏe, chạy integration test, rồi luôn dừng stack và xóa DB/Redis volumes test (kể cả khi test fail). Cần có Docker Desktop đang chạy và `.venv` đã cài dependencies. Để debug thủ công mà giữ stack, dùng `docker compose -f compose.test.yml up --build -d`, xem bằng `docker compose -f compose.test.yml logs -f api ml dispatcher worker llm-mock`, rồi dọn bằng `docker compose -f compose.test.yml down -v`.
+Script xóa trước trạng thái cũ của riêng Compose project `safespace-test`, dựng/chờ stack khỏe, chạy integration test, rồi luôn dừng stack và xóa DB/Redis volumes test (kể cả khi test fail). Cần có Docker Desktop đang chạy và `.venv` đã cài dependencies. Để debug thủ công mà giữ stack, dùng `docker compose -f deploy/compose/test.yml up --build -d`, xem bằng `docker compose -f deploy/compose/test.yml logs -f api ml dispatcher worker llm-mock`, rồi dọn bằng `docker compose -f deploy/compose/test.yml down -v`.
 
 Test tự đăng ký author dùng một lần, đăng comment để ML tạo case, mở case bằng moderator test, rồi poll brief đến khi worker/Celery hoàn tất qua LLM mock. `init` tạo riêng các tài khoản moderator và admin chỉ dùng trong SQLite test. `api`, `worker`, `dispatcher` và `init` cùng mount volume SQLite `test_data`; không đổi project/volume thành volume của môi trường ứng dụng.
 
@@ -129,7 +131,7 @@ BE-03 race/state tests (`tests/integration/test_be03_races.py`) dùng hai HTTP r
 .\scripts\test-pg-races.ps1
 ```
 
-Runner dùng Compose project và database test riêng, chạy 7 nhóm RACE-01–07 × 30 vòng cộng thêm 30 vòng kiểm tra tuần tự hai hướng của RACE-03 (240 ca), ghi kết quả vào `pg_races.txt` bằng UTF-8, rồi dừng stack và xóa volumes riêng đó. Kết quả gần nhất: **240 passed** trong 761,14 giây. RACE-03 xác nhận cả hai luồng tuần tự hợp lệ—report→approve và approve→report sau khi comment được publish—đồng thời vẫn kiểm tra request decision stale cạnh tranh report. Theo API hiện tại, hai request không thể cùng hợp lệ tại một trạng thái ban đầu: report yêu cầu comment `PUBLISHED` và chuyển sang `HELD`, còn decision yêu cầu case `OPEN`; vì vậy không kết luận cả hai request đồng thời đều thắng.
+Runner dùng Compose project và database test riêng, chạy 7 nhóm RACE-01–07 × 30 vòng cộng thêm 30 vòng kiểm tra tuần tự hai hướng của RACE-03 (240 ca), ghi kết quả vào `logs/evaluation/pg-races/<timestamp>.txt` bằng UTF-8, rồi dừng stack và xóa volumes riêng đó. Kết quả gần nhất: **240 passed** trong 761,14 giây. RACE-03 xác nhận cả hai luồng tuần tự hợp lệ—report→approve và approve→report sau khi comment được publish—đồng thời vẫn kiểm tra request decision stale cạnh tranh report. Theo API hiện tại, hai request không thể cùng hợp lệ tại một trạng thái ban đầu: report yêu cầu comment `PUBLISHED` và chuyển sang `HELD`, còn decision yêu cầu case `OPEN`; vì vậy không kết luận cả hai request đồng thời đều thắng.
 
 <details>
 <summary>Các chế độ khác: native Windows, PostgreSQL, DistilBERT, Anthropic</summary>
@@ -151,9 +153,9 @@ npm.cmd --prefix frontend ci
 .\.venv\Scripts\python.exe scripts/local.py --detach
 ```
 
-**PostgreSQL:** `docker compose -f compose.yml up --build -d` dùng PostgreSQL/Redis/Celery. Cấu hình `POSTGRES_PASSWORD` (bootstrap, chỉ dùng bởi service `db-roles`), `OWNER_DB_PASSWORD`, `API_DB_PASSWORD`, `WORKER_DB_PASSWORD` và AI trong `.env`; nên tạo mật khẩu DB bằng `openssl rand -hex 32`. `init` chạy migration bằng `ss_owner`, API dùng `ss_api`, worker chỉ được đọc `review_cases`/`brief_jobs` và cập nhật các cột xử lý brief. `deploy/postgres/roles.sql` cấp quyền theo cột sau migration; `tests/integration/test_db_roles.py` kiểm quyền trên DB thật. Không chạy song song với stack local dùng cùng cổng.
+**PostgreSQL:** `docker compose --env-file .env -f deploy/compose/postgres.yml up --build -d` dùng PostgreSQL/Redis/Celery. Cấu hình `POSTGRES_PASSWORD` (bootstrap, chỉ dùng bởi service `db-roles`), `OWNER_DB_PASSWORD`, `API_DB_PASSWORD`, `WORKER_DB_PASSWORD` và AI trong `.env`; nên tạo mật khẩu DB bằng `openssl rand -hex 32`. `init` chạy migration bằng `ss_owner`, API dùng `ss_api`, worker chỉ được đọc `review_cases`/`brief_jobs` và cập nhật các cột xử lý brief. `deploy/postgres/roles.sql` cấp quyền theo cột sau migration; `tests/integration/test_db_roles.py` kiểm quyền trên DB thật. Không chạy song song với stack local dùng cùng cổng.
 
-**DistilBERT:** cần bundle đã fine-tune và dependency phù hợp. Với Compose PostgreSQL, chọn `ML_MODE=distilbert`, đặt bundle tại `artifacts/current` rồi dùng `-f compose.yml -f compose.ml.yml`. Stack SQLite hiện cố định baseline; cần điều chỉnh cấu hình ML/build target `transformer` trước khi dùng DistilBERT.
+**DistilBERT:** cần bundle đã fine-tune và dependency phù hợp. Với Compose PostgreSQL, chọn `ML_MODE=distilbert`, đặt bundle tại `artifacts/current` rồi dùng `-f deploy/compose/postgres.yml -f deploy/compose/ml.yml`. Stack SQLite hiện cố định baseline; cần điều chỉnh cấu hình ML/build target `transformer` trước khi dùng DistilBERT.
 
 **Anthropic:** adapter có sẵn với `LLM_PROVIDER=anthropic`, `ANTHROPIC_API_KEY`, `ANTHROPIC_MODEL`; phải chọn model có hỗ trợ output schema. Stack SQLite/production hiện cố định Gemini nên cần đổi cấu hình tương ứng. Không fallback ngầm từ provider lỗi sang demo.
 
@@ -163,8 +165,8 @@ npm.cmd --prefix frontend ci
 
 ```powershell
 # Password được nhập ẩn; không truyền trên command line.
-docker compose -f compose.sqlite.yml exec api python -m backend.manage_user create --email moderator@example.com --name Moderator --role moderator
-docker compose -f compose.sqlite.yml exec api python -m backend.manage_user password --email moderator@example.com
+docker compose --env-file .env -f deploy/compose/sqlite.yml exec api python -m backend.manage_user create --email moderator@example.com --name Moderator --role moderator
+docker compose --env-file .env -f deploy/compose/sqlite.yml exec api python -m backend.manage_user password --email moderator@example.com
 ```
 
 CLI hỗ trợ tạo `author`, `moderator`, `admin`; đổi password hủy session cũ. Tài khoản demo chỉ có khi đã seed; mật khẩu là `DEMO_PASSWORD` lúc seed lần đầu, chỉ dùng local.
@@ -179,7 +181,7 @@ Migration **004** thêm `email_verified`, metadata phiên, `account_tokens` và 
 
 ```powershell
 # Chỉ hộp thư local, không gửi mail ra Internet. Cần Docker đang hoạt động.
-docker compose -f compose.mail.yml up -d
+docker compose -f deploy/compose/mail.yml up -d
 ```
 
 Thêm vào `.env` của môi trường local rồi khởi động lại API và **account-mailer**:
@@ -199,7 +201,7 @@ SMTP_FROM=SafeSpace <noreply@example.test>
 
 Tạo secret bằng `python -c "import secrets; print(secrets.token_urlsafe(48))"` và lưu ổn định, không commit. Native launcher mới khởi động `account-mailer` riêng. Nếu chạy thủ công, thêm terminal `.\.venv\Scripts\python.exe -m backend.account_mail`. Với Compose SQLite/PG trên Docker Desktop, dùng `SMTP_HOST=host.docker.internal`, `PUBLIC_APP_URL=http://localhost:8080`; API, mailer và web phải trỏ cùng origin. Đọc email/link tại http://localhost:8025. Hộp thư Mailpit chỉ bind loopback, là dữ liệu test; không dùng làm SMTP production. [Mailpit Docker](https://mailpit.axllent.org/docs/install/docker/).
 
-**Production:** dùng SMTP thật có TLS (`starttls`/587 hoặc `tls`/465 theo provider), sender đã được provider xác nhận, `PUBLIC_APP_URL` HTTPS đúng domain và `ACCOUNT_TOKEN_SECRET` ngẫu nhiên ≥32 ký tự. Hai Compose production lấy origin từ `PUBLIC_DOMAIN`; bật `REGISTRATION_ENABLED=true` **cùng** `EMAIL_VERIFICATION_REQUIRED=true` và `MAIL_BACKEND=smtp` khi các gate public khác đã đạt. API từ chối startup nếu public registration thiếu verification hoặc dùng email/link không an toàn. Không bật SMTP_SECURITY=none trên production. Cấu hình credentials chỉ ở API/mailer cần thiết; trong Compose production mật khẩu SMTP chỉ được cấp cho account-mailer, không cho LLM worker/dispatcher.
+**Production:** dùng SMTP thật có TLS (`starttls`/587 hoặc `tls`/465 theo provider), sender đã được provider xác nhận, `PUBLIC_APP_URL` HTTPS đúng domain và `ACCOUNT_TOKEN_SECRET` ngẫu nhiên ≥32 ký tự. Compose production lấy origin từ `PUBLIC_DOMAIN`; bật `REGISTRATION_ENABLED=true` **cùng** `EMAIL_VERIFICATION_REQUIRED=true` và `MAIL_BACKEND=smtp` khi các gate public khác đã đạt. API từ chối startup nếu public registration thiếu verification hoặc dùng email/link không an toàn. Không bật SMTP_SECURITY=none trên production. Cấu hình credentials chỉ ở API/mailer cần thiết; trong Compose production mật khẩu SMTP chỉ được cấp cho account-mailer, không cho LLM worker/dispatcher.
 
 Mailer là service `account-mailer` riêng, dùng DB API role, không phụ thuộc Redis và không trì hoãn LLM dispatcher. Account transaction commit token hash + email job trước; mailer claim bằng lease, thử tối đa 5 lần và ghi mã lỗi đã lọc, không log địa chỉ/link/credentials. Cooldown gửi lại mặc định 60 giây theo tài khoản; token verify mặc định 24h, reset 30 phút. Token trong URL fragment được UI lấy vào bộ nhớ rồi xóa khỏi URL, gửi API qua POST; DB không lưu token thô, mailer tái tạo từ random nonce bằng HMAC secret. Giữ secret đồng bộ API/mailer và qua restart; đổi secret khiến các email đang chờ báo TOKEN_SECRET_CHANGED, cần người dùng yêu cầu link mới. Các link đã gửi vẫn chỉ dùng một lần trong TTL. `/api/ops` của admin có số lượng email PENDING/SENT/FAILED/CANCELLED. SMTP/provider có thể giao lại cùng email sau crash; token vẫn single-use.
 
@@ -228,7 +230,8 @@ Kết quả lượt 17/11: suite chung **110 passed, 8 PG skipped, 257 integrati
 | `ml_service/app.py` | C3 inference HTTP, xác thực service, startup smoke |
 | `backend/tasks.py`, `dispatcher.py`, `jobs.py`, `brief_config.py` | C4/C5/C6 broker, outbox/recovery, provider adapter và prompt |
 | `migrations/`, `training/`, `artifacts/` | C7 schema, C8 train/tune, C9 model/tokenizer/manifest |
-| `scripts/`, `compose*.yml`, `deploy/` | Công cụ, môi trường local/production và HTTPS |
+| `scripts/` | Công cụ chạy local, kiểm thử, backup và đóng gói |
+| `deploy/compose/`, `deploy/postgres/`, `deploy/Caddyfile` | Môi trường Docker, DB roles và HTTPS; xem [hướng dẫn triển khai](deploy/README.md) |
 
 Các lệnh Python dưới đây dùng `.venv` đã cài `requirements-lock-windows.txt`; Linux dùng `requirements-lock-linux.txt`. Frontend dùng `npm ci` và `package-lock.json`.
 
@@ -278,13 +281,13 @@ Phát hành bằng `model_release.py prepare <bundle> --output <new-directory>` 
 Backup API lấy dữ liệu WAL đã commit; restore chỉ vào file mới, kiểm tra integrity/FK, SHA-256 và counts. Chạy migration/health/workflow trên môi trường khôi phục trước khi chuyển sang dùng. Với PostgreSQL, dump/restore vào database rỗng và chạy lại `roles.sql` sau restore:
 
 ```powershell
-docker compose -f compose.yml exec -T postgres pg_dump -U safespace -Fc safespace > backups/safespace.dump
-docker compose -f compose.yml cp backups\safespace.dump postgres:/tmp/safespace.dump
-docker compose -f compose.yml exec -T postgres pg_restore --list /tmp/safespace.dump
-docker compose -f compose.yml exec -T postgres createdb -U safespace -O ss_owner safespace_restore
-docker compose -f compose.yml exec -T postgres pg_restore -U ss_owner --no-owner -d safespace_restore /tmp/safespace.dump
-docker compose -f compose.yml cp deploy\postgres\roles.sql postgres:/tmp/roles.sql
-docker compose -f compose.yml exec -T postgres psql -v ON_ERROR_STOP=1 -U ss_owner -d safespace_restore -f /tmp/roles.sql
+docker compose --env-file .env -f deploy/compose/postgres.yml exec -T postgres pg_dump -U safespace -Fc safespace > backups/safespace.dump
+docker compose --env-file .env -f deploy/compose/postgres.yml cp backups\safespace.dump postgres:/tmp/safespace.dump
+docker compose --env-file .env -f deploy/compose/postgres.yml exec -T postgres pg_restore --list /tmp/safespace.dump
+docker compose --env-file .env -f deploy/compose/postgres.yml exec -T postgres createdb -U safespace -O ss_owner safespace_restore
+docker compose --env-file .env -f deploy/compose/postgres.yml exec -T postgres pg_restore -U ss_owner --no-owner -d safespace_restore /tmp/safespace.dump
+docker compose --env-file .env -f deploy/compose/postgres.yml cp deploy\postgres\roles.sql postgres:/tmp/roles.sql
+docker compose --env-file .env -f deploy/compose/postgres.yml exec -T postgres psql -v ON_ERROR_STOP=1 -U ss_owner -d safespace_restore -f /tmp/roles.sql
 ```
 
 Sau restore, cấu hình một stack khôi phục trỏ tới `safespace_restore`, rồi chạy role checks và smoke test. Giữ bản dump ngoài host production; không coi volume hoặc bản backup cùng ổ đĩa là backup off-site.
@@ -307,22 +310,19 @@ $env:ML_SERVICE_TOKEN = '...'
 <details>
 <summary>Production HTTPS trên một host</summary>
 
-`compose.production.yml` dùng Caddy → Nginx → API, model/broker/worker private, SQLite trên **volume production mới**. Cần máy chủ Docker, DNS trỏ về host, cổng 80/443 và `.env` riêng với `PUBLIC_DOMAIN` (hostname không có scheme), `ACME_EMAIL`, `MODEL_BUNDLE_DIR`, `ML_MODE=baseline`, token nội bộ ≥32 ký tự, Gemini key/model hợp lệ.
+`deploy/compose/production.yml` dùng Caddy → Nginx → API, model/broker/worker private và PostgreSQL trên volume production riêng. Cần máy chủ Docker, DNS trỏ về host, cổng 80/443 và `.env` riêng với `PUBLIC_DOMAIN` (hostname không có scheme), `ACME_EMAIL`, `ML_MODE=baseline`, token nội bộ ≥32 ký tự, Gemini key/model hợp lệ và bốn mật khẩu DB (`POSTGRES_PASSWORD`, `OWNER_DB_PASSWORD`, `API_DB_PASSWORD`, `WORKER_DB_PASSWORD`). Nếu đặt `MODEL_BUNDLE_DIR`, dùng đường dẫn tuyệt đối trên host; mặc định là `artifacts/current` trong repo.
 
 ```powershell
-docker compose -f compose.production.yml config --quiet
-docker compose -f compose.production.yml up --build -d
-docker compose -f compose.production.yml exec api python -m backend.create_admin
+docker compose --env-file .env -f deploy/compose/production.yml config --quiet
+docker compose --env-file .env -f deploy/compose/production.yml up --build -d
+docker compose --env-file .env -f deploy/compose/production.yml exec api python -m backend.create_admin
 ```
 
 Cấu hình bật Secure cookie/HTTPS origins, không seed demo, tắt đăng ký public, dùng Redis rate limit chung và log rotation. Cấp thêm tài khoản bằng `backend.manage_user`; code reset password/email verification tự phục vụ đã có; cần cấu hình SMTP/domain thật và kiểm chứng delivery trước khi mở đăng ký public. Model DistilBERT cần ML build target `transformer` và dependency đúng bundle.
 
 Theo dõi API/ML health và `/api/ops` bằng admin để xem backlog/pending/lease hết hạn. Đặt quota/ngân sách Gemini ở provider; ứng dụng chưa tự chặn theo USD. Lên lịch backup ra ngoài host, giữ source/image/model cũ; rollback code/model không tự rollback schema.
 
-Backup volume production bằng `exec api python scripts/sqlite_backup.py backup --source /app/data/safespace.db --output /app/data/backup-01.db`, sau đó dùng `docker compose -f compose.production.yml cp` đưa file ra kho backup. Không dùng DB/tài khoản demo trên Internet. Nghiệm thu login/logout, cookie/quyền, routing, brief, decision/appeal, restart và restore trên HTTPS thật.
-
-
-**PostgreSQL production (mục tiêu bản public theo kế hoạch mới):** dùng file độc lập `compose.production.pg.yml` thay cho `compose.production.yml` trong các lệnh trên. Cần thêm `POSTGRES_PASSWORD`, `OWNER_DB_PASSWORD`, `API_DB_PASSWORD`, `WORKER_DB_PASSWORD`. `db-roles` provision ba role, `init` chạy migration và grants bằng `ss_owner`, API dùng `ss_api`, worker dùng `ss_worker`. Cấu hình này dùng volume PostgreSQL riêng và không tự chuyển dữ liệu SQLite; giữ SQLite local hiện tại; nếu chuyển dữ liệu cũ phải có kế hoạch migrate và đối soát riêng. Backup/restore bằng `pg_dump -Fc`/`pg_restore` trên database mới; không dùng công cụ SQLite cho stack này.
+`db-roles` tạo ba role, `init` chạy migration và grants bằng `ss_owner`, API/mailer dùng `ss_api`, worker dùng `ss_worker`. Stack không tự chuyển dữ liệu SQLite; nếu cần dữ liệu cũ phải migrate và đối soát riêng. Backup/restore bằng `pg_dump -Fc`/`pg_restore` như mục trên, thay file Compose bằng `deploy/compose/production.yml`, và giữ backup ngoài host. Không dùng công cụ SQLite cho stack này. Nghiệm thu login/logout, cookie/quyền, routing, brief, decision/appeal, restart và restore trên HTTPS thật.
 
 **Rollback code:** dừng API/worker/dispatcher, tạo backup theo loại DB đang dùng, checkout tag release trước và build/deploy lại; không chạy downgrade migration tự động. Sau khi xác nhận code cũ tương thích schema hiện tại, bật dịch vụ rồi chạy `smoke_workflow.py`. Nếu không tương thích, khôi phục backup vào DB mới và chỉ trỏ stack về DB đó sau khi smoke PASS.
 
