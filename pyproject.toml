@@ -1,0 +1,21 @@
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+addopts = '-m "not integration"'
+cache_dir = ".cache/pytest"
+markers = ["integration: requires the isolated Docker Compose integration stack"]
+
+[tool.ruff]
+required-version = "==0.14.5"
+target-version = "py312"
+line-length = 100
+cache-dir = ".cache/ruff"
+include = ["backend/**/*.py", "ml_service/**/*.py", "migrations/**/*.py", "scripts/**/*.py", "tests/**/*.py"]
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F", "I"]
+
+[tool.ruff.lint.per-file-ignores]
+"migrations/env.py" = ["F401"] # Import models to register Alembic metadata.
+"scripts/benchmark.py" = ["E402"] # Bootstrap the repo import path for direct execution.
+"scripts/package_source.py" = ["E402"]

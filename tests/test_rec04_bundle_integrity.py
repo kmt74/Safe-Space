@@ -1,12 +1,14 @@
 """Regression tests for model bundle integrity, checksum sealing, and HTTP 503 responses (REC-04)."""
+
 import json
 import shutil
 from pathlib import Path
+
 import pytest
 from fastapi.testclient import TestClient
 
-from backend.releases import seal, load_release
 from backend.config import settings
+from backend.releases import load_release
 from ml_service.app import app
 
 
@@ -29,7 +31,9 @@ def assert_ml_service_returns_503(bundle_dir):
         settings.model_dir = str(bundle_dir)
         with TestClient(app) as client:
             r_health = client.get("/health")
-            assert r_health.status_code == 503, f"Expected 503 on /health, got {r_health.status_code}"
+            assert r_health.status_code == 503, (
+                f"Expected 503 on /health, got {r_health.status_code}"
+            )
             assert "detail" in r_health.json() or "error" in r_health.json()
 
             r_pred = client.post(
@@ -69,7 +73,7 @@ def test_rec04_tampered_model_file_rejected(corrupted_bundles_dir):
 
     # Corrupt model.joblib by appending garbage byte
     with (b2 / "model.joblib").open("ab") as f:
-        f.write(b"\x00\xFFCORRUPT")
+        f.write(b"\x00\xffCORRUPT")
 
     load_release.cache_clear()
     with pytest.raises(ValueError, match="Artifact checksum mismatch"):

@@ -18,6 +18,7 @@ x-account-environment: &account-environment
 x-app: &app
   build:
     context: ../..
+    dockerfile: deploy/docker/backend.Dockerfile
     target: app
   environment: &environment
     APP_ENV: production

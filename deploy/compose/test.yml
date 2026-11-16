@@ -3,6 +3,7 @@ name: safespace-test
 x-test-app: &test-app
   build:
     context: ../..
+    dockerfile: deploy/docker/backend.Dockerfile
     target: app
   working_dir: /app
   environment: &test-environment

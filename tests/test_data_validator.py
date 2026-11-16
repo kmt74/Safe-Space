@@ -11,18 +11,19 @@ Covers:
   - SHA-256 mismatch against protocol triggers FAIL
   - Row-count mismatch against protocol triggers FAIL
 """
+
 import json
 from pathlib import Path
 
 import pandas as pd
 import pytest
 
-from scripts.validate_data import validate_dataset, validate_split, LABELS
-
+from scripts.validate_data import LABELS, validate_dataset
 
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
+
 
 def _make_row(idx: int, split: str, text: str | None = None) -> dict:
     """Return one valid row; every 7th row is clean (all-zero labels)."""
@@ -51,6 +52,7 @@ def valid_dataset(tmp_path: Path) -> Path:
 # ---------------------------------------------------------------------------
 # Tests
 # ---------------------------------------------------------------------------
+
 
 class TestValidDataset:
     def test_passes_all_checks(self, valid_dataset: Path) -> None:
@@ -119,9 +121,7 @@ class TestTextQuality:
         df.loc[0, "comment_text"] = "x" * 1001
         df.to_csv(test_csv, index=False)
 
-        ok, report = validate_dataset(
-            valid_dataset, max_chars=1000, verify_hashes=False
-        )
+        ok, report = validate_dataset(valid_dataset, max_chars=1000, verify_hashes=False)
         assert ok is False
         assert any("1001" in err or "max_chars=1000" in err for err in report["errors"])
 
@@ -131,9 +131,7 @@ class TestTextQuality:
         df.loc[0, "comment_text"] = "a" * 1000
         df.to_csv(train_csv, index=False)
 
-        ok, report = validate_dataset(
-            valid_dataset, max_chars=1000, verify_hashes=False
-        )
+        ok, report = validate_dataset(valid_dataset, max_chars=1000, verify_hashes=False)
         assert ok is True, report["errors"]
 
 
@@ -190,8 +188,10 @@ class TestDuplicates:
 
         ok, report = validate_dataset(valid_dataset, verify_hashes=False)
         assert ok is False
-        assert any("leakage" in err.lower() and "train" in err and "test" in err
-                   for err in report["errors"])
+        assert any(
+            "leakage" in err.lower() and "train" in err and "test" in err
+            for err in report["errors"]
+        )
 
     def test_cross_split_val_test_leakage_fails(self, valid_dataset: Path) -> None:
         val_csv = valid_dataset / "validation.csv"
@@ -237,6 +237,7 @@ class TestProtocolVerification:
         protocol_path = tmp_path / "protocol.json"
         # Compute real hash for train
         import hashlib
+
         h = hashlib.sha256()
         with (valid_dataset / "train.csv").open("rb") as f:
             while chunk := f.read(65536):
@@ -264,9 +265,7 @@ class TestProtocolVerification:
         assert ok is False
         assert any("Row count mismatch" in err for err in report["errors"])
 
-    def test_correct_hash_and_rows_passes(
-        self, valid_dataset: Path, tmp_path: Path
-    ) -> None:
+    def test_correct_hash_and_rows_passes(self, valid_dataset: Path, tmp_path: Path) -> None:
         import hashlib
 
         hashes = {}
@@ -295,4 +294,3 @@ class TestProtocolVerification:
             verify_hashes=True,
         )
         assert ok is True, report["errors"]
-

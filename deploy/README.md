@@ -30,9 +30,9 @@ docker compose -f deploy/compose/mail.yml up -d
 .\scripts\test-pg-races.ps1
 ```
 
-Mailpit nhận mail local, xem tại http://localhost:8025; không gửi email ra Internet. Cấu hình SMTP local trong [README mục 4](../README.md#4-tài-khoản-và-kiểm-tra-workflow).
+Mailpit nhận mail local, xem tại http://localhost:8025; không gửi email ra Internet. Cấu hình SMTP local trong [hướng dẫn tài khoản](../docs/OPERATIONS.md#4-tài-khoản-và-kiểm-tra-workflow).
 
-Hai runner tự chọn đúng file Compose và dọn volumes của project test riêng. Log race mới nằm tại `logs/evaluation/pg-races/<timestamp>.txt`; bản ngày 14/11 được giữ tại `logs/evaluation/pg-races/2026-11-14.txt`.
+Hai runner tự chọn đúng file Compose và dọn volumes của project test riêng. Log race mới nằm tại `logs/evaluation/pg-races/<timestamp>.txt`; [bản ngày 14/11](../docs/reports/pg-races/2026-11-14.txt) được lưu riêng cùng báo cáo lịch sử.
 
 Script race thủ công cũ đã được bỏ; dùng `scripts/test-pg-races.ps1` và bộ RACE-01–07 trong `tests/integration/test_pg_races.py`, có setup/cleanup riêng và không phụ thuộc tài khoản demo của ứng dụng.
 
@@ -51,7 +51,7 @@ docker compose --env-file /etc/safespace/production.env -f deploy/compose/produc
 docker compose --env-file /etc/safespace/production.env -f deploy/compose/production.yml up --build -d
 ```
 
-Cần host, domain/DNS, HTTPS, secret, DB passwords và SMTP thật trước khi mở đăng ký. Xem hướng dẫn vận hành/backup trong [README](../README.md) và điều kiện phát hành trong [PLAN](../PLAN.md). File production dùng volume PostgreSQL riêng; không ghép với cấu hình local hoặc test.
+Cần host, domain/DNS, HTTPS, secret, DB passwords và SMTP thật trước khi mở đăng ký. Xem hướng dẫn vận hành/backup trong [OPERATIONS](../docs/OPERATIONS.md) và điều kiện phát hành trong [PLAN](../docs/PLAN.md). File production dùng volume PostgreSQL riêng; không ghép với cấu hình local hoặc test.
 
 Các đường dẫn build/bind mount mặc định đã tính từ `deploy/compose/` về repo. Nếu đặt `MODEL_BUNDLE_DIR`, dùng **đường dẫn tuyệt đối trên host**, vì đường dẫn tương đối được Compose tính từ thư mục chứa file Compose đầu tiên. Không cần `--project-directory`.
 
@@ -59,4 +59,4 @@ Các đường dẫn build/bind mount mặc định đã tính từ `deploy/comp
 
 Toàn bộ Compose đã được chuyển khỏi thư mục gốc. Cấu hình production PostgreSQL được thống nhất thành `production.yml`; bản production SQLite và override mở cổng debug không còn được duy trì. Các project name và tên volumes của cấu hình được giữ nguyên, nên đổi đường dẫn file không tạo lại DB hoặc chuyển dữ liệu. Dịch vụ đang chạy chỉ nhận code/cấu hình mới khi chủ động rebuild/recreate.
 
-`Dockerfile` backend vẫn ở thư mục gốc, `frontend/Dockerfile` vẫn nằm cùng frontend để giữ build context rõ ràng. SQL quyền DB nằm ở `deploy/postgres/`, cấu hình HTTPS ở `deploy/Caddyfile`.
+Image backend được định nghĩa tại `deploy/docker/backend.Dockerfile`, dùng repo làm build context. `frontend/Dockerfile` nằm cùng frontend để giữ build context riêng. SQL quyền DB nằm ở `deploy/postgres/`, cấu hình HTTPS ở `deploy/Caddyfile`. Dependencies runtime được pin trong `requirements/production.lock`; image không cài pytest/Ruff và không copy bộ test, dữ liệu local, tài liệu hoặc mã huấn luyện.

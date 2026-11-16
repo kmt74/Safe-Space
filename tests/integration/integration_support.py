@@ -6,7 +6,6 @@ from pathlib import Path
 
 import httpx
 
-
 ROOT = Path(__file__).resolve().parents[2]
 BASE_URL = os.getenv("SAFESPACE_TEST_API_URL", "http://127.0.0.1:18000").rstrip("/")
 ML_CONTROL_URL = "http://127.0.0.1:19001"
@@ -33,9 +32,7 @@ def docker_compose(*args, check=True, timeout=30):
 
 
 def run_in_api_container(code):
-    result = docker_compose(
-        "exec", "-T", "api", "python", "-c", code, timeout=30
-    )
+    result = docker_compose("exec", "-T", "api", "python", "-c", code, timeout=30)
     return result.stdout.strip()
 
 

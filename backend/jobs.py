@@ -1,15 +1,21 @@
 import json
 import time
+
 import httpx
-from sqlalchemy import select, update
+from sqlalchemy import update
 from sqlalchemy.orm import sessionmaker
+
+from .brief_config import PROMPT_VERSION, SYSTEM_INSTRUCTION, generation_config
 from .config import settings
 from .db import Session, make_engine
 from .models import BriefJob, ReviewCase, uid
 from .schemas import Brief, validate_brief
-from .brief_config import generation_config, PROMPT_VERSION, SYSTEM_INSTRUCTION
 
-WorkerSession=sessionmaker(make_engine(settings.worker_database_url),expire_on_commit=False) if settings.worker_database_url else Session
+WorkerSession = (
+    sessionmaker(make_engine(settings.worker_database_url), expire_on_commit=False)
+    if settings.worker_database_url
+    else Session
+)
 
 GEMINI_BRIEF_SCHEMA = {
     "type": "object",
@@ -19,12 +25,9 @@ GEMINI_BRIEF_SCHEMA = {
             "type": "array",
             "items": {
                 "type": "object",
-                "properties": {
-                    "quote": {"type": "string"},
-                    "explanation": {"type": "string"}
-                },
-                "required": ["quote", "explanation"]
-            }
+                "properties": {"quote": {"type": "string"}, "explanation": {"type": "string"}},
+                "required": ["quote", "explanation"],
+            },
         },
         "ai_assessment": {"type": "string"},
         "matched_policy_clauses": {
@@ -34,88 +37,186 @@ GEMINI_BRIEF_SCHEMA = {
                 "properties": {
                     "clause_id": {"type": "string"},
                     "quote": {"type": "string"},
-                    "explanation": {"type": "string"}
+                    "explanation": {"type": "string"},
                 },
-                "required": ["clause_id", "quote", "explanation"]
-            }
+                "required": ["clause_id", "quote", "explanation"],
+            },
         },
-        "suggested_action": {
-            "type": "string",
-            "enum": ["APPROVE", "HIDE", "REQUEST_MORE_REVIEW"]
-        },
-        "points_to_check": {
-            "type": "array",
-            "items": {"type": "string"}
-        }
+        "suggested_action": {"type": "string", "enum": ["APPROVE", "HIDE", "REQUEST_MORE_REVIEW"]},
+        "points_to_check": {"type": "array", "items": {"type": "string"}},
     },
-    "required": ["summary", "observed_evidence", "ai_assessment", "matched_policy_clauses", "suggested_action", "points_to_check"]
+    "required": [
+        "summary",
+        "observed_evidence",
+        "ai_assessment",
+        "matched_policy_clauses",
+        "suggested_action",
+        "points_to_check",
+    ],
 }
 
-def generate(snapshot):
-    config=snapshot.get('metadata',{}).get('generation') or generation_config()
-    provider=config['provider'];model=config['model']
-    if config['prompt_version']!=PROMPT_VERSION: raise ValueError('PROMPT_VERSION_UNSUPPORTED')
-    if provider=='demo':
-        # Explicit, deterministic preview. This is NOT an LLM result or a trained classifier.
-        return {'summary':'Bản minh họa: đọc bình luận gốc và kiểm tra các điểm được gắn cờ.','observed_evidence':[{'quote':snapshot['text'],'explanation':'Nguyên văn được cung cấp; chưa xác nhận vi phạm.'}],'ai_assessment':'Demo không sử dụng LLM. Moderator cần đối chiếu policy và ngữ cảnh.','matched_policy_clauses':[],'suggested_action':'REQUEST_MORE_REVIEW','points_to_check':['Đây có phải trích dẫn hay công kích trực tiếp?','Đối chiếu điều khoản và xem xét kết quả ML.']},'demo-template-v1'
 
-    if provider=='gemini':
-        if not settings.gemini_api_key or not model: raise ValueError('LLM_NOT_CONFIGURED')
+def generate(snapshot):
+    config = snapshot.get("metadata", {}).get("generation") or generation_config()
+    provider = config["provider"]
+    model = config["model"]
+    if config["prompt_version"] != PROMPT_VERSION:
+        raise ValueError("PROMPT_VERSION_UNSUPPORTED")
+    if provider == "demo":
+        # Explicit, deterministic preview. This is NOT an LLM result or a trained classifier.
+        return {
+            "summary": "Bản minh họa: đọc bình luận gốc và kiểm tra các điểm được gắn cờ.",
+            "observed_evidence": [
+                {
+                    "quote": snapshot["text"],
+                    "explanation": "Nguyên văn được cung cấp; chưa xác nhận vi phạm.",
+                }
+            ],
+            "ai_assessment": "Demo không sử dụng LLM. Moderator cần đối chiếu policy và ngữ cảnh.",
+            "matched_policy_clauses": [],
+            "suggested_action": "REQUEST_MORE_REVIEW",
+            "points_to_check": [
+                "Đây có phải trích dẫn hay công kích trực tiếp?",
+                "Đối chiếu điều khoản và xem xét kết quả ML.",
+            ],
+        }, "demo-template-v1"
+
+    if provider == "gemini":
+        if not settings.gemini_api_key or not model:
+            raise ValueError("LLM_NOT_CONFIGURED")
         url = f"{settings.gemini_api_base_url.rstrip('/')}/{model}:generateContent"
         payload = {
             "systemInstruction": {"parts": [{"text": SYSTEM_INSTRUCTION}]},
             "contents": [{"parts": [{"text": json.dumps(snapshot, ensure_ascii=False)}]}],
             "generationConfig": {
                 "responseMimeType": "application/json",
-                "responseSchema": GEMINI_BRIEF_SCHEMA
-            }
+                "responseSchema": GEMINI_BRIEF_SCHEMA,
+            },
         }
         # The durable job dispatcher owns retries. One provider call per job attempt
         # keeps nested retries from exceeding Celery's task time limit.
         with httpx.Client(timeout=settings.llm_timeout_seconds) as client:
-            r = client.post(url, headers={'x-goog-api-key': settings.gemini_api_key}, json=payload)
+            r = client.post(url, headers={"x-goog-api-key": settings.gemini_api_key}, json=payload)
             r.raise_for_status()
             result = r.json()
-        if not result: raise ValueError('LLM_INCOMPLETE_RESPONSE')
-        candidates = result.get('candidates', [])
-        if not candidates or candidates[0].get('finishReason') != 'STOP': raise ValueError('LLM_INCOMPLETE_RESPONSE')
-        text = ''.join(p.get('text', '') for p in candidates[0].get('content', {}).get('parts', []) if not p.get('thought'))
-        if not text.strip(): raise ValueError('LLM_INCOMPLETE_RESPONSE')
+        if not result:
+            raise ValueError("LLM_INCOMPLETE_RESPONSE")
+        candidates = result.get("candidates", [])
+        if not candidates or candidates[0].get("finishReason") != "STOP":
+            raise ValueError("LLM_INCOMPLETE_RESPONSE")
+        text = "".join(
+            p.get("text", "")
+            for p in candidates[0].get("content", {}).get("parts", [])
+            if not p.get("thought")
+        )
+        if not text.strip():
+            raise ValueError("LLM_INCOMPLETE_RESPONSE")
         return json.loads(text), model
 
-    if provider!='anthropic': raise ValueError('Unsupported LLM provider')
-    if not settings.anthropic_api_key or not model: raise ValueError('LLM_NOT_CONFIGURED')
-    schema=Brief.model_json_schema()
-    payload={'model':model,'max_tokens':1600,'system':SYSTEM_INSTRUCTION,'messages':[{'role':'user','content':json.dumps(snapshot,ensure_ascii=False)}],'output_config':{'format':{'type':'json_schema','schema':schema}}}
+    if provider != "anthropic":
+        raise ValueError("Unsupported LLM provider")
+    if not settings.anthropic_api_key or not model:
+        raise ValueError("LLM_NOT_CONFIGURED")
+    schema = Brief.model_json_schema()
+    payload = {
+        "model": model,
+        "max_tokens": 1600,
+        "system": SYSTEM_INSTRUCTION,
+        "messages": [{"role": "user", "content": json.dumps(snapshot, ensure_ascii=False)}],
+        "output_config": {"format": {"type": "json_schema", "schema": schema}},
+    }
     with httpx.Client(timeout=settings.llm_timeout_seconds) as client:
-        r=client.post('https://api.anthropic.com/v1/messages',headers={'x-api-key':settings.anthropic_api_key,'anthropic-version':'2023-06-01','content-type':'application/json'},json=payload)
-        r.raise_for_status();result=r.json()
-    if result.get('stop_reason')!='end_turn': raise ValueError('LLM_INCOMPLETE_RESPONSE')
-    text=''.join(b.get('text','') for b in result['content'] if b.get('type')=='text')
-    return json.loads(text),model
+        r = client.post(
+            "https://api.anthropic.com/v1/messages",
+            headers={
+                "x-api-key": settings.anthropic_api_key,
+                "anthropic-version": "2023-06-01",
+                "content-type": "application/json",
+            },
+            json=payload,
+        )
+        r.raise_for_status()
+        result = r.json()
+    if result.get("stop_reason") != "end_turn":
+        raise ValueError("LLM_INCOMPLETE_RESPONSE")
+    text = "".join(b.get("text", "") for b in result["content"] if b.get("type") == "text")
+    return json.loads(text), model
+
 
 def process_job(job_id):
-    lease=uid();start=time.perf_counter()
+    lease = uid()
+    start = time.perf_counter()
     with WorkerSession() as db:
-        claimed=db.execute(update(BriefJob).where(BriefJob.id==job_id,BriefJob.status.in_(['QUEUED','RETRY']),BriefJob.attempts<settings.job_max_attempts).values(status='RUNNING',lease=lease,updated=time.time(),attempts=BriefJob.attempts+1)).rowcount
+        claimed = db.execute(
+            update(BriefJob)
+            .where(
+                BriefJob.id == job_id,
+                BriefJob.status.in_(["QUEUED", "RETRY"]),
+                BriefJob.attempts < settings.job_max_attempts,
+            )
+            .values(
+                status="RUNNING", lease=lease, updated=time.time(), attempts=BriefJob.attempts + 1
+            )
+        ).rowcount
         db.commit()
-        if not claimed: return
-        job=db.get(BriefJob,job_id);snapshot=job.snapshot;model=job.model
+        if not claimed:
+            return
+        job = db.get(BriefJob, job_id)
+        snapshot = job.snapshot
+        model = job.model
     try:
-        config=snapshot.get('metadata',{}).get('generation')
-        if not config or config['provider']!=job.provider or config['model']!=job.model:
-            raise ValueError('GENERATION_CONFIG_UNPINNED')
-        result,model=generate(snapshot)
-        result=validate_brief(result,snapshot);error=None
+        config = snapshot.get("metadata", {}).get("generation")
+        if not config or config["provider"] != job.provider or config["model"] != job.model:
+            raise ValueError("GENERATION_CONFIG_UNPINNED")
+        result, model = generate(snapshot)
+        result = validate_brief(result, snapshot)
+        error = None
     except Exception as exc:
         # No provider response, API keys, or comment content in error logs/UI.
-        result=None
-        error=str(exc) if str(exc) in ('LLM_NOT_CONFIGURED','GENERATION_CONFIG_UNPINNED','PROMPT_VERSION_UNSUPPORTED') else ('BRIEF_VALIDATION_FAILED' if isinstance(exc,(ValueError,KeyError)) else 'LLM_API_UNAVAILABLE')
+        result = None
+        error = (
+            str(exc)
+            if str(exc)
+            in ("LLM_NOT_CONFIGURED", "GENERATION_CONFIG_UNPINNED", "PROMPT_VERSION_UNSUPPORTED")
+            else (
+                "BRIEF_VALIDATION_FAILED"
+                if isinstance(exc, (ValueError, KeyError))
+                else "LLM_API_UNAVAILABLE"
+            )
+        )
     with WorkerSession() as db:
-        job=db.get(BriefJob,job_id)
-        if not job or job.lease!=lease: return
-        case=db.get(ReviewCase,job.case_id)
-        stale=not case or case.context_version!=job.context_version or case.status=='CLOSED'
-        status='STALE' if stale else ('READY' if result else 'FAILED' if job.attempts>=settings.job_max_attempts or error in ('LLM_NOT_CONFIGURED','GENERATION_CONFIG_UNPINNED','PROMPT_VERSION_UNSUPPORTED') else 'RETRY')
-        db.execute(update(BriefJob).where(BriefJob.id==job.id,BriefJob.lease==lease).values(status=status,result=result,error=error,model=model,updated=time.time(),duration_ms=round((time.perf_counter()-start)*1000,2)))
+        job = db.get(BriefJob, job_id)
+        if not job or job.lease != lease:
+            return
+        case = db.get(ReviewCase, job.case_id)
+        stale = not case or case.context_version != job.context_version or case.status == "CLOSED"
+        status = (
+            "STALE"
+            if stale
+            else (
+                "READY"
+                if result
+                else "FAILED"
+                if job.attempts >= settings.job_max_attempts
+                or error
+                in (
+                    "LLM_NOT_CONFIGURED",
+                    "GENERATION_CONFIG_UNPINNED",
+                    "PROMPT_VERSION_UNSUPPORTED",
+                )
+                else "RETRY"
+            )
+        )
+        db.execute(
+            update(BriefJob)
+            .where(BriefJob.id == job.id, BriefJob.lease == lease)
+            .values(
+                status=status,
+                result=result,
+                error=error,
+                model=model,
+                updated=time.time(),
+                duration_ms=round((time.perf_counter() - start) * 1000, 2),
+            )
+        )
         db.commit()

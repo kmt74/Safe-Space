@@ -10,7 +10,6 @@ from backend.db import Session
 from backend.models import User
 from backend.seed import seed
 
-
 EXPECTED_DATABASE_URL = "sqlite:////app/data/safespace-test.db"
 
 
@@ -20,7 +19,7 @@ def main():
     if settings.app_env == "production":
         raise RuntimeError("Integration bootstrap must not run in production")
 
-    command.upgrade(Config("alembic.ini"), "head")
+    command.upgrade(Config("config/alembic.ini"), "head")
     seed()
 
     accounts = [

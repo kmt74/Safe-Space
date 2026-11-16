@@ -2,6 +2,7 @@ name: safespace
 x-app: &app
   build:
     context: ../..
+    dockerfile: deploy/docker/backend.Dockerfile
     target: app
   env_file: ../../.env
   environment: &environment

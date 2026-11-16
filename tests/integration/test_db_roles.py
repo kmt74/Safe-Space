@@ -1,4 +1,5 @@
 """Optional privilege tests against a separately provisioned PostgreSQL database."""
+
 import os
 import subprocess
 import sys
@@ -8,17 +9,17 @@ import psycopg
 import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
-OWNER_URL = os.getenv('SS_PG_OWNER_URL')
-API_URL = os.getenv('SS_PG_API_URL')
-WORKER_URL = os.getenv('SS_PG_WORKER_URL')
+OWNER_URL = os.getenv("SS_PG_OWNER_URL")
+API_URL = os.getenv("SS_PG_API_URL")
+WORKER_URL = os.getenv("SS_PG_WORKER_URL")
 pytestmark = pytest.mark.skipif(
     not all((OWNER_URL, API_URL, WORKER_URL)),
-    reason='Set SS_PG_OWNER_URL, SS_PG_API_URL, and SS_PG_WORKER_URL to run PostgreSQL role tests',
+    reason="Set SS_PG_OWNER_URL, SS_PG_API_URL, and SS_PG_WORKER_URL to run PostgreSQL role tests",
 )
 
 
 def execute_as(url, statement):
-    normalized = url.replace('postgresql+psycopg://', 'postgresql://')
+    normalized = url.replace("postgresql+psycopg://", "postgresql://")
     with psycopg.connect(normalized, autocommit=True) as connection:
         return connection.execute(statement)
 
@@ -29,12 +30,25 @@ def test_worker_cannot_modify_comments_or_decisions():
     with pytest.raises(psycopg.errors.InsufficientPrivilege):
         execute_as(WORKER_URL, "DELETE FROM decisions WHERE false")
     with pytest.raises(psycopg.errors.InsufficientPrivilege):
-        execute_as(WORKER_URL, "INSERT INTO decisions (id, case_id, actor_id, action, reason, versions) SELECT '', '', '', '', '', '{}'::json WHERE false")
+        execute_as(
+            WORKER_URL,
+            "INSERT INTO decisions (id, case_id, actor_id, action, reason, versions) SELECT '', '', '', '', '', '{}'::json WHERE false",
+        )
 
 
 def test_worker_cannot_select_sensitive_tables():
     """Worker role must NOT have SELECT on sensitive user/content/policy tables."""
-    for table in ('users', 'sessions', 'account_tokens', 'account_emails', 'comments', 'policies', 'decisions', 'audit', 'notifications'):
+    for table in (
+        "users",
+        "sessions",
+        "account_tokens",
+        "account_emails",
+        "comments",
+        "policies",
+        "decisions",
+        "audit",
+        "notifications",
+    ):
         with pytest.raises(psycopg.errors.InsufficientPrivilege):
             execute_as(WORKER_URL, f"SELECT 1 FROM {table} WHERE false")
 
@@ -54,7 +68,10 @@ def test_api_can_update_comment_status_but_not_content():
 
 def test_api_can_recover_expired_worker_leases():
     # Dispatcher uses the API role for this compare-and-swap recovery update.
-    execute_as(API_URL, "UPDATE brief_jobs SET status = 'RETRY', error = 'WORKER_LEASE_EXPIRED', lease = NULL, updated = 0 WHERE false")
+    execute_as(
+        API_URL,
+        "UPDATE brief_jobs SET status = 'RETRY', error = 'WORKER_LEASE_EXPIRED', lease = NULL, updated = 0 WHERE false",
+    )
     with pytest.raises(psycopg.errors.InsufficientPrivilege):
         execute_as(API_URL, "UPDATE brief_jobs SET result = '{}'::json WHERE false")
 
@@ -73,25 +90,26 @@ def test_api_cannot_modify_decisions_or_run_ddl():
 def test_api_can_verify_email_but_cannot_promote_roles():
     execute_as(API_URL, "UPDATE users SET email_verified = email_verified WHERE false")
     execute_as(API_URL, "UPDATE account_tokens SET used_at = NULL WHERE false")
-    execute_as(API_URL, "UPDATE account_emails SET status = status, attempts = attempts, lease = NULL WHERE false")
+    execute_as(
+        API_URL,
+        "UPDATE account_emails SET status = status, attempts = attempts, lease = NULL WHERE false",
+    )
     with pytest.raises(psycopg.errors.InsufficientPrivilege):
         execute_as(API_URL, "UPDATE users SET role = 'admin' WHERE false")
 
 
 def test_owner_can_run_migrations_and_ddl():
     environment = os.environ.copy()
-    base_url = OWNER_URL.replace('postgresql+psycopg://', 'postgresql://')
-    environment['DATABASE_URL'] = base_url.replace(
-        'postgresql://', 'postgresql+psycopg://', 1
-    )
-    environment['WORKER_DATABASE_URL'] = ''
+    base_url = OWNER_URL.replace("postgresql+psycopg://", "postgresql://")
+    environment["DATABASE_URL"] = base_url.replace("postgresql://", "postgresql+psycopg://", 1)
+    environment["WORKER_DATABASE_URL"] = ""
     subprocess.run(
-        [sys.executable, '-m', 'alembic', 'upgrade', 'head'],
+        [sys.executable, "-m", "alembic", "-c", "config/alembic.ini", "upgrade", "head"],
         cwd=ROOT,
         env=environment,
         check=True,
         capture_output=True,
         text=True,
     )
-    execute_as(OWNER_URL, 'CREATE TABLE public.role_owner_probe (id integer)')
-    execute_as(OWNER_URL, 'DROP TABLE public.role_owner_probe')
+    execute_as(OWNER_URL, "CREATE TABLE public.role_owner_probe (id integer)")
+    execute_as(OWNER_URL, "DROP TABLE public.role_owner_probe")

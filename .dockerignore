@@ -10,8 +10,13 @@ logs
 backups
 .local-pids.json
 **/.pytest_cache
+.cache
+**/.ruff_cache
 **/test-results
 **/playwright-report
 .git
 work
+docs
+evaluation
+training
 **/__pycache__

@@ -5,7 +5,6 @@ from pathlib import Path
 import httpx
 import psycopg
 import pytest
-
 from integration_support import (
     BASE_URL,
     make_admin_with_identity,
@@ -16,7 +15,6 @@ from integration_support import (
     run_concurrently,
     submit_comment,
 )
-
 
 pytestmark = pytest.mark.integration
 ROUNDS = 30
@@ -177,7 +175,9 @@ def test_race01_decision_decision_one_winner(round_index):
             ),
         )
         assert sorted(response.status_code for response in responses) == [200, 409]
-        winner_index = next(i for i, response in enumerate(responses) if response.status_code == 200)
+        winner_index = next(
+            i for i, response in enumerate(responses) if response.status_code == 200
+        )
         winner_action = first if winner_index == 0 else second
         winner_actor = first_user["id"] if winner_index == 0 else second_user["id"]
         result = _json(moderator.get(f"/api/cases/{case['id']}"))
@@ -203,10 +203,13 @@ def test_race01_decision_decision_one_winner(round_index):
         assert audits[0]["details"]["action"] == winner_action["action"]
         assert audits[0]["details"]["reason"] == winner_action["reason"]
         notification = f"{winner_action['action']}: {winner_action['reason']}"
-        assert sum(
-            item["comment_id"] == submitted["id"] and item["message"] == notification
-            for item in _json(author.get("/api/notifications"))
-        ) == 1
+        assert (
+            sum(
+                item["comment_id"] == submitted["id"] and item["message"] == notification
+                for item in _json(author.get("/api/notifications"))
+            )
+            == 1
+        )
         after = _counts(submitted["id"], case["id"])
         assert after["decisions"] == before["decisions"] + 1
         assert after["decision_audits"] == before["decision_audits"] + 1
@@ -387,10 +390,7 @@ def test_race03_report_and_closed_case_decision_are_explicit(round_index):
                 params={"event": "MODERATOR_DECISION", "object_id": submitted["id"]},
             )
         )
-        assert {
-            (item["details"]["action"], item["details"]["reason"])
-            for item in audits
-        } == {
+        assert {(item["details"]["action"], item["details"]["reason"]) for item in audits} == {
             ("APPROVE", f"Approve in round {round_index}."),
             ("HIDE", f"Retry after report in round {round_index}."),
         }
@@ -425,9 +425,7 @@ def test_race03_both_valid_serial_orders_succeed(round_index):
         )
         assert report_first == {"ok": True}
         case_items = _json(moderator.get("/api/cases"))
-        case = next(
-            item for item in case_items if item["comment"]["id"] == submitted["id"]
-        )
+        case = next(item for item in case_items if item["comment"]["id"] == submitted["id"])
         assert case["status"] == "OPEN"
         assert case["comment"]["status"] == "HELD"
         after_report = _counts(submitted["id"], case["id"])
@@ -498,12 +496,8 @@ def test_race04_duplicate_appeals_race_to_one_record(round_index):
         before = _counts(submitted["id"], case["id"])
         payload = {"reason": f"Appeal reason in round {round_index}."}
         responses = run_concurrently(
-            lambda: author.post(
-                f"/api/comments/{submitted['id']}/appeal", json=payload
-            ),
-            lambda: duplicate_author.post(
-                f"/api/comments/{submitted['id']}/appeal", json=payload
-            ),
+            lambda: author.post(f"/api/comments/{submitted['id']}/appeal", json=payload),
+            lambda: duplicate_author.post(f"/api/comments/{submitted['id']}/appeal", json=payload),
         )
         assert sorted(response.status_code for response in responses) == [200, 409]
         result = _json(moderator.get(f"/api/cases/{case['id']}"))
@@ -656,9 +650,7 @@ def test_race06_rbac_ownership_and_denied_request_invariants(round_index):
         assert moderator_appeal.status_code == 404
         assert _counts(submitted["id"], case["id"]) == hidden_snapshot
 
-        second_submitted, second_case, _ = _held_case(
-            author, moderator, f"{marker}-concurrent"
-        )
+        second_submitted, second_case, _ = _held_case(author, moderator, f"{marker}-concurrent")
         before_race = _counts(second_submitted["id"], second_case["id"])
         decision_payload = {
             "action": "APPROVE",
@@ -732,10 +724,13 @@ def test_race07_decision_audit_notification_versions_match(round_index):
             **expected_versions,
         }
         notifications = _json(author.get("/api/notifications"))
-        assert sum(
-            item["comment_id"] == submitted["id"] and item["message"] == f"APPROVE: {reason}"
-            for item in notifications
-        ) == 1
+        assert (
+            sum(
+                item["comment_id"] == submitted["id"] and item["message"] == f"APPROVE: {reason}"
+                for item in notifications
+            )
+            == 1
+        )
         after = _counts(submitted["id"], case["id"])
         assert after["decisions"] == before["decisions"] + 1
         assert after["decision_audits"] == before["decision_audits"] + 1

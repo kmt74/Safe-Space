@@ -3,4 +3,5 @@ services:
   ml:
     build:
       context: ../..
+      dockerfile: deploy/docker/backend.Dockerfile
       target: transformer

@@ -1,18 +1,19 @@
 """Add indexes for owner, queue, history and audit pagination without rewriting prior revisions."""
+
 from alembic import op
 
-revision = '003'
-down_revision = '002'
+revision = "003"
+down_revision = "002"
 branch_labels = None
 depends_on = None
 
 INDEXES = [
-    ('ix_comments_author_created', 'comments', ['author_id', 'created', 'id']),
-    ('ix_cases_queue', 'review_cases', ['status', 'priority', 'created', 'id']),
-    ('ix_briefs_case_created', 'brief_jobs', ['case_id', 'created', 'id']),
-    ('ix_notifications_owner_created', 'notifications', ['user_id', 'created', 'id']),
-    ('ix_audit_actor_created', 'audit', ['actor_id', 'created', 'id']),
-    ('ix_decisions_actor_created', 'decisions', ['actor_id', 'created', 'id']),
+    ("ix_comments_author_created", "comments", ["author_id", "created", "id"]),
+    ("ix_cases_queue", "review_cases", ["status", "priority", "created", "id"]),
+    ("ix_briefs_case_created", "brief_jobs", ["case_id", "created", "id"]),
+    ("ix_notifications_owner_created", "notifications", ["user_id", "created", "id"]),
+    ("ix_audit_actor_created", "audit", ["actor_id", "created", "id"]),
+    ("ix_decisions_actor_created", "decisions", ["actor_id", "created", "id"]),
 ]
 
 

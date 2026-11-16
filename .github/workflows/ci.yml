@@ -1,0 +1,70 @@
+name: Verify source and images
+
+on:
+  push:
+    branches: [main, kmt]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: verify-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements/linux.lock
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: python -m pip install -r requirements/linux.lock ruff==0.14.5
+      - run: npm --prefix frontend ci
+      - run: python -m ruff check
+      - run: python -m ruff format --check
+      - run: npm --prefix frontend run format:check
+      - run: python scripts/check_compose.py
+      - run: python -m pytest -q
+      - run: npm --prefix frontend run build
+      - run: npx playwright install --with-deps chromium
+        working-directory: frontend
+      - run: npx playwright test e2e/product.spec.ts
+        working-directory: frontend
+        env:
+          PLAYWRIGHT_START_SERVER: "1"
+          TEST_BASE_URL: http://127.0.0.1:15173
+      - run: python scripts/test_accounts_e2e.py
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: verification-failure
+          path: |
+            frontend/test-results/
+            frontend/playwright-report/
+            logs/evaluation/accounts-e2e/
+          retention-days: 7
+
+  images:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build --target app -f deploy/docker/backend.Dockerfile -t safespace-api:ci .
+      - run: docker build -t safespace-web:ci frontend
+      - name: Check runtime imports and absence of test tools
+        run: >-
+          docker run --rm --entrypoint python safespace-api:ci -c
+          "import importlib.util; import backend.api, ml_service.app;
+          assert importlib.util.find_spec('pytest') is None;
+          assert importlib.util.find_spec('ruff') is None"

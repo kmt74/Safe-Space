@@ -4,7 +4,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-Set-Location -LiteralPath $PSScriptRoot
+Set-Location -LiteralPath (Split-Path -Parent $PSScriptRoot)
 if ($Stop) {
     if (Test-Path '.venv\Scripts\python.exe') {
         & '.venv\Scripts\python.exe' scripts/local.py --stop
@@ -12,7 +12,7 @@ if ($Stop) {
     exit $LASTEXITCODE
 }
 if (-not (Test-Path '.venv\Scripts\python.exe')) { python -m venv .venv; if ($LASTEXITCODE -ne 0) { throw 'Failed to create Python venv.' } }
-& '.venv\Scripts\python.exe' -m pip install --disable-pip-version-check -q -r requirements-lock-windows.txt
+& '.venv\Scripts\python.exe' -m pip install --disable-pip-version-check -q -r requirements/windows.lock
 if ($LASTEXITCODE -ne 0) { throw 'Failed to install Python dependencies.' }
 if (-not (Test-Path 'frontend\node_modules\.bin\vite.cmd')) {
     Push-Location frontend

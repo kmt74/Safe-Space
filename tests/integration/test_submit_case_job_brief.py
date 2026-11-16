@@ -3,9 +3,7 @@ import uuid
 
 import httpx
 import pytest
-
 from integration_support import BASE_URL, MODERATOR_EMAIL, MODERATOR_PASSWORD
-
 
 pytestmark = pytest.mark.integration
 BRIEF_TIMEOUT_SECONDS = 45

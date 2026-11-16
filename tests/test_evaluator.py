@@ -10,6 +10,7 @@ Verifies:
   - Script refuses to run on a non-existent bundle or test file
   - PASS/FAIL verdict logic is correct
 """
+
 from __future__ import annotations
 
 import hashlib
@@ -21,21 +22,20 @@ import joblib
 import numpy as np
 import pandas as pd
 import pytest
+from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.linear_model import LogisticRegression
 from sklearn.multiclass import OneVsRestClassifier
-from sklearn.pipeline import Pipeline, FeatureUnion
-from sklearn.feature_extraction.text import TfidfVectorizer
+from sklearn.pipeline import FeatureUnion, Pipeline
 
 # Allow importing repo modules
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from backend.schemas import LABELS
 from backend.releases import seal
+from backend.schemas import LABELS
 from scripts.evaluate_model import (
     compute_metrics,
-    load_test_csv,
     evaluate,
+    load_test_csv,
 )
-
 
 # ---------------------------------------------------------------------------
 # Fixtures
@@ -69,12 +69,19 @@ def fixture_bundle(tmp_path: Path) -> Path:
     df_train = pd.DataFrame(rows)
 
     # Fit a minimal pipeline
-    model = Pipeline([
-        ("features", FeatureUnion([
-            ("word", TfidfVectorizer(ngram_range=(1, 2), max_features=500)),
-        ])),
-        ("classifier", OneVsRestClassifier(LogisticRegression(max_iter=200, random_state=42))),
-    ])
+    model = Pipeline(
+        [
+            (
+                "features",
+                FeatureUnion(
+                    [
+                        ("word", TfidfVectorizer(ngram_range=(1, 2), max_features=500)),
+                    ]
+                ),
+            ),
+            ("classifier", OneVsRestClassifier(LogisticRegression(max_iter=200, random_state=42))),
+        ]
+    )
     model.fit(df_train["comment_text"], df_train[LABELS])
     joblib.dump(model, bundle_dir / "model.joblib")
 
@@ -85,20 +92,27 @@ def fixture_bundle(tmp_path: Path) -> Path:
         "mode": "baseline",
         "labels": LABELS,
         "max_tokens": 512,
-        "thresholds": {l: 0.3 for l in LABELS},
+        "thresholds": {label_key: 0.3 for label_key in LABELS},
         "validation_targets_met": False,
         "validation": {"any_toxic_recall": 0.0, "human_review_rate": 0.0},
         "test": {"any_toxic_recall": 0.0, "human_review_rate": 0.0},
         "split_sizes": {"train": 60, "validation": 10, "test": 10},
         "split_sha256": {"train": "aaa", "validation": "bbb", "test": "ccc"},
         "inference_dependencies": {"scikit-learn": "0.0.0", "joblib": "0.0.0"},
-        "training": {"arguments": {}, "command": [], "seed": 42,
-                     "code_revision": "test", "working_tree_dirty": False,
-                     "python": "3.x", "platform": "test",
-                     "dependencies": {}, "hardware": "cpu"},
+        "training": {
+            "arguments": {},
+            "command": [],
+            "seed": 42,
+            "code_revision": "test",
+            "working_tree_dirty": False,
+            "python": "3.x",
+            "platform": "test",
+            "dependencies": {},
+            "hardware": "cpu",
+        },
     }
     (bundle_dir / "manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
-    seal(bundle_dir)   # adds artifact_sha256 and validates
+    seal(bundle_dir)  # adds artifact_sha256 and validates
     return bundle_dir
 
 
@@ -115,15 +129,21 @@ def fixture_test_csv(tmp_path: Path) -> Path:
 # Tests: load_test_csv
 # ---------------------------------------------------------------------------
 
+
 class TestLoadTestCsv:
     def test_valid_csv_loads(self, fixture_test_csv: Path) -> None:
         df = load_test_csv(fixture_test_csv)
         assert len(df) == 30
         assert "comment_text" in df.columns
-        assert all(l in df.columns for l in LABELS)
+        assert all(label_key in df.columns for label_key in LABELS)
 
     def test_missing_label_column_fails(self, tmp_path: Path) -> None:
-        df = pd.DataFrame({"comment_text": ["hello"], **{l: [0] for l in LABELS if l != "threat"}})
+        df = pd.DataFrame(
+            {
+                "comment_text": ["hello"],
+                **{label_key: [0] for label_key in LABELS if label_key != "threat"},
+            }
+        )
         p = tmp_path / "bad.csv"
         df.to_csv(p, index=False)
         with pytest.raises(ValueError, match="missing required columns"):
@@ -158,6 +178,7 @@ class TestLoadTestCsv:
 # Tests: compute_metrics
 # ---------------------------------------------------------------------------
 
+
 class TestComputeMetrics:
     def _make_arrays(self, n: int = 100) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
         rng = np.random.default_rng(42)
@@ -169,8 +190,15 @@ class TestComputeMetrics:
     def test_returns_required_keys(self) -> None:
         y_true, y_prob, thr = self._make_arrays()
         m = compute_metrics(y_true, y_prob, thr)
-        for key in ("any_toxic_recall", "human_review_rate", "non_toxic_fpr",
-                    "macro_f1", "micro_f1", "per_label", "targets"):
+        for key in (
+            "any_toxic_recall",
+            "human_review_rate",
+            "non_toxic_fpr",
+            "macro_f1",
+            "micro_f1",
+            "per_label",
+            "targets",
+        ):
             assert key in m, f"Missing key: {key}"
 
     def test_per_label_has_all_labels(self) -> None:
@@ -186,9 +214,9 @@ class TestComputeMetrics:
         # Craft perfect predictions → both targets met
         n = 50
         y_true = np.zeros((n, 6), dtype=int)
-        y_true[:10, 0] = 1          # 10 toxic samples
+        y_true[:10, 0] = 1  # 10 toxic samples
         y_prob = np.full((n, 6), 0.1)
-        y_prob[:10, 0] = 0.9        # correctly flags all toxic
+        y_prob[:10, 0] = 0.9  # correctly flags all toxic
         thr = np.array([0.5] * 6)
         m = compute_metrics(y_true, y_prob, thr)
         assert m["targets"]["any_toxic_recall_met"] is True
@@ -220,6 +248,7 @@ class TestComputeMetrics:
 # Tests: evaluate (integration, synthetic bundle)
 # ---------------------------------------------------------------------------
 
+
 class TestEvaluate:
     def test_runs_and_writes_outputs(
         self, fixture_bundle: Path, fixture_test_csv: Path, tmp_path: Path
@@ -236,9 +265,17 @@ class TestEvaluate:
     ) -> None:
         report = evaluate(fixture_bundle, fixture_test_csv, tmp_path / "prov")
         prov = report["provenance"]
-        for field in ("model_version", "threshold_version", "release_id",
-                      "mode", "test_sha256", "test_rows", "thresholds",
-                      "code_revision", "python"):
+        for field in (
+            "model_version",
+            "threshold_version",
+            "release_id",
+            "mode",
+            "test_sha256",
+            "test_rows",
+            "thresholds",
+            "code_revision",
+            "python",
+        ):
             assert field in prov and prov[field], f"Missing/empty provenance field: {field}"
 
     def test_test_sha256_matches_actual_file(
@@ -306,13 +343,10 @@ class TestEvaluate:
         with pytest.raises(Exception):
             evaluate(tmp_path / "nonexistent_bundle", fixture_test_csv, tmp_path / "o")
 
-    def test_bad_label_in_test_raises(
-        self, fixture_bundle: Path, tmp_path: Path
-    ) -> None:
+    def test_bad_label_in_test_raises(self, fixture_bundle: Path, tmp_path: Path) -> None:
         rows = _make_rows(10, "t")
         rows[0]["toxic"] = -1
         p = tmp_path / "bad_test.csv"
         pd.DataFrame(rows).to_csv(p, index=False)
         with pytest.raises(ValueError, match="non-binary"):
             evaluate(fixture_bundle, p, tmp_path / "o")
-

@@ -16,6 +16,7 @@ Usage:
     python scripts/validate_data.py --skip-hash-check        # skip SHA256 comparison
     python scripts/validate_data.py --json                   # machine-readable output
 """
+
 from __future__ import annotations
 
 import argparse
@@ -69,22 +70,16 @@ def validate_split(
     required_cols = ["comment_text"] + LABELS
     missing_cols = [c for c in required_cols if c not in df.columns]
     if missing_cols:
-        errors.append(
-            f"{split_name}: missing required columns: {missing_cols}"
-        )
+        errors.append(f"{split_name}: missing required columns: {missing_cols}")
         return False, errors, stats
 
     text = df["comment_text"].astype(str)
 
     # 2. Blank / null comment_text
-    blank_count = int(
-        (df["comment_text"].isna() | text.str.strip().eq("")).sum()
-    )
+    blank_count = int((df["comment_text"].isna() | text.str.strip().eq("")).sum())
     stats["blank_comments"] = blank_count
     if blank_count > 0:
-        errors.append(
-            f"{split_name}: {blank_count} blank or missing comment_text rows"
-        )
+        errors.append(f"{split_name}: {blank_count} blank or missing comment_text rows")
 
     # 3. Non-binary labels (catches -1, NaN, floats that are not exactly 0.0/1.0)
     non_binary_count = int((~df[LABELS].isin([0, 1]).all(axis=1)).sum())
@@ -109,12 +104,12 @@ def validate_split(
     dup_count = int(text.str.strip().str.lower().duplicated(keep="first").sum())
     stats["internal_duplicates"] = dup_count
     if dup_count > 0:
-        errors.append(
-            f"{split_name}: {dup_count} duplicate comments (case-insensitive)"
-        )
+        errors.append(f"{split_name}: {dup_count} duplicate comments (case-insensitive)")
 
     # 6. Label support (every label must have at least 1 positive example)
-    support = {l: int(df[l].sum()) for l in LABELS if l in df.columns}
+    support = {
+        label_key: int(df[label_key].sum()) for label_key in LABELS if label_key in df.columns
+    }
     stats["label_support"] = support
     for label, count in support.items():
         if count == 0:
@@ -148,9 +143,7 @@ def validate_dataset(
         try:
             protocol_data = json.loads(protocol_path.read_text(encoding="utf-8"))
             schema_max = (
-                protocol_data.get("schema", {})
-                .get("text_constraints", {})
-                .get("max_chars")
+                protocol_data.get("schema", {}).get("text_constraints", {}).get("max_chars")
             )
             if schema_max is not None:
                 max_chars = schema_max
@@ -184,8 +177,7 @@ def validate_dataset(
                 if overlap:
                     all_ok = False
                     report["errors"].append(
-                        f"Data leakage: {len(overlap)} overlapping comments "
-                        f"between {s1} and {s2}"
+                        f"Data leakage: {len(overlap)} overlapping comments between {s1} and {s2}"
                     )
 
     # Hash and row-count verification against protocol
