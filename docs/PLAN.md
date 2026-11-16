@@ -10,6 +10,8 @@ Chưa deploy hoặc mua dịch vụ trong lượt lập kế hoạch. Chưa có 
 
 ## 1. Thế nào là hoàn thành
 
+**Kiểm chứng trước merge 17/11:** Docker đã được phục hồi; chạy lại **17 SQLite integration**, **240 PostgreSQL race** và **8 PostgreSQL role tests**, tất cả PASS. CI source `0f83846` SUCCESS với **120 unit/regression tests**, 8 role tests riêng, 3 browser tests, 1 account API/DB/SMTP E2E và build hai image. Đã sửa `scripts/init_db.py` để chạy trực tiếp không cần PYTHONPATH. Xem [báo cáo merge](reports/merge-kmt-2026-11-17.md). Các giới hạn Docker/CI chưa chạy trong các lượt cũ bên dưới là lịch sử; host/domain/SMTP thật, quota/alerts, off-site backup và nghiệm thu public vẫn còn.
+
 **Chuẩn hóa source 17/11:** root dùng `pyproject.toml` cho pytest/Ruff; dependencies ở `requirements/`, mẫu môi trường/Alembic ở `config/`, launcher ở `scripts/`, Dockerfile backend ở `deploy/docker/`, hướng dẫn và báo cáo ở `docs/`. Đã chuẩn hóa Python/frontend, thay wildcard import, bỏ import thừa và script sinh evidence cũ ghi đường dẫn cố định. Image backend chỉ cài runtime pins; SQL errors ẩn bound parameters. CI lint/format/unit/browser/account E2E/build image đã có source, còn xác nhận run trên GitHub. Kiểm tra local: **117 passed, 8 PG skipped, 257 integration deselected** trong suite chính; **2 release/backup tests mới passed**; account API/DB/SMTP E2E **1 passed**; product browser **3 passed**; frontend build, lint/format và 7 topology Compose PASS. Docker daemon timeout nên chưa build image/chạy PG tại máy này. Không migrate DB người dùng hoặc thay bundle ML trong lượt dọn.
 
 Bản cuối phải đồng thời có:
