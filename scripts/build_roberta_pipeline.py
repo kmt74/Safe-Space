@@ -5,20 +5,22 @@
 4. Save manifest.json and seal release.
 5. Run test evaluation on data/clean/test.csv (14,566 rows) and write logs/evaluation/roberta-test/.
 """
-import sys
-import json
-import time
+
 import importlib.metadata
+import json
+import sys
+import time
 from pathlib import Path
+
 import numpy as np
 import pandas as pd
 import torch
 import torch.nn as nn
-from transformers import AutoTokenizer, AutoModelForSequenceClassification
-from sklearn.metrics import precision_recall_fscore_support, f1_score
+from sklearn.metrics import f1_score, precision_recall_fscore_support
+from transformers import AutoModelForSequenceClassification, AutoTokenizer
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from backend.releases import seal, fingerprint
+from backend.releases import fingerprint, seal
 from backend.schemas import LABELS
 
 
@@ -36,14 +38,14 @@ def compute_metrics(y_true: np.ndarray, y_prob: np.ndarray, thresholds: np.ndarr
         "human_review_rate": float(flag.mean()),
         "non_toxic_fpr": float((~truth & flag).sum() / max(1, (~truth).sum())),
         "per_label": {
-            l: {
+            label: {
                 "precision": float(precision[i]),
                 "recall": float(recall[i]),
                 "f1": float(f1[i]),
                 "false_negatives": int(((y_true[:, i] == 1) & (~pred[:, i])).sum()),
                 "support": int(y_true[:, i].sum()),
             }
-            for i, l in enumerate(LABELS)
+            for i, label in enumerate(LABELS)
         },
     }
 
@@ -77,7 +79,7 @@ def predict_roberta(model, tokenizer, texts: list[str], batch_size: int = 64) ->
         if (idx + 1) % 50 == 0 or (idx + 1) == n_batches:
             done = min(start + batch_size, len(sorted_texts))
             elapsed = time.time() - t_start
-            print(f"  Processed {done}/{len(sorted_texts)} ({done/elapsed:.1f} samples/s)")
+            print(f"  Processed {done}/{len(sorted_texts)} ({done / elapsed:.1f} samples/s)")
 
     all_sorted = np.vstack(sorted_probs)
     reconstructed = np.empty_like(all_sorted)
@@ -96,7 +98,9 @@ def tune_thresholds(y_true: np.ndarray, y_prob: np.ndarray, min_recall: float = 
         )
         base.append(best_t)
     base = np.array(base)
-    print("Base thresholds (F1 max):", {l: round(float(t), 4) for l, t in zip(LABELS, base)})
+    print(
+        "Base thresholds (F1 max):", {label: round(float(t), 4) for label, t in zip(LABELS, base)}
+    )
 
     candidates = []
     for mul in np.linspace(0.1, 2.0, 100):
@@ -158,8 +162,8 @@ def main():
 
     model.num_labels = 6
     model.config.num_labels = 6
-    model.config.id2label = {i: l for i, l in enumerate(LABELS)}
-    model.config.label2id = {l: i for i, l in enumerate(LABELS)}
+    model.config.id2label = {i: label for i, label in enumerate(LABELS)}
+    model.config.label2id = {label: i for i, label in enumerate(LABELS)}
 
     model.save_pretrained(bundle_dir)
     tokenizer.save_pretrained(bundle_dir)
@@ -179,18 +183,20 @@ def main():
         t0 = time.time()
         val_probs = predict_roberta(model, tokenizer, val_texts, batch_size=64)
         val_time = time.time() - t0
-        print(f"Validation inference completed in {val_time:.2f}s ({len(val_texts)/val_time:.1f} samples/s)")
+        print(
+            f"Validation inference completed in {val_time:.2f}s ({len(val_texts) / val_time:.1f} samples/s)"
+        )
         np.save(val_cache, val_probs)
 
     best_thresholds, val_metrics, feasible = tune_thresholds(y_val, val_probs, min_recall=0.868)
-    thresholds_dict = {l: float(best_thresholds[i]) for i, l in enumerate(LABELS)}
+    thresholds_dict = {label: float(best_thresholds[i]) for i, label in enumerate(LABELS)}
 
     print("\nCalibrated Thresholds:")
-    for l, v in thresholds_dict.items():
-        print(f"  {l:<15}: {v:.4f}")
-    print(f"Validation Any-Toxic Recall: {val_metrics['any_toxic_recall']*100:.2f}%")
-    print(f"Validation Human Review:    {val_metrics['human_review_rate']*100:.2f}%")
-    print(f"Validation Non-Toxic FPR:   {val_metrics['non_toxic_fpr']*100:.2f}%")
+    for label, v in thresholds_dict.items():
+        print(f"  {label:<15}: {v:.4f}")
+    print(f"Validation Any-Toxic Recall: {val_metrics['any_toxic_recall'] * 100:.2f}%")
+    print(f"Validation Human Review:    {val_metrics['human_review_rate'] * 100:.2f}%")
+    print(f"Validation Non-Toxic FPR:   {val_metrics['non_toxic_fpr'] * 100:.2f}%")
     print(f"Validation Micro-F1:        {val_metrics['micro_f1']:.4f}")
     print(f"Validation Macro-F1:        {val_metrics['macro_f1']:.4f}")
     print(f"Validation Targets Met:     {feasible}")
@@ -206,9 +212,7 @@ def main():
         "validation_targets_met": feasible,
         "validation": val_metrics,
         "split_sizes": {"validation": len(val_df)},
-        "inference_dependencies": {
-            "transformers": importlib.metadata.version("transformers")
-        },
+        "inference_dependencies": {"transformers": importlib.metadata.version("transformers")},
     }
     manifest_path = bundle_dir / "manifest.json"
     manifest_path.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
@@ -218,13 +222,18 @@ def main():
 
     print("\n=== STEP 4: Running full evaluation on test.csv (14,566 samples) ===")
     import subprocess
+
     cmd = [
         sys.executable,
         "scripts/evaluate_model.py",
-        "--bundle", str(bundle_dir),
-        "--test", "data/clean/test.csv",
-        "--output", "logs/evaluation/roberta-test",
-        "--mode", "distilbert",
+        "--bundle",
+        str(bundle_dir),
+        "--test",
+        "data/clean/test.csv",
+        "--output",
+        "logs/evaluation/roberta-test",
+        "--mode",
+        "distilbert",
     ]
     sub_res = subprocess.run(cmd)
     print("subprocess exit code:", sub_res.returncode)
@@ -235,9 +244,9 @@ def main():
         tm = test_data["metrics"]
         print("Test Evaluation Results:")
         print(f"  Elapsed Time:     {test_data['elapsed_seconds']:.2f}s")
-        print(f"  Any-Toxic Recall: {tm['any_toxic_recall']*100:.2f}% (Target >= 85.0%)")
-        print(f"  Human Review:    {tm['human_review_rate']*100:.2f}% (Target <= 30.0%)")
-        print(f"  Non-Toxic FPR:   {tm['non_toxic_fpr']*100:.2f}%")
+        print(f"  Any-Toxic Recall: {tm['any_toxic_recall'] * 100:.2f}% (Target >= 85.0%)")
+        print(f"  Human Review:    {tm['human_review_rate'] * 100:.2f}% (Target <= 30.0%)")
+        print(f"  Non-Toxic FPR:   {tm['non_toxic_fpr'] * 100:.2f}%")
         print(f"  Micro-F1:        {tm['micro_f1']:.4f}")
         print(f"  Macro-F1:        {tm['macro_f1']:.4f}")
         print(f"  Verdict:         {test_data['verdict']}")
