@@ -293,10 +293,12 @@ def evaluate(
         )
         if manifest.get("quantization") == "dynamic_int8":
             import torch
+
             model = torch.quantization.quantize_dynamic(model, {torch.nn.Linear}, dtype=torch.qint8)
         max_tokens = manifest.get("max_tokens", 512)
         if manifest.get("pipeline") == "two_tier_cascade":
             import joblib
+
             b_model = joblib.load(bundle_dir / "model.joblib")
             gate = manifest.get("gate_threshold", 0.05)
             y_prob = predict_cascade(b_model, model, tokenizer, texts, max_tokens, gate)
