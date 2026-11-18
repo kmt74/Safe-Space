@@ -15,15 +15,17 @@ model = None
 tokenizer = None
 manifest = {}
 load_error = None
+cascade_baseline = None
 
 
 @asynccontextmanager
 async def lifespan(app):
-    global model, tokenizer, manifest, load_error
+    global model, tokenizer, manifest, load_error, cascade_baseline
     model = None
     tokenizer = None
     manifest = {}
     load_error = None
+    cascade_baseline = None
     try:
         manifest = load_release(settings.ml_mode, str(Path(settings.model_dir).resolve()), True)
         if settings.ml_mode != "demo":
@@ -40,6 +42,16 @@ async def lifespan(app):
                     path, local_files_only=True
                 )
                 model.eval()
+                if manifest.get("quantization") == "dynamic_int8":
+                    import torch
+
+                    model = torch.quantization.quantize_dynamic(
+                        model, {torch.nn.Linear}, dtype=torch.qint8
+                    )
+                if manifest.get("pipeline") == "two_tier_cascade":
+                    import joblib
+
+                    cascade_baseline = joblib.load(path / "model.joblib")
             else:
                 raise ValueError("Unsupported ML_MODE")
         MLResponse.model_validate(
@@ -103,6 +115,18 @@ def predict(data: Input):
         scores = dict(zip(LABELS, map(float, model.predict_proba([data.text])[0])))
         version = manifest["model_version"]
     else:
+        if manifest.get("pipeline") == "two_tier_cascade" and cascade_baseline is not None:
+            b_scores = dict(zip(LABELS, map(float, cascade_baseline.predict_proba([data.text])[0])))
+            if max(b_scores.values()) < manifest.get("gate_threshold", 0.05):
+                return {
+                    "scores": b_scores,
+                    "model_version": manifest["model_version"],
+                    "threshold_version": manifest["threshold_version"],
+                    "release_id": fingerprint(manifest),
+                    "content_version": data.content_version,
+                    "inference_ms": round((time.perf_counter() - start) * 1000, 2),
+                    "mode": settings.ml_mode,
+                }
         import torch
 
         inputs = tokenizer(data.text, return_tensors="pt", truncation=False)

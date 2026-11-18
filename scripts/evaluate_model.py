@@ -122,12 +122,37 @@ def predict_distilbert(model: Any, tokenizer: Any, texts: list[str], max_tokens:
             logits = model(**model_inputs).logits
         probs = torch.sigmoid(logits).cpu().numpy()
         sorted_probs.append(probs)
+        if (start // batch_size + 1) % 50 == 0 or (start + batch_size) >= len(sorted_texts):
+            done = min(start + batch_size, len(sorted_texts))
+            print(f"  [Inference] {done}/{len(sorted_texts)} samples processed...", flush=True)
 
     all_sorted = np.vstack(sorted_probs)
     reconstructed = np.empty_like(all_sorted)
     for orig_idx, prob in zip(orig_indices, all_sorted):
         reconstructed[orig_idx] = prob
     return reconstructed
+
+
+def predict_cascade(
+    b_model: Any,
+    d_model: Any,
+    tokenizer: Any,
+    texts: list[str],
+    max_tokens: int,
+    gate_threshold: float,
+) -> np.ndarray:
+    """Two-tier cascade: fast baseline gate, heavy transformer fallback."""
+    b_probs = b_model.predict_proba(texts)
+    mask_forward = (b_probs >= gate_threshold).any(axis=1)
+    forward_indices = np.where(mask_forward)[0]
+
+    final_probs = np.copy(b_probs)
+    if len(forward_indices) > 0:
+        forward_texts = [texts[i] for i in forward_indices]
+        d_probs = predict_distilbert(d_model, tokenizer, forward_texts, max_tokens)
+        final_probs[forward_indices] = d_probs
+
+    return final_probs
 
 
 # ---------------------------------------------------------------------------
@@ -266,8 +291,17 @@ def evaluate(
         model = AutoModelForSequenceClassification.from_pretrained(
             str(bundle_dir), local_files_only=True
         )
+        if manifest.get("quantization") == "dynamic_int8":
+            import torch
+            model = torch.quantization.quantize_dynamic(model, {torch.nn.Linear}, dtype=torch.qint8)
         max_tokens = manifest.get("max_tokens", 512)
-        y_prob = predict_distilbert(model, tokenizer, texts, max_tokens)
+        if manifest.get("pipeline") == "two_tier_cascade":
+            import joblib
+            b_model = joblib.load(bundle_dir / "model.joblib")
+            gate = manifest.get("gate_threshold", 0.05)
+            y_prob = predict_cascade(b_model, model, tokenizer, texts, max_tokens, gate)
+        else:
+            y_prob = predict_distilbert(model, tokenizer, texts, max_tokens)
 
     else:
         raise ValueError(f"Unsupported mode '{detected_mode}' for standalone evaluation")
