@@ -666,37 +666,6 @@ select {
   display: none;
 }
 
-/* Header & Tab row above the frame */
-.threads-feed-top-header {
-  padding: 12px 4px 6px;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.threads-feed-title-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 0 2px;
-}
-
-.threads-feed-tab-active {
-  font-size: 16px;
-  font-weight: 700;
-  color: var(--accent-white);
-  letter-spacing: -0.01em;
-}
-
-.threads-feed-post-count {
-  font-size: 11.5px;
-  color: var(--text-secondary);
-  background: #191919;
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-full);
-  padding: 2px 10px;
-}
-
 /* Hero / Header banner for tab */
 .threads-hero-banner {
   padding: 2px 0 0;
@@ -774,9 +743,7 @@ select {
 /* Other Views scroll containers */
 .threads-dashboard-view,
 .threads-review-view,
-.threads-policy-view,
-.threads-audit-view,
-.threads-notifications-view {
+.threads-policy-view {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
@@ -898,14 +865,6 @@ select {
   display: flex;
   flex-direction: column;
   align-items: center;
-}
-
-.threads-vertical-connector {
-  display: none !important;
-  width: 0 !important;
-  height: 0 !important;
-  margin: 0 !important;
-  min-height: 0 !important;
 }
 
 .threads-post-body {
@@ -2155,16 +2114,6 @@ select {
   margin-top: 2px;
 }
 
-.threads-auth-eyebrow {
-  font-size: 9.5px;
-  font-weight: 700;
-  letter-spacing: 0.12em;
-  color: var(--text-muted);
-  display: block;
-  margin-bottom: 8px;
-  text-align: center;
-}
-
 .threads-auth-heading {
   font-size: 20px;
   color: var(--accent-white);
@@ -2246,14 +2195,6 @@ select {
 .threads-role-chip:hover {
   background: #303030;
   border-color: #484848;
-}
-
-.threads-auth-footer-tag {
-  margin-top: 24px;
-  text-align: center;
-  font-size: 9.5px;
-  letter-spacing: 0.1em;
-  color: var(--text-muted);
 }
 
 /* Splash */

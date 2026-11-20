@@ -31,7 +31,6 @@ import {
   Smile,
   Hash,
   SlidersHorizontal,
-  ChevronDown,
 } from 'lucide-react';
 import './style.css';
 import { AuthScreen, AccountSettings, readAccountLink } from './accounts';
