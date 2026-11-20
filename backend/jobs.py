@@ -25,7 +25,17 @@ GEMINI_BRIEF_SCHEMA = {
             "type": "array",
             "items": {
                 "type": "object",
-                "properties": {"quote": {"type": "string"}, "explanation": {"type": "string"}},
+                "properties": {
+                    "quote": {
+                        "type": "string",
+                        "description": (
+                            "Copy one exact, contiguous, nonempty substring of the original "
+                            "comment text. Preserve spelling, punctuation and case; do not "
+                            "translate, paraphrase or join separate passages with ellipses."
+                        ),
+                    },
+                    "explanation": {"type": "string"},
+                },
                 "required": ["quote", "explanation"],
             },
         },
@@ -36,7 +46,14 @@ GEMINI_BRIEF_SCHEMA = {
                 "type": "object",
                 "properties": {
                     "clause_id": {"type": "string"},
-                    "quote": {"type": "string"},
+                    "quote": {
+                        "type": "string",
+                        "description": (
+                            "Evidence copied verbatim from the ORIGINAL COMMENT text, "
+                            "not from the policy clause, report, appeal or explanation. "
+                            "Use one exact contiguous substring without added ellipses."
+                        ),
+                    },
                     "explanation": {"type": "string"},
                 },
                 "required": ["clause_id", "quote", "explanation"],

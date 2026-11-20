@@ -1,5 +1,8 @@
 # Kế hoạch hoàn thiện yêu cầu và phát hành SafeSpace công khai
 
+**Thay đổi phạm vi 21/11/2026 theo yêu cầu người dùng:** tài khoản chỉ còn tạo tài khoản và đăng nhập, không xác minh email/khôi phục/đổi mật khẩu/quản lý thiết bị. Không cần SMTP, Mailpit, account-mailer hoặc email delivery gate. Đăng ký dùng được ngay; tài khoản cũ giữ nguyên. Các mô tả email/account lifecycle ngày 17/11 bên dưới là lịch sử và đã được thay thế bởi phạm vi này. Những mục hạ tầng, ML, LLM, quota và vận hành khác vẫn được theo dõi riêng. Hướng dẫn hiện tại ở OPERATIONS mục 4.
+
+
 **Kế hoạch gốc 16/11/2026; cập nhật tài khoản 17/11 trên `kmt`, phát triển từ `main` `900f846`.** Theo yêu cầu mới: phần huấn luyện/đánh giá chất lượng ML do người khác phụ trách; kế hoạch này tập trung vào các yêu cầu còn lại và đưa website lên Internet cho mọi người sử dụng. Triển khai công khai là mục tiêu bắt buộc của nhóm trong kế hoạch này, dù đề bài cho phép demo mô phỏng.
 
 Chưa deploy hoặc mua dịch vụ trong lượt lập kế hoạch. Chưa có thông tin host, domain, tài khoản triển khai, dịch vụ gửi email và ngân sách vận hành. Các phần dưới là việc cần làm và tiêu chí kiểm chứng, không phải khẳng định đã PASS.
@@ -94,7 +97,7 @@ Tận dụng `scripts/test-integration.ps1`, `scripts/test-pg-races.ps1`, `tests
 | --- | --- | --- |
 | **PROD-01 host/runtime** | Chọn VPS Linux chạy dịch vụ liên tục; PostgreSQL theo `deploy/compose/production.yml`; DB và model volume bền vững | Clean install trên host mới; khởi động lại server/container không mất comment/decision/job; chỉ edge publish public ports |
 | **PROD-02 domain/HTTPS** | Domain/subdomain, DNS về VPS, Caddy certificate/renewal, Nginx reverse proxy | Truy cập từ mạng ngoài; HTTP redirect HTTPS; chứng chỉ hợp lệ; cookie Secure/HttpOnly/SameSite; routing reload SPA đúng; real IP không bị giả mạo qua forwarded headers |
-| **PROD-03 account lifecycle** | Code/UI/API đã có trên kmt; production mặc định `REGISTRATION_ENABLED=false` nhưng đã cấu hình được. Còn cần sender/SMTP TLS thật, domain/secret và delivery/flow evidence trên host đích | Đăng ký mới chỉ role author; email/token sai/hết hạn/replay bị từ chối; reset không rò tài khoản; email thật tới được; người thường không tự cấp role. Nếu dùng OIDC thay local email phải có thiết kế/migration/test liên kết identity rõ |
+| **PROD-03 tạo tài khoản/đăng nhập** | Chỉ còn tạo tài khoản author và đăng nhập; đã bỏ email verification/recovery/session UI theo yêu cầu 21/11 | Đăng ký vào được ngay, email trùng bị từ chối, mật khẩu sai bị từ chối, session/logout hoạt động, không tự cấp role; nghiệm thu lại trên domain đích |
 | **PROD-04 anti-abuse/cost** | Rate limit Redis hiện chủ yếu theo IP/path; chưa có quota user và budget stop toàn hệ thống | Giới hạn submit/report/retry-brief theo user + IP và quota LLM toàn cục; tránh report spam/queue growth; hết budget không gọi provider tiếp, manual review vẫn dùng được; cơ chế xử lý tài khoản spam có người phụ trách |
 | **PROD-05 backup/restore** | Volume chưa phải off-site backup; cần lịch dump, nơi lưu ngoài VPS và retention | Backup định kỳ, kiểm hash/encryption/access, diễn tập restore DB mới + đúng grants + đủ workflow; ghi RPO/RTO thực đo. Đề xuất ban đầu RPO ≤24h/RTO ≤60 phút, là SLO nhóm cần chốt, không phải số của đề |
 | **PROD-06 monitor/operator** | Health và `/api/ops` đã có nhưng chưa có alert channel hoặc người xử lý | Alert uptime/5xx, ML health, queue age, stuck job/lease, CPU/RAM/disk, backup age và provider quota/cost tới người phụ trách; thử tạo một sự cố trên staging và đo nhận/xử lý cảnh báo |
@@ -185,7 +188,7 @@ Không đặt lịch ngày khi chưa có hạn nộp/nguồn lực. Đường g�
 - **G1 chức năng:** FR-01–09 có trace test, E2E backend thật và evidence đúng revision; app cho phép moderator xử lý cả khi AI lỗi.
 - **G2 chất lượng:** REQ-03 có human evaluation phù hợp ≥90%, không unsupported important claims trong bộ nghiệm thu; REQ-07 routing p95 ≤3 giây tại môi trường/tải đã chốt; study manual/assisted thực sự thực hiện. Phần ML do người phụ trách cung cấp report phù hợp. Không ghi toàn bộ PASS khi còn target FAIL/NOT_RUN.
 - **G3 dữ liệu/quyền:** role/ownership/race/version qua, PG lease recovery kiểm thật; restore/rollback đủ workflow, không mất dữ liệu đã xác nhận; bản app public không dùng tài khoản/DB demo.
-- **G4 public:** domain HTTPS từ Internet, đăng ký/xác minh/reset hoạt động, moderator quản lý được queue, budget/quota chống lạm dụng có hiệu lực; private services không lộ public.
+- **G4 public:** domain HTTPS từ Internet, tạo tài khoản/đăng nhập hoạt động, moderator quản lý được queue, budget/quota chống lạm dụng có hiệu lực; private services không lộ public.
 - **G5 vận hành:** backup ngoài host đã restore thử, alert có người nhận, restart/rollback đã diễn tập, tài nguyên đáp ứng tải pilot, secrets/release/runbooks được quản lý.
 - **G6 hồ sơ:** `evaluation/acceptance.csv` và reports gắn cùng commit/image/config/policy/prompt/schema/runtime; mọi skipped/FAIL/NOT_RUN/giới hạn được ghi, URL và hướng dẫn người dùng/vận hành đầy đủ.
 

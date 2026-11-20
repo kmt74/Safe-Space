@@ -171,55 +171,36 @@ docker compose --env-file .env -f deploy/compose/sqlite.yml exec api python -m b
 
 CLI hỗ trợ tạo `author`, `moderator`, `admin`; đổi password hủy session cũ. Tài khoản demo chỉ có khi đã seed; mật khẩu là `DEMO_PASSWORD` lúc seed lần đầu, chỉ dùng local.
 
-### Tài khoản tự phục vụ trên nhánh kmt
+### Tạo tài khoản và đăng nhập
 
-Ngày 17/11: đã có đăng ký author, xác minh email, gửi lại xác minh, quên/đặt lại mật khẩu, đổi mật khẩu cần mật khẩu hiện tại, xem/revoke từng phiên hoặc các thiết bị khác/tất cả. Vào **Tài khoản và bảo mật** sau đăng nhập. Reset/đổi mật khẩu thu hồi mọi session và link account cũ; reset bằng email cũng xác minh quyền sở hữu địa chỉ, sau đó phải đăng nhập lại. Link xác minh không tự đăng nhập và chỉ được dùng khi người dùng nhấn nút xác nhận.
+**Phạm vi cập nhật 21/11/2026:** chỉ có hai use case tài khoản: tạo tài khoản và đăng nhập. Người dùng nhập tên, email và mật khẩu (tối thiểu 10 ký tự); tạo thành công sẽ vào ứng dụng ngay với role `author`. Email chỉ là định danh đăng nhập, không gửi email xác minh. Tài khoản cũ chưa xác minh vẫn đăng nhập được bằng mật khẩu hiện có.
 
-Migration **004** thêm `email_verified`, metadata phiên, `account_tokens` và `account_emails`. **Backup trước khi nâng cấp**, dừng app cũ và chạy `scripts/init_db.py` hoặc service `init` của Compose trước khi khởi động app mới; PostgreSQL cần bước áp grants trong `init`, không chỉ `alembic upgrade`. Mật khẩu mới dùng PBKDF2-HMAC-SHA256 có version/work factor 600.000; hash cũ 260.000 vẫn xác thực được và được nâng sau login thành công. Xem [OWASP Password Storage](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html). Code trước tính năng tài khoản không đọc được định dạng hash mới, nên rollback phải chọn release hỗ trợ định dạng mới hoặc khôi phục DB backup phù hợp, không chỉ checkout code cũ. Tài khoản hiện có và tài khoản CLI được giữ là đã xác minh; public signup bật verification sẽ tạo account chưa xác minh, không được đăng nhập cho đến khi verify/reset qua email. Không tự chạy migration vào DB người dùng khi chạy test. Khả năng rollback code cũ sau schema 004 cần diễn tập riêng, không suy ra từ báo cáo schema 003.
+Đã bỏ xác minh/gửi lại email, quên/reset/đổi mật khẩu, trang quản lý thiết bị và dịch vụ mailer. Không cần SMTP, Mailpit hay account token secret. Nút đăng xuất và cookie session vẫn phục vụ luồng đăng nhập. Quản trị viên tạo moderator/admin hoặc hỗ trợ đổi mật khẩu bằng CLI ở trên.
 
-**Local hiện tại** giữ `MAIL_BACKEND=disabled`, `EMAIL_VERIFICATION_REQUIRED=false` để tài khoản/demo cũ vẫn dùng được. Khi email disabled, UI thông báo khôi phục email chưa khả dụng; quản trị viên vẫn có CLI đổi mật khẩu. Để thử đầy đủ email trên native Windows hoặc local Docker:
+Schema `004` và các bảng/cột legacy được giữ để bảo toàn dữ liệu và tương thích migration; chúng không kích hoạt gửi email. Không downgrade hoặc xóa DB khi nâng cấp.
 
-```powershell
-# Chỉ hộp thư local, không gửi mail ra Internet. Cần Docker đang hoạt động.
-docker compose -f deploy/compose/mail.yml up -d
-```
-
-Thêm vào `.env` của môi trường local rồi khởi động lại API và **account-mailer**:
-
-```dotenv
-MAIL_BACKEND=smtp
-EMAIL_VERIFICATION_REQUIRED=true
-ACCOUNT_TOKEN_SECRET=<random-secret-generated-once>
-PUBLIC_APP_URL=http://localhost:5173
-SMTP_HOST=127.0.0.1
-SMTP_PORT=1025
-SMTP_SECURITY=none
-SMTP_USERNAME=
-SMTP_PASSWORD=
-SMTP_FROM=SafeSpace <noreply@example.test>
-```
-
-Tạo secret bằng `python -c "import secrets; print(secrets.token_urlsafe(48))"` và lưu ổn định, không commit. Native launcher mới khởi động `account-mailer` riêng. Nếu chạy thủ công, thêm terminal `.\.venv\Scripts\python.exe -m backend.account_mail`. Với Compose SQLite/PG trên Docker Desktop, dùng `SMTP_HOST=host.docker.internal`, `PUBLIC_APP_URL=http://localhost:8080`; API, mailer và web phải trỏ cùng origin. Đọc email/link tại http://localhost:8025. Hộp thư Mailpit chỉ bind loopback, là dữ liệu test; không dùng làm SMTP production. [Mailpit Docker](https://mailpit.axllent.org/docs/install/docker/).
-
-**Production:** dùng SMTP thật có TLS (`starttls`/587 hoặc `tls`/465 theo provider), sender đã được provider xác nhận, `PUBLIC_APP_URL` HTTPS đúng domain và `ACCOUNT_TOKEN_SECRET` ngẫu nhiên ≥32 ký tự. Compose production lấy origin từ `PUBLIC_DOMAIN`; bật `REGISTRATION_ENABLED=true` **cùng** `EMAIL_VERIFICATION_REQUIRED=true` và `MAIL_BACKEND=smtp` khi các gate public khác đã đạt. API từ chối startup nếu public registration thiếu verification hoặc dùng email/link không an toàn. Không bật SMTP_SECURITY=none trên production. Cấu hình credentials chỉ ở API/mailer cần thiết; trong Compose production mật khẩu SMTP chỉ được cấp cho account-mailer, không cho LLM worker/dispatcher.
-
-Mailer là service `account-mailer` riêng, dùng DB API role, không phụ thuộc Redis và không trì hoãn LLM dispatcher. Account transaction commit token hash + email job trước; mailer claim bằng lease, thử tối đa 5 lần và ghi mã lỗi đã lọc, không log địa chỉ/link/credentials. Cooldown gửi lại mặc định 60 giây theo tài khoản; token verify mặc định 24h, reset 30 phút. Token trong URL fragment được UI lấy vào bộ nhớ rồi xóa khỏi URL, gửi API qua POST; DB không lưu token thô, mailer tái tạo từ random nonce bằng HMAC secret. Giữ secret đồng bộ API/mailer và qua restart; đổi secret khiến các email đang chờ báo TOKEN_SECRET_CHANGED, cần người dùng yêu cầu link mới. Các link đã gửi vẫn chỉ dùng một lần trong TTL. `/api/ops` của admin có số lượng email PENDING/SENT/FAILED/CANCELLED. SMTP/provider có thể giao lại cùng email sau crash; token vẫn single-use.
-
-**Kiểm chứng không cần Docker/SMTP/API key thật:**
+Kiểm tra trên DB cô lập:
 
 ```powershell
-.\.venv\Scripts\python.exe -m pytest -q tests/test_accounts.py tests/test_account_migration.py tests/test_account_smtp.py
-# npm ci và browser Playwright đã cài; Windows có thể dùng Edge:
+.\.venv\Scripts\python.exe -m pytest -q tests/test_accounts.py tests/test_account_migration.py
 $env:PLAYWRIGHT_CHANNEL='msedge'
 .\.venv\Scripts\python.exe scripts/test_accounts_e2e.py
 ```
 
-Runner E2E tạo DB/migration mới, API ở 18100, web 15173 và SMTP/inbox loopback 18126/18125; chạy đủ đăng ký→email thật qua SMTP sink local→verify→login→revoke thiết bị khác→đổi mật khẩu→reset→login→revoke all, rồi dọn process/DB riêng. Không dùng DB, provider hay `.env` bí mật của ứng dụng. API giả lập inbox chỉ có trong helper test, không gắn vào app production. `accounts-real.spec.ts` tự skip ngoài runner để không ghi lên app đang dùng. Tests còn bao phủ race reset một token, expiry/replay/wrong purpose, account enumeration qua response, cooldown, SMTP retry/lease/terminal crash, secret rotation và CLI invalidation.
-
-Kết quả lượt 17/11: suite chung **110 passed, 8 PG skipped, 257 integration deselected**; sau chỉnh hash cuối, **53/53 account/workflow/hardening tests passed** (gồm 25 account tests); E2E account backend/SMTP thật **1 passed** và 3 browser product mocks passed; build PASS. Sáu Compose configs validate; credentials production được kiểm không đi vào LLM worker/dispatcher. Docker daemon còn không phản hồi, nên **chưa chạy 8 PG role tests/stack Docker**, chưa xác nhận SMTP TLS/provider và email delivery trên domain thật. Đây là code đã kiểm ở môi trường local cô lập, chưa phải nghiệm thu PROD-03 public.
-
+Runner browser kiểm đăng ký dùng được ngay, duy trì phiên sau reload, đăng xuất, từ chối mật khẩu sai và đăng nhập lại. Không cần Docker/SMTP/API key thật.
 
 Để kiểm tra luồng: author đăng comment → xem routing/trạng thái → moderator mở case và đọc brief → quyết định kèm lý do → author xem notification; nếu HIDDEN thì appeal → moderator UPHELD/OVERTURNED. Một author khác có thể report nội dung đang PUBLISHED. Với model thật, kết quả hold/publish theo thresholds, không mặc định mọi câu thử đều có kết quả như demo.
+
+### Tương tác bài viết và giao diện thraeds
+
+Giao diện có Dành cho bạn, Tìm kiếm, Hoạt động, Trang cá nhân và thư viện Đã lưu/Đã thích/Đã đăng lại. Không có tin nhắn, insights, ghost posts, archive, feed tùy chỉnh hoặc cột widget bên phải.
+
+- Tim lưu yêu thích; dấu trang lưu riêng cho tài khoản; nút đăng lại tạo một mục công khai trong bảng tin, giữ liên kết với bài gốc. Bấm lại để bỏ tương tác.
+- Các tương tác dùng PUT/DELETE để retry không tạo bản ghi trùng. Trạng thái nằm trong DB và được tải lại khi đăng nhập/reload. Bài bị ẩn không xuất hiện trong bảng tin, tìm kiếm, danh sách lưu hay repost; liên kết chia sẻ cũng không mở được.
+- Tìm kiếm chạy trên nội dung đã xuất bản. Chia sẻ sao chép liên kết mở chi tiết bài viết sau đăng nhập.
+- Migration **005** thêm `comment_saves` và `comment_reposts`; giữ nguyên dữ liệu hiện có. Backup trước khi chạy `scripts/init_db.py`; PostgreSQL cần áp lại grants bằng bước init. Worker không có quyền đọc hai bảng tương tác mới.
+
+Kiểm tra: `python -m pytest -q tests/test_social.py tests/test_workflows.py tests/test_account_migration.py`. Runner `scripts/test_accounts_e2e.py` có hai bài browser trên API/DB thật, gồm đăng ký/đăng nhập và thao tác thích/lưu/repost qua reload; dùng dữ liệu tạm và không gọi LLM thật.
 
 ## 5. Cấu trúc mã nguồn và kiểm thử
 

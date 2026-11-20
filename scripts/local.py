@@ -115,7 +115,6 @@ def main():
             ],
         )
         launch("dispatcher", [sys.executable, "-m", "backend.dispatcher"])
-        launch("account-mailer", [sys.executable, "-m", "backend.account_mail"])
         import shutil
 
         npm = shutil.which("npm.cmd" if os.name == "nt" else "npm")

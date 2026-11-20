@@ -93,7 +93,7 @@ test('owner can paginate and open an older hidden comment directly from a notifi
   );
   await page.route('**/api/comments/old-hidden', (route) => route.fulfill({ json: oldComment }));
   await page.goto('/');
-  await page.getByRole('button', { name: 'Bình luận của tôi', exact: true }).click();
+  await page.getByRole('button', { name: 'Trang cá nhân', exact: true }).click();
   await expect(page.getByText('Recent comment 49', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Trang sau', exact: true }).click();
   await expect(page.getByText(oldComment.text, { exact: true })).toBeVisible();

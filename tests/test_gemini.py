@@ -71,6 +71,8 @@ def test_gemini_authenticated_structured_brief(gemini):
     payload = json.loads(request.content)
     assert json.loads(payload["contents"][0]["parts"][0]["text"]) == snapshot
     assert payload["generationConfig"]["responseMimeType"] == "application/json"
+    clauses = payload["generationConfig"]["responseSchema"]["properties"]["matched_policy_clauses"]
+    assert "ORIGINAL COMMENT" in clauses["items"]["properties"]["quote"]["description"]
     assert "thinkingConfig" not in payload["generationConfig"]
 
 

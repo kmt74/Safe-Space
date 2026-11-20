@@ -15,7 +15,6 @@ TOPOLOGIES = {
     "integration": ("test.yml",),
     "pg-races": ("test.yml", "pg-races.yml"),
     "transformer": ("postgres.yml", "ml.yml"),
-    "mail": ("mail.yml",),
 }
 
 

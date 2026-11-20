@@ -48,6 +48,8 @@ def test_worker_cannot_select_sensitive_tables():
         "decisions",
         "audit",
         "notifications",
+        "comment_saves",
+        "comment_reposts",
     ):
         with pytest.raises(psycopg.errors.InsufficientPrivilege):
             execute_as(WORKER_URL, f"SELECT 1 FROM {table} WHERE false")
@@ -113,3 +115,12 @@ def test_owner_can_run_migrations_and_ddl():
     )
     execute_as(OWNER_URL, "CREATE TABLE public.role_owner_probe (id integer)")
     execute_as(OWNER_URL, "DROP TABLE public.role_owner_probe")
+
+
+def test_api_can_manage_social_actions_without_granting_worker_access():
+    for table in ("comment_saves", "comment_reposts"):
+        execute_as(
+            API_URL,
+            f"INSERT INTO {table} (id,comment_id,user_id,created) SELECT '', '', '', 0 WHERE false",
+        )
+        execute_as(API_URL, f"DELETE FROM {table} WHERE false")

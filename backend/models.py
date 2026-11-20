@@ -28,8 +28,8 @@ class User(Base):
     name: Mapped[str] = mapped_column(String(80))
     password_hash: Mapped[str] = mapped_column(Text)
     role: Mapped[str] = mapped_column(String(20), default="author")
-    # Accounts provisioned by an administrator and pre-004 accounts are trusted.
-    # Public registration explicitly sets this false when verification is required.
+    # Retained for schema compatibility with existing databases.
+    # Registration and login no longer require email verification.
     email_verified: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
 
 
@@ -79,6 +79,9 @@ class Comment(Base):
     __table_args__ = (UniqueConstraint("author_id", "idempotency_key"),)
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
     author_id: Mapped[str] = mapped_column(ForeignKey("users.id"))
+    parent_id: Mapped[str | None] = mapped_column(
+        ForeignKey("comments.id", name="fk_comments_parent"), nullable=True, index=True
+    )
     text: Mapped[str] = mapped_column(Text)
     status: Mapped[str] = mapped_column(String(32), default="PENDING_ANALYSIS", index=True)
     content_version: Mapped[int] = mapped_column(Integer, default=1)
@@ -197,6 +200,24 @@ class Notification(Base):
 class CommentLike(Base):
     __tablename__ = "comment_likes"
     __table_args__ = (UniqueConstraint("comment_id", "user_id", name="uq_comment_user_like"),)
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    comment_id: Mapped[str] = mapped_column(ForeignKey("comments.id"), index=True)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), index=True)
+    created: Mapped[float] = mapped_column(Float, default=time.time)
+
+
+class CommentSave(Base):
+    __tablename__ = "comment_saves"
+    __table_args__ = (UniqueConstraint("comment_id", "user_id", name="uq_saved_comment_user"),)
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    comment_id: Mapped[str] = mapped_column(ForeignKey("comments.id"), index=True)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), index=True)
+    created: Mapped[float] = mapped_column(Float, default=time.time)
+
+
+class CommentRepost(Base):
+    __tablename__ = "comment_reposts"
+    __table_args__ = (UniqueConstraint("comment_id", "user_id", name="uq_reposted_comment_user"),)
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
     comment_id: Mapped[str] = mapped_column(ForeignKey("comments.id"), index=True)
     user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), index=True)

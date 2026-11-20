@@ -1,22 +1,10 @@
-"""Loopback-only API + SMTP inbox for the opt-in account E2E runner.
+"""Loopback API with a fresh DB for registration/login browser tests."""
 
-This helper runs only when explicitly invoked. Its DB and credentials are
-provided by scripts/test_accounts_e2e.py; it never sends mail externally.
-"""
-
+import os
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-
-import json
-import os
-import socketserver
-import threading
-import time
-from email import policy
-from email.parser import BytesParser
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 
 def main():
@@ -24,61 +12,70 @@ def main():
     from alembic import command
     from alembic.config import Config
 
-    from backend.account_mail import deliver_pending
     from backend.seed import seed
 
     command.upgrade(Config("config/alembic.ini"), "head")
     seed()
-    messages = []
-    lock = threading.Lock()
+    from backend import services
+    from backend.auth import password_hash
+    from backend.db import Session
+    from backend.models import Comment, User
+    from backend.releases import fingerprint
+    from backend.schemas import LABELS
 
-    class SMTP(socketserver.StreamRequestHandler):
-        def handle(self):
-            self.wfile.write(b"220 test-inbox\r\n")
-            while line := self.rfile.readline():
-                cmd = line.upper().split(b" ", 1)[0].strip()
-                if cmd in (b"EHLO", b"HELO", b"MAIL", b"RCPT", b"RSET", b"NOOP"):
-                    self.wfile.write(b"250 OK\r\n")
-                elif cmd == b"DATA":
-                    self.wfile.write(b"354 End with dot\r\n")
-                    chunks = []
-                    while (part := self.rfile.readline()) not in (b".\r\n", b""):
-                        chunks.append(part)
-                    message = BytesParser(policy=policy.default).parsebytes(b"".join(chunks))
-                    with lock:
-                        messages.append({"to": message["To"], "body": message.get_content()})
-                    self.wfile.write(b"250 accepted\r\n")
-                elif cmd == b"QUIT":
-                    self.wfile.write(b"221 bye\r\n")
-                    break
-                else:
-                    self.wfile.write(b"500 unknown\r\n")
+    class BrowserML:
+        """Deterministic ML boundary for browser tests; API and SQLite stay real."""
 
-    class Inbox(BaseHTTPRequestHandler):
-        def log_message(self, *args):
+        def __init__(self, *args, **kwargs):
             pass
 
-        def do_GET(self):
-            with lock:
-                data = list(messages)
-            payload = json.dumps(data if self.path == "/messages" else {"status": "ok"}).encode()
-            self.send_response(200)
-            self.send_header("Content-Type", "application/json")
-            self.send_header("Content-Length", str(len(payload)))
-            self.end_headers()
-            self.wfile.write(payload)
+        def __enter__(self):
+            return self
 
-    smtp = socketserver.ThreadingTCPServer(("127.0.0.1", int(os.environ["SMTP_PORT"])), SMTP)
-    inbox = ThreadingHTTPServer(("127.0.0.1", int(os.environ["ACCOUNT_TEST_INBOX_PORT"])), Inbox)
-    for server in (smtp, inbox):
-        threading.Thread(target=server.serve_forever, daemon=True).start()
+        def __exit__(self, *args):
+            pass
 
-    def mail_loop():
-        while True:
-            deliver_pending()
-            time.sleep(0.2)
+        def post(self, url, json, **kwargs):
+            import httpx
 
-    threading.Thread(target=mail_loop, daemon=True).start()
+            config = services.release_config()
+            scores = {label: 0.03 for label in LABELS}
+            if "idiot" in json["text"].lower():
+                scores["insult"] = 0.9
+            return httpx.Response(
+                200,
+                json={
+                    "scores": scores,
+                    "model_version": config["model_version"],
+                    "threshold_version": config["threshold_version"],
+                    "release_id": fingerprint(config),
+                    "content_version": json["content_version"],
+                    "inference_ms": 1.0,
+                    "mode": "demo",
+                },
+                request=httpx.Request("POST", url),
+            )
+
+    services.httpx.Client = BrowserML
+
+    with Session() as db:
+        author = User(
+            name="Social Fixture",
+            email="social-fixture@example.test",
+            password_hash=password_hash("FixturePassword42!"),
+            role="author",
+        )
+        db.add(author)
+        db.flush()
+        db.add(
+            Comment(
+                author_id=author.id,
+                text="A thoughtful conversation starts with listening to each other.",
+                status="PUBLISHED",
+                idempotency_key="social-browser-fixture",
+            )
+        )
+        db.commit()
     uvicorn.run(
         "backend.api:app",
         host="127.0.0.1",
