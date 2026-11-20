@@ -21,3 +21,6 @@ backups/
 playwright-report/
 test-results/
 *.tsbuildinfo
+
+model_zips/
+*.zip
