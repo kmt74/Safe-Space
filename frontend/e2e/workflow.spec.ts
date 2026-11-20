@@ -25,8 +25,10 @@ test('moderator reviews a real saved case, brief loads, and UI adapts to mobile'
     .getByLabel('Mật khẩu', { exact: true })
     .fill(process.env.DEMO_PASSWORD || 'LocalDemo-ChangeMe42!');
   await page.getByRole('button', { name: 'Đăng nhập', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Tổng quan', exact: true })).toBeVisible();
-  await page.getByRole('button', { name: 'Tổng quan', exact: true }).click();
+  await expect(
+    page.getByRole('button', { name: 'Tổng quan kiểm duyệt', exact: true }),
+  ).toBeVisible();
+  await page.getByRole('button', { name: 'Tổng quan kiểm duyệt', exact: true }).click();
   await page.screenshot({ path: '../logs/ui-dashboard.png', fullPage: true });
   await page.getByRole('button', { name: /^Kiểm duyệt/ }).click();
   await page.getByLabel('Tìm case').fill(String(id));

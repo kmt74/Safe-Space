@@ -1,20 +1,5 @@
 # Standalone HTTPS deployment with PostgreSQL and persistent volumes on ONE host.
 name: safespace-production
-x-account-environment: &account-environment
-  EMAIL_VERIFICATION_REQUIRED: ${EMAIL_VERIFICATION_REQUIRED:-false}
-  PUBLIC_APP_URL: https://${PUBLIC_DOMAIN:?Set PUBLIC_DOMAIN}
-  ACCOUNT_TOKEN_SECRET: ${ACCOUNT_TOKEN_SECRET:-}
-  MAIL_BACKEND: ${MAIL_BACKEND:-disabled}
-  SMTP_HOST: ${SMTP_HOST:-}
-  SMTP_PORT: ${SMTP_PORT:-587}
-  SMTP_USERNAME: ${SMTP_USERNAME:-}
-  SMTP_PASSWORD: ${SMTP_PASSWORD:-}
-  SMTP_SECURITY: ${SMTP_SECURITY:-starttls}
-  SMTP_TIMEOUT_SECONDS: ${SMTP_TIMEOUT_SECONDS:-10}
-  VERIFICATION_TOKEN_SECONDS: ${VERIFICATION_TOKEN_SECONDS:-86400}
-  RESET_TOKEN_SECONDS: ${RESET_TOKEN_SECONDS:-1800}
-  ACCOUNT_EMAIL_COOLDOWN_SECONDS: ${ACCOUNT_EMAIL_COOLDOWN_SECONDS:-60}
-  SMTP_FROM: ${SMTP_FROM:-SafeSpace <noreply@example.com>}
 x-app: &app
   build:
     context: ../..
@@ -110,8 +95,7 @@ services:
   api:
     <<: *app
     environment:
-      <<: [*environment, *account-environment]
-      SMTP_PASSWORD: ''
+      <<: *environment
     # Only the private web proxy can reach this port; it overwrites forwarded headers.
     command: ['uvicorn', 'backend.api:app', '--host', '0.0.0.0', '--port', '8000', '--proxy-headers', '--forwarded-allow-ips', '*']
     depends_on:
@@ -132,13 +116,6 @@ services:
     depends_on:
       init: {condition: service_completed_successfully}
       redis: {condition: service_healthy}
-  account-mailer:
-    <<: *app
-    environment:
-      <<: [*environment, *account-environment]
-    command: ['python', '-m', 'backend.account_mail']
-    depends_on:
-      init: {condition: service_completed_successfully}
   dispatcher:
     <<: *app
     command: ['python', '-m', 'backend.dispatcher']

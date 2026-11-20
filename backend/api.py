@@ -8,28 +8,27 @@ from fastapi import Depends, FastAPI, Header, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from langdetect import DetectorFactory, LangDetectException, detect_langs
-from sqlalchemy import func, select, update
+from sqlalchemy import and_, func, literal, or_, select, union_all, update
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
-from .account_mail import email_enabled
-from .account_mail import validate_settings as validate_account_settings
 from .accounts import router as accounts_router
 from .auth import admin, current_user, current_user_optional, moderator
 from .config import settings
 from .db import get_db
 from .models import (
-    AccountEmail,
     Appeal,
     Audit,
     BriefJob,
     Comment,
     CommentLike,
+    CommentRepost,
     Decision,
     Notification,
     Policy,
     Prediction,
     Report,
     ReviewCase,
+    User,
     uid,
 )
 from .schemas import Decide, PolicyInput, Reason, Submit
@@ -46,8 +45,11 @@ from .services import (
     ensure_case,
     make_job,
     notify,
+    public_comment,
+    public_comments,
     release_config,
 )
+from .social import router as social_router
 
 DetectorFactory.seed = 0
 log = logging.getLogger(__name__)
@@ -55,7 +57,6 @@ log = logging.getLogger(__name__)
 
 @asynccontextmanager
 async def lifespan(app):
-    validate_account_settings()
     if settings.app_env == "production" and (
         not settings.cookie_secure
         or settings.demo_seed
@@ -79,12 +80,13 @@ async def lifespan(app):
 
 app = FastAPI(title="SafeSpace API", version="1.0.0", lifespan=lifespan)
 app.include_router(accounts_router)
+app.include_router(social_router)
 origins = [s.strip() for s in settings.allowed_origins.split(",")]
 app.add_middleware(
     CORSMiddleware,
     allow_origins=origins,
     allow_credentials=True,
-    allow_methods=["GET", "POST", "PUT"],
+    allow_methods=["GET", "POST", "PUT", "DELETE"],
     allow_headers=["Content-Type", "Idempotency-Key"],
 )
 limits = defaultdict(deque)
@@ -151,23 +153,74 @@ def health(db=Depends(get_db)):
         "llm_provider": settings.llm_provider,
         "job_mode": settings.job_mode,
         "registration_enabled": settings.registration_enabled,
-        "email_verification_required": settings.email_verification_required,
-        "account_email_enabled": email_enabled(),
     }
 
 
 @app.get("/api/comments")
-def feed(offset: int = 0, u=Depends(current_user_optional), db=Depends(get_db)):
-    comments = list(
-        db.scalars(
-            select(Comment)
-            .where(Comment.status == "PUBLISHED")
-            .order_by(Comment.created.desc())
-            .offset(max(0, offset))
+def feed(
+    offset: int = Query(0, ge=0),
+    q: str = Query("", max_length=200),
+    u=Depends(current_user_optional),
+    db=Depends(get_db),
+):
+    original = select(
+        Comment.id.label("comment_id"),
+        Comment.id.label("activity_id"),
+        Comment.created.label("activity_created"),
+        literal(None).label("reposter_id"),
+    ).where(public_comments(), Comment.parent_id.is_(None))
+    shared = (
+        select(
+            Comment.id.label("comment_id"),
+            CommentRepost.id.label("activity_id"),
+            CommentRepost.created.label("activity_created"),
+            CommentRepost.user_id.label("reposter_id"),
+        )
+        .join(CommentRepost, CommentRepost.comment_id == Comment.id)
+        .where(public_comments())
+    )
+    if q.strip():
+        original = original.where(Comment.text.icontains(q.strip(), autoescape=True))
+        shared = shared.where(Comment.text.icontains(q.strip(), autoescape=True))
+    timeline = union_all(original, shared).subquery()
+    ranked = select(
+        timeline,
+        func.row_number()
+        .over(
+            partition_by=timeline.c.comment_id,
+            order_by=(timeline.c.activity_created.desc(), timeline.c.activity_id),
+        )
+        .label("position"),
+    ).subquery()
+    activities = (
+        db.execute(
+            select(ranked)
+            .where(ranked.c.position == 1)
+            .order_by(ranked.c.activity_created.desc(), ranked.c.comment_id)
+            .offset(offset)
             .limit(50)
         )
+        .mappings()
+        .all()
     )
-    return comments_view(db, comments, full=False, user_id=u.id if u else None)
+    ids = {row["comment_id"] for row in activities}
+    comments = list(db.scalars(select(Comment).where(Comment.id.in_(ids)))) if ids else []
+    views = {view["id"]: view for view in comments_view(db, comments, user_id=u.id if u else None)}
+    reposter_ids = {row["reposter_id"] for row in activities if row["reposter_id"]}
+    names = (
+        dict(db.execute(select(User.id, User.name).where(User.id.in_(reposter_ids))).all())
+        if reposter_ids
+        else {}
+    )
+    return [
+        {
+            **views[row["comment_id"]],
+            "feed_key": row["comment_id"],
+            "reposted_by": names.get(row["reposter_id"]),
+            "reposted_at": row["activity_created"] if row["reposter_id"] else None,
+        }
+        for row in activities
+    ]
 
 
 @app.get("/api/comments/mine")
@@ -176,29 +229,62 @@ def mine(
     limit: int = Query(50, ge=1, le=100),
     status: str | None = None,
     q: str = Query("", max_length=200),
+    include_reposts: bool = False,
     u=Depends(current_user),
     db=Depends(get_db),
 ):
-    query = select(Comment).where(Comment.author_id == u.id)
+    query = (
+        select(Comment, CommentRepost)
+        .outerjoin(
+            CommentRepost,
+            and_(CommentRepost.comment_id == Comment.id, CommentRepost.user_id == u.id),
+        )
+        .where(
+            or_(
+                and_(Comment.author_id == u.id, Comment.status != "DELETED"),
+                and_(CommentRepost.id.is_not(None), public_comments())
+                if include_reposts
+                else False,
+            )
+        )
+    )
     if status:
         query = query.where(Comment.status == status)
     if q:
         query = query.where(Comment.text.icontains(q, autoescape=True))
-    comments = list(
-        db.scalars(query.order_by(Comment.created.desc(), Comment.id).offset(offset).limit(limit))
+    order = (
+        func.coalesce(CommentRepost.created, Comment.created)
+        if include_reposts
+        else Comment.created
     )
-    return comments_view(db, comments, full=True, user_id=u.id)
+    rows = db.execute(query.order_by(order.desc(), Comment.id).offset(offset).limit(limit)).all()
+    views = comments_view(db, [c for c, repost in rows], user_id=u.id)
+    return [
+        {
+            **(comment_view(db, c, full=True, user_id=u.id) if c.author_id == u.id else view),
+            "feed_key": c.id,
+            "reposted_by": u.name if include_reposts and repost else None,
+            "reposted_at": repost.created if include_reposts and repost else None,
+        }
+        for view, (c, repost) in zip(views, rows)
+    ]
 
 
 @app.get("/api/comments/favorites")
-def favorites(u=Depends(current_user), db=Depends(get_db)):
+def favorites(
+    offset: int = Query(0, ge=0),
+    limit: int = Query(50, ge=1, le=100),
+    u=Depends(current_user),
+    db=Depends(get_db),
+):
     comments = list(
         db.scalars(
             select(Comment)
             .join(CommentLike, Comment.id == CommentLike.comment_id)
-            .where(CommentLike.user_id == u.id, Comment.status == "PUBLISHED")
-            .order_by(CommentLike.created.desc())
-            .limit(100)
+            .where(CommentLike.user_id == u.id, public_comments())
+            .order_by(CommentLike.created.desc(), CommentLike.id)
+            .offset(offset)
+            .limit(limit)
         )
     )
     return comments_view(db, comments, full=False, user_id=u.id)
@@ -207,16 +293,14 @@ def favorites(u=Depends(current_user), db=Depends(get_db)):
 @app.get("/api/comments/{comment_id}")
 def own_comment(comment_id: str, u=Depends(current_user), db=Depends(get_db)):
     c = db.get(Comment, comment_id)
-    if not c or c.author_id != u.id:
+    if not c or c.author_id != u.id or c.status == "DELETED":
         raise HTTPException(404, "Không tìm thấy bình luận của bạn.")
     return comment_view(db, c, True, user_id=u.id)
 
 
 @app.post("/api/comments/{comment_id}/like")
 def toggle_like(comment_id: str, u=Depends(current_user), db=Depends(get_db)):
-    c = db.get(Comment, comment_id)
-    if not c or c.status != "PUBLISHED":
-        raise HTTPException(404, "Không tìm thấy bình luận.")
+    public_comment(db, comment_id)
     existing = db.scalar(
         select(CommentLike).where(CommentLike.comment_id == comment_id, CommentLike.user_id == u.id)
     )
@@ -263,10 +347,16 @@ def submit(
         select(Comment).where(Comment.author_id == u.id, Comment.idempotency_key == idempotency_key)
     )
     if c:
-        if c.text != text:
+        if c.status == "DELETED":
+            raise HTTPException(410, "Nội dung này đã được bạn xóa.")
+        if c.text != text or c.parent_id != data.parent_id:
             raise HTTPException(409, "Idempotency key đã dùng cho nội dung khác.")
-        return comment_view(db, c, True)
-    c = Comment(author_id=u.id, text=text, idempotency_key=idempotency_key)
+        return comment_view(db, c, True, user_id=u.id)
+    if data.parent_id:
+        public_comment(db, data.parent_id)
+    c = Comment(
+        author_id=u.id, text=text, parent_id=data.parent_id, idempotency_key=idempotency_key
+    )
     db.add(c)
     try:
         db.flush()
@@ -280,14 +370,16 @@ def submit(
             )
         )
         if c:
-            if c.text == text:
-                return comment_view(db, c, True)
+            if c.status == "DELETED":
+                raise HTTPException(410, "Nội dung này đã được bạn xóa.")
+            if c.text == text and c.parent_id == data.parent_id:
+                return comment_view(db, c, True, user_id=u.id)
             raise HTTPException(409, "Idempotency key đã dùng cho nội dung khác.")
         raise
     analyze(c.id)
     db.expire_all()
     c = db.get(Comment, c.id)
-    return comment_view(db, c, True)
+    return comment_view(db, c, True, user_id=u.id)
 
 
 @app.post("/api/comments/{comment_id}/report")
@@ -595,7 +687,11 @@ def notifications(
     u=Depends(current_user),
     db=Depends(get_db),
 ):
-    query = select(Notification).where(Notification.user_id == u.id)
+    query = (
+        select(Notification)
+        .join(Comment, Comment.id == Notification.comment_id)
+        .where(Notification.user_id == u.id, Comment.status != "DELETED")
+    )
     if unread:
         query = query.where(Notification.read == 0)
     return [
@@ -656,7 +752,13 @@ def audit_log(
 
 @app.get("/api/stats")
 def stats(u=Depends(moderator), db=Depends(get_db)):
-    counts = dict(db.execute(select(Comment.status, func.count()).group_by(Comment.status)).all())
+    counts = dict(
+        db.execute(
+            select(Comment.status, func.count())
+            .where(Comment.status != "DELETED")
+            .group_by(Comment.status)
+        ).all()
+    )
     timings = list(db.scalars(select(Prediction.duration_ms).order_by(Prediction.id).limit(10000)))
     timings.sort()
     return {
@@ -683,9 +785,6 @@ def operations(u=Depends(admin), db=Depends(get_db)):
             BriefJob.status.in_(["QUEUED", "RETRY", "RUNNING"])
         )
     )
-    mail_counts = dict(
-        db.execute(select(AccountEmail.status, func.count()).group_by(AccountEmail.status)).all()
-    )
     return {
         "jobs": jobs,
         "oldest_active_job_seconds": round(now - oldest, 1) if oldest else None,
@@ -697,5 +796,4 @@ def operations(u=Depends(admin), db=Depends(get_db)):
             .select_from(BriefJob)
             .where(BriefJob.status == "RUNNING", BriefJob.updated < now - 120)
         ),
-        "account_emails": mail_counts,
     }

@@ -1,98 +1,276 @@
-import { test, expect, APIRequestContext } from '@playwright/test';
+import { test, expect } from '@playwright/test';
 
 test.skip(
   process.env.ACCOUNTS_REAL_E2E !== '1',
-  'Use scripts/test_accounts_e2e.py for an isolated API/SMTP inbox',
+  'Use scripts/test_accounts_e2e.py for an isolated API and DB',
 );
 
-async function emailToken(request: APIRequestContext, email: string, kind: string) {
-  let token = '';
-  await expect
-    .poll(async () => {
-      const response = await request.get(process.env.ACCOUNT_TEST_INBOX_URL + '/messages');
-      const messages = await response.json();
-      const body =
-        messages.findLast(
-          (m: { to: string; body: string }) => m.to === email && m.body.includes('#' + kind + '='),
-        )?.body || '';
-      token = body.match(new RegExp('#' + kind + '=([A-Za-z0-9_-]+)'))?.[1] || '';
-      return token.length;
-    })
-    .toBeGreaterThan(30);
-  return token;
-}
-
-test('real registration, SMTP verification, recovery, password change and session revocation', async ({
+test('register immediately, preserve login after reload, reject wrong password and log in again', async ({
   page,
-  request,
-  browser,
 }) => {
-  test.setTimeout(120000);
   const email = `account-${Date.now()}@example.test`;
   await page.goto('/');
+  await expect(page.getByRole('button', { name: 'Quên mật khẩu?', exact: true })).toHaveCount(0);
+  await expect(
+    page.getByRole('button', { name: 'Gửi lại email xác minh', exact: true }),
+  ).toHaveCount(0);
   await page.getByRole('button', { name: 'Chưa có tài khoản? Đăng ký' }).click();
   await page.getByLabel('Họ và tên', { exact: true }).fill('Account Browser');
   await page.getByLabel('Email', { exact: true }).fill(email);
   await page.getByLabel('Mật khẩu', { exact: true }).fill('OriginalPassword42!');
   await page.getByLabel('Nhập lại mật khẩu', { exact: true }).fill('OriginalPassword42!');
   await page.getByRole('button', { name: 'Tạo tài khoản', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'Kiểm tra hộp thư' })).toBeVisible();
-  const verification = await emailToken(request, email, 'verify-email');
-  await page.goto('/#verify-email=' + verification);
-  await expect(page.getByRole('button', { name: 'Xác minh email', exact: true })).toBeVisible();
-  expect(page.url()).not.toContain(verification);
-  await page.getByRole('button', { name: 'Xác minh email', exact: true }).click();
-  await expect(page.getByRole('status')).toContainText('Email đã được xác minh');
+  await expect(page.getByRole('button', { name: 'Trang cá nhân', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Kiểm tra hộp thư' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Tài khoản và bảo mật', exact: true })).toHaveCount(
+    0,
+  );
+  await page.reload();
+  await expect(page.getByRole('button', { name: 'Trang cá nhân', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Đăng xuất', exact: true }).first().click();
   await page.getByLabel('Email', { exact: true }).fill(email);
+  await page.getByLabel('Mật khẩu', { exact: true }).fill('WrongPassword42!');
+  await page.getByRole('button', { name: 'Đăng nhập', exact: true }).click();
+  await expect(page.getByRole('alert')).toContainText('Email hoặc mật khẩu không đúng');
   await page.getByLabel('Mật khẩu', { exact: true }).fill('OriginalPassword42!');
   await page.getByRole('button', { name: 'Đăng nhập', exact: true }).click();
-  await page.getByRole('button', { name: 'Tài khoản và bảo mật', exact: true }).click();
-  await expect(page.getByText('Thiết bị hiện tại', { exact: true })).toBeVisible();
-
-  const second = await browser.newContext();
-  const other = await second.newPage();
-  try {
-    await other.goto(process.env.TEST_BASE_URL!);
-    await other.getByLabel('Email', { exact: true }).fill(email);
-    await other.getByLabel('Mật khẩu', { exact: true }).fill('OriginalPassword42!');
-    await other.getByRole('button', { name: 'Đăng nhập', exact: true }).click();
-    await expect(
-      other.getByRole('button', { name: 'Tài khoản và bảo mật', exact: true }),
-    ).toBeVisible();
-    await page.getByRole('button', { name: 'Đăng xuất thiết bị khác', exact: true }).click();
-    expect((await second.request.get(process.env.TEST_BASE_URL + '/api/auth/me')).status()).toBe(
-      401,
-    );
-  } finally {
-    await second.close();
-  }
-
-  await page.getByLabel('Mật khẩu hiện tại', { exact: true }).fill('OriginalPassword42!');
-  await page.getByLabel('Mật khẩu mới', { exact: true }).fill('ChangedPassword42!');
-  await page.getByLabel('Nhập lại mật khẩu mới', { exact: true }).fill('ChangedPassword42!');
-  await page.getByRole('button', { name: 'Đổi mật khẩu', exact: true }).click();
-  await expect(page.getByRole('status')).toContainText('Đã đổi mật khẩu');
-  // Account-wide cooldown is expected. This test advances the wait instead of disabling it.
-  await page.getByRole('button', { name: 'Quên mật khẩu?', exact: true }).click();
-  await page.getByLabel('Email', { exact: true }).fill(email);
-  await page.waitForTimeout(31000);
-  await page.getByRole('button', { name: 'Gửi liên kết khôi phục', exact: true }).click();
-  const reset = await emailToken(request, email, 'reset-password');
-  await page.goto('/#reset-password=' + reset);
-  await page.getByLabel('Mật khẩu mới', { exact: true }).fill('RecoveredPassword42!');
-  await page.getByLabel('Nhập lại mật khẩu', { exact: true }).fill('RecoveredPassword42!');
-  await page.getByRole('button', { name: 'Lưu mật khẩu mới', exact: true }).click();
-  await expect(page.getByRole('status')).toContainText('Đã đặt lại mật khẩu');
-  await page.getByLabel('Email', { exact: true }).fill(email);
-  await page.getByLabel('Mật khẩu', { exact: true }).fill('RecoveredPassword42!');
-  await page.getByRole('button', { name: 'Đăng nhập', exact: true }).click();
-  await page.getByRole('button', { name: 'Tài khoản và bảo mật', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Trang cá nhân', exact: true })).toBeVisible();
   await page.setViewportSize({ width: 390, height: 844 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)).toBeFalsy();
   await page.screenshot({
     path: '../logs/evaluation/accounts-e2e/account-mobile.png',
     fullPage: true,
   });
-  await page.getByRole('button', { name: 'Đăng xuất tất cả thiết bị', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Đăng nhập', exact: true })).toBeVisible();
+});
+
+test('like, save and repost persist after reload and collections stay independent', async ({
+  page,
+}) => {
+  await page.goto('/');
+  const email = `social-${Date.now()}@example.test`;
+  const register = await page.request.post('/api/auth/register', {
+    data: { email, name: 'Social Browser', password: 'SocialPassword42!' },
+  });
+  expect(register.status()).toBe(201);
+  await page.reload();
+  const text = 'A thoughtful conversation starts with listening to each other.';
+  const post = () => page.locator('article').filter({ hasText: text }).first();
+  await expect(post()).toBeVisible();
+  await post().getByRole('button', { name: 'Thích', exact: true }).click();
+  await expect(page.getByRole('dialog', { name: 'Chi tiết bài viết' })).toHaveCount(0);
+  await expect(post().getByRole('button', { name: 'Bỏ thích', exact: true })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  await post().getByRole('button', { name: 'Lưu bài viết', exact: true }).click();
+  await expect(
+    post().getByRole('button', { name: 'Bỏ lưu bài viết', exact: true }),
+  ).toHaveAttribute('aria-pressed', 'true');
+  await post().getByRole('button', { name: 'Đăng lại', exact: true }).click();
+  await expect(post().getByRole('button', { name: 'Hủy đăng lại', exact: true })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  await page.reload();
+  await expect(post().getByRole('button', { name: 'Bỏ lưu bài viết', exact: true })).toBeVisible();
+  await expect(page.locator('article').filter({ hasText: text })).toHaveCount(1);
+  await expect(post().locator('.threads-repost-banner')).toContainText(
+    'Social Browser đã đăng lại',
+  );
+  const layout = await post().evaluate((card) => {
+    const banner = card.querySelector('.threads-repost-banner')!.getBoundingClientRect();
+    const avatar = card.querySelector('.threads-post-aside')!.getBoundingClientRect();
+    const body = card.querySelector('.threads-post-body')!.getBoundingClientRect();
+    return banner.bottom <= avatar.top && Math.abs(avatar.top - body.top) < 2;
+  });
+  expect(layout).toBeTruthy();
+  const saveGap = await post().evaluate((card) => {
+    const share = card.querySelector('[aria-label="Chia sẻ"]')!.getBoundingClientRect();
+    const save = card.querySelector('.threads-save-action')!.getBoundingClientRect();
+    return save.left - share.right;
+  });
+  expect(saveGap).toBeLessThan(35);
+  await page.getByRole('button', { name: 'Trang cá nhân', exact: true }).click();
+  await expect(post().locator('.threads-repost-banner')).toContainText(
+    'Social Browser đã đăng lại',
+  );
+  await post().getByRole('button', { name: 'Tùy chọn', exact: true }).click();
+  await expect(post().getByRole('button', { name: 'Xóa bài viết', exact: true })).toHaveCount(0);
+  await post().getByRole('button', { name: 'Tùy chọn', exact: true }).click();
+  await expect(post().getByRole('button', { name: 'Bỏ thích', exact: true })).toBeVisible();
+  await expect(post().getByRole('button', { name: 'Hủy đăng lại', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Đã thích', exact: true }).click();
+  await post().getByRole('button', { name: 'Bỏ thích', exact: true }).click();
+  await expect(page.getByText('Chưa có bài viết đã thích', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Đã lưu', exact: true }).click();
+  await expect(post()).toBeVisible();
+  await post().getByRole('button', { name: 'Bỏ lưu bài viết', exact: true }).click();
+  await expect(page.getByText('Chưa có bài viết đã lưu', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Đã đăng lại', exact: true }).click();
+  await post().getByRole('button', { name: 'Hủy đăng lại', exact: true }).click();
+  await expect(page.getByText('Chưa có bài viết đăng lại', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Tìm kiếm', exact: true }).click();
+  await page.getByLabel('Tìm kiếm bài viết').fill('listening');
+  await expect(post()).toBeVisible();
+  await post().locator('.threads-post-content').click();
+  const conversation = page.getByRole('dialog', { name: 'Chi tiết bài viết' });
+  await expect(conversation).toBeVisible();
+  await expect(page.locator('.conversation-overlay')).toBeVisible();
+  await expect(page.locator('.threads-reply-preview, .conversation-reply-link')).toHaveCount(0);
+  await expect(conversation.locator('.conversation-heading')).toBeVisible();
+  await expect(post()).toBeVisible();
+  await page.getByRole('button', { name: 'Đóng bài viết' }).click();
+  await expect(conversation).toHaveCount(0);
+  await expect(page.getByLabel('Tìm kiếm bài viết')).toHaveValue('listening');
+  await post().locator('.threads-post-content').hover();
+  await expect(conversation).toHaveCount(0);
+  await post().locator('.threads-post-content').click();
+  await expect(conversation).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(conversation).toHaveCount(0);
+  await post().locator('.threads-post-content').click();
+  await expect(conversation).toBeVisible();
+  await page.locator('.conversation-overlay').click({ position: { x: 3, y: 3 } });
+  await expect(conversation).toHaveCount(0);
+  await post().locator('.threads-post-content').click();
+  await expect(conversation).toBeVisible();
+  await page.goBack();
+  await expect(conversation).toHaveCount(0);
+  await page.setViewportSize({ width: 390, height: 844 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)).toBeFalsy();
+});
+
+test('owner deletes replies and posts with confirmation and restores parent context', async ({
+  page,
+}) => {
+  await page.goto('/');
+  await page.request.post('/api/auth/register', {
+    data: {
+      email: `delete-${Date.now()}@example.test`,
+      name: 'Delete Browser',
+      password: 'DeletePassword42!',
+    },
+  });
+  const response = await page.request.post('/api/comments', {
+    headers: { 'Idempotency-Key': `delete-root-${Date.now()}` },
+    data: { text: 'A friendly conversation about building our community.' },
+  });
+  const root = await response.json();
+  expect(root.status).toBe('PUBLISHED');
+  await page.goto('/?post=' + root.id);
+  const dialog = page.getByRole('dialog', { name: 'Chi tiết bài viết' });
+  await dialog
+    .getByLabel('Trả lời Delete Browser', { exact: true })
+    .fill('Thank you for starting this helpful discussion.');
+  await dialog.getByRole('button', { name: 'Gửi phản hồi', exact: true }).click();
+  const reply = dialog.locator('.conversation-reply');
+  await reply.getByRole('button', { name: 'Tùy chọn', exact: true }).click();
+  await reply.getByRole('button', { name: 'Xóa bình luận', exact: true }).click();
+  await reply.getByRole('button', { name: 'Xác nhận xóa', exact: true }).click();
+  await expect(dialog.locator('.conversation-heading')).toContainText('Phản hồi · 0');
+  await dialog
+    .getByLabel('Trả lời Delete Browser', { exact: true })
+    .fill('A second reply to this thoughtful discussion.');
+  await dialog.getByRole('button', { name: 'Gửi phản hồi', exact: true }).click();
+  await reply.getByRole('button', { name: 'Xem bài viết', exact: true }).click();
+  const focused = dialog.locator('.conversation-original article');
+  await expect(focused).toContainText('A second reply');
+  await focused.getByRole('button', { name: 'Tùy chọn', exact: true }).click();
+  await focused.getByRole('button', { name: 'Xóa bình luận', exact: true }).click();
+  await focused.getByRole('button', { name: 'Xác nhận xóa', exact: true }).click();
+  await expect(dialog.locator('article').first()).toContainText(root.text);
+  await expect(dialog.locator('.conversation-heading')).toContainText('Phản hồi · 0');
+  await dialog.getByRole('button', { name: 'Đóng bài viết', exact: true }).click();
+  await page.getByRole('button', { name: 'Trang cá nhân', exact: true }).click();
+  const post = page.locator('article').filter({ hasText: root.text });
+  await post.getByRole('button', { name: 'Tùy chọn', exact: true }).click();
+  await post.getByRole('button', { name: 'Xóa bài viết', exact: true }).click();
+  await post.getByRole('button', { name: 'Hủy', exact: true }).click();
+  await expect(post).toBeVisible();
+  await post.getByRole('button', { name: 'Tùy chọn', exact: true }).click();
+  await post.getByRole('button', { name: 'Xóa bài viết', exact: true }).click();
+  await page.setViewportSize({ width: 390, height: 844 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)).toBeFalsy();
+  await page.screenshot({ path: '../logs/evaluation/accounts-e2e/delete-confirm-mobile.png' });
+  await post.getByRole('button', { name: 'Xác nhận xóa', exact: true }).click();
+  await expect(post).toHaveCount(0);
+  await page.reload();
+  await page.getByRole('button', { name: 'Menu', exact: true }).click();
+  await page.getByRole('button', { name: 'Trang cá nhân', exact: true }).click();
+  await expect(post).toHaveCount(0);
+  expect((await page.request.get('/api/comments/public/' + root.id)).status()).toBe(404);
+});
+
+test('reply to posts and replies, restore nested context after reload, and hold toxic replies', async ({
+  page,
+}) => {
+  await page.goto('/');
+  await page.request.post('/api/auth/register', {
+    data: {
+      email: `reply-${Date.now()}@example.test`,
+      name: 'Reply Browser',
+      password: 'ReplyPassword42!',
+    },
+  });
+  const response = await page.request.post('/api/comments', {
+    headers: { 'Idempotency-Key': `root-${Date.now()}` },
+    data: { text: 'Let us discuss how to build a friendly community together.' },
+  });
+  expect(response.status()).toBe(201);
+  const root = await response.json();
+  const replyKeys: string[] = [];
+  await page.route('**/api/comments', async (route) => {
+    if (route.request().method() !== 'POST') return route.continue();
+    replyKeys.push(route.request().headers()['idempotency-key']);
+    if (replyKeys.length === 1) {
+      // Server saved it, but the browser never received the successful response.
+      await route.fetch();
+      return route.abort('failed');
+    }
+    return route.continue();
+  });
+  await page.goto('/?post=' + root.id);
+  const dialog = page.getByRole('dialog', { name: 'Chi tiết bài viết' });
+  await dialog
+    .getByLabel('Trả lời Reply Browser', { exact: true })
+    .fill('Thank you for starting this thoughtful conversation.');
+  await dialog.getByRole('button', { name: 'Gửi phản hồi', exact: true }).click();
+  await expect(dialog.getByRole('alert')).toBeVisible();
+  await expect(dialog.getByRole('button', { name: 'Gửi phản hồi', exact: true })).toBeEnabled();
+  await dialog.getByRole('button', { name: 'Gửi phản hồi', exact: true }).click();
+  expect(replyKeys[0]).toBe(replyKeys[1]);
+  const first = dialog.locator('.conversation-reply').filter({ hasText: 'Thank you for starting' });
+  await expect(first).toBeVisible();
+  await expect(dialog.locator('.conversation-heading')).toContainText('Phản hồi · 1');
+  await first.locator('.threads-post-content').click();
+  await expect(dialog.locator('.conversation-original')).toContainText('Thank you for starting');
+  await dialog
+    .getByLabel('Trả lời Reply Browser', { exact: true })
+    .fill('I agree and appreciate your helpful response.');
+  await dialog.getByRole('button', { name: 'Gửi phản hồi', exact: true }).click();
+  await expect(dialog.locator('.conversation-reply')).toContainText('I agree and appreciate');
+  await page.reload();
+  await expect(dialog.locator('.conversation-reply')).toContainText('I agree and appreciate');
+  await dialog.getByRole('button', { name: 'Quay lại', exact: true }).click();
+  await expect(dialog.locator('.conversation-heading')).toContainText('Phản hồi · 1');
+  await expect(
+    dialog
+      .locator('.conversation-reply')
+      .getByRole('button', { name: 'Xem bài viết', exact: true }),
+  ).toContainText('1');
+  await expect(dialog.locator('.conversation-reply-link')).toHaveCount(0);
+  await dialog.getByLabel('Trả lời Reply Browser', { exact: true }).fill('You are an idiot.');
+  await dialog.getByRole('button', { name: 'Gửi phản hồi', exact: true }).click();
+  await expect(
+    page.getByText('Phản hồi đang chờ kiểm duyệt. Bạn có thể theo dõi tại Trang cá nhân.', {
+      exact: true,
+    }),
+  ).toBeVisible();
+  await expect(dialog.locator('.conversation-heading')).toContainText('Phản hồi · 1');
+  await expect(dialog.getByText('You are an idiot.', { exact: true })).toHaveCount(0);
+  await page.screenshot({ path: '../logs/evaluation/accounts-e2e/replies-desktop.png' });
+  await page.setViewportSize({ width: 390, height: 844 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)).toBeFalsy();
+  expect(await dialog.evaluate((el) => el.scrollWidth > el.clientWidth)).toBeFalsy();
+  await page.screenshot({ path: '../logs/evaluation/accounts-e2e/replies-mobile.png' });
 });

@@ -1,5 +1,5 @@
 /* ============================================================
-   SafeSpace — Threads Web Dark Theme Design System
+   thraeds — Dark Theme Design System
    ============================================================ */
 
 :root {
@@ -402,9 +402,9 @@ select {
 .threads-brand-icon {
   width: 40px;
   height: 40px;
-  border-radius: 50%;
-  background: #181818;
-  border: 1px solid var(--border-subtle);
+  border-radius: 0;
+  background: transparent;
+  border: 0;
   display: grid;
   place-items: center;
   color: var(--accent-white);
@@ -572,11 +572,11 @@ select {
   color: #ff5a68;
 }
 
-/* --- MAIN WRAPPER (Center Column + Right Sidebar) --- */
+/* --- MAIN WRAPPER (Feed beside navigation) --- */
 .threads-main-wrapper {
   margin-left: 300px;
-  margin-right: 300px;
-  width: calc(100% - 600px);
+  margin-right: 0;
+  width: calc(100% - 300px);
   min-width: 0;
   min-height: 100vh;
   position: relative;
@@ -1026,26 +1026,6 @@ select {
   margin: 0;
 }
 
-/* --- 3. RIGHT SIDEBAR (Information Widgets) --- */
-.threads-right-sidebar {
-  width: 300px;
-  position: fixed;
-  top: 0;
-  right: 0;
-  bottom: 0;
-  height: 100vh;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  padding: 22px 16px 24px 16px;
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-  box-sizing: border-box;
-  background-color: var(--bg-app);
-  border-left: none;
-  z-index: 40;
-}
-
 .threads-feed-frame .threads-post-card {
   border-bottom: 1px solid #242424;
   background: transparent;
@@ -1053,147 +1033,6 @@ select {
 
 .threads-feed-frame .threads-post-card:last-child {
   border-bottom: none;
-}
-
-/* Pill Search Bar */
-.threads-search-bar-wrap {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  background-color: var(--bg-card);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-full);
-  padding: 10px 16px;
-  transition:
-    border-color 0.18s ease,
-    background-color 0.18s ease;
-}
-
-.threads-search-bar-wrap:focus-within {
-  border-color: #555555;
-  background-color: #1b1b1b;
-}
-
-.threads-search-icon {
-  color: var(--text-secondary);
-  flex-shrink: 0;
-}
-
-.threads-search-pill-input {
-  background: transparent;
-  border: none;
-  outline: none;
-  color: var(--accent-white);
-  font-size: 13.5px;
-  width: 100%;
-}
-
-.threads-search-pill-input::placeholder {
-  color: var(--text-secondary);
-}
-
-.threads-search-clear {
-  color: var(--text-muted);
-  padding: 2px;
-}
-
-/* Widget Card */
-.threads-widget-card {
-  background-color: var(--bg-card);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-xl);
-  padding: 20px;
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  transition: border-color 0.15s ease;
-}
-
-.threads-widget-card:hover {
-  border-color: #343434;
-}
-
-.threads-widget-header {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-}
-
-.threads-widget-icon-tile {
-  width: 36px;
-  height: 36px;
-  border-radius: var(--radius-sm);
-  background: #222222;
-  border: 1px solid var(--border-subtle);
-  display: grid;
-  place-items: center;
-  color: var(--accent-white);
-}
-
-.threads-widget-icon-tile.sparkles-tile {
-  color: var(--accent-purple);
-  background: rgba(191, 90, 242, 0.12);
-  border-color: rgba(191, 90, 242, 0.25);
-}
-
-.threads-widget-card h3,
-.threads-widget-card h4 {
-  font-size: 15px;
-  font-weight: 700;
-  color: var(--accent-white);
-}
-
-.threads-widget-desc {
-  font-size: 12.5px;
-  line-height: 1.6;
-  color: var(--text-secondary);
-}
-
-.threads-widget-list {
-  padding-left: 18px;
-  margin: 4px 0 8px;
-  color: var(--text-secondary);
-  font-size: 12px;
-  line-height: 1.8;
-}
-
-.threads-widget-link-btn {
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--accent-white);
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  align-self: flex-start;
-  padding: 4px 0;
-  transition: opacity 0.15s ease;
-}
-
-.threads-widget-link-btn:hover {
-  opacity: 0.8;
-}
-
-.threads-widget-card.demo-card {
-  border-color: rgba(255, 214, 10, 0.25);
-  background: rgba(255, 214, 10, 0.05);
-}
-
-.threads-demo-badge {
-  font-size: 10px;
-  font-weight: 800;
-  letter-spacing: 0.08em;
-  color: var(--accent-yellow);
-}
-
-.threads-right-footer {
-  margin-top: auto;
-  padding-top: 16px;
-  border-top: 1px solid var(--border-subtle);
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  font-size: 11px;
-  color: var(--text-muted);
 }
 
 /* ============================================================
@@ -2092,9 +1931,9 @@ select {
 .threads-logo-icon {
   width: 52px;
   height: 52px;
-  border-radius: 50%;
-  background: #222222;
-  border: 1px solid var(--border-subtle);
+  border-radius: 0;
+  background: transparent;
+  border: 0;
   display: grid;
   place-items: center;
   color: var(--accent-white);
@@ -2230,21 +2069,18 @@ select {
    8. RESPONSIVE BREAKPOINTS (Mobile & Tablet)
    ============================================================ */
 
-/* Large Desktop (> 1280px): 3 columns in full glory */
+/* Large desktop feed width */
 @media (min-width: 1280px) {
   .threads-center-column {
     max-width: 680px;
   }
 }
 
-/* Mid Desktop / Tablet (< 1120px): Right column stacks below or collapses */
+/* Mid desktop / tablet */
 @media (max-width: 1120px) {
   .threads-main-wrapper {
     margin-right: 0;
     width: calc(100% - 300px);
-  }
-  .threads-right-sidebar {
-    display: none;
   }
   .threads-center-column {
     border-right: none;
@@ -2516,5 +2352,493 @@ select {
   .account-session {
     flex-direction: column;
     align-items: stretch;
+  }
+}
+
+.thraeds-mark {
+  display: block;
+  flex-shrink: 0;
+  object-fit: contain;
+}
+
+/* thraeds: pared-back navigation and a quiet, centered conversation feed. */
+.threads-sidebar {
+  width: 260px;
+  padding: 20px 18px;
+  border-right: 0;
+}
+.threads-sidebar-top {
+  gap: 30px;
+}
+.threads-brand {
+  padding: 0 6px;
+  gap: 2px;
+}
+.threads-brand-text {
+  font-size: 31px;
+  font-style: italic;
+  letter-spacing: -1.3px;
+}
+.threads-nav-stack {
+  gap: 3px;
+}
+.threads-nav-button {
+  border-radius: 9px;
+  padding: 10px 12px;
+  font-size: 16px;
+  gap: 14px;
+  color: #ededed;
+}
+.threads-nav-button.active {
+  background: #292929;
+}
+.threads-nav-button:hover {
+  transform: none;
+}
+.threads-nav-button[data-library='true'] {
+  font-size: 15px;
+}
+.threads-nav-button:not([data-library]) + .threads-nav-button[data-library='true'] {
+  margin-top: 38px;
+  position: relative;
+}
+.threads-nav-button:not([data-library]) + .threads-nav-button[data-library='true']::before {
+  content: 'Thư viện';
+  position: absolute;
+  left: 12px;
+  top: -29px;
+  font-size: 12px;
+  font-weight: 400;
+  color: #777;
+}
+.threads-sidebar-bottom {
+  border: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.threads-user-pill {
+  background: transparent;
+  border: 0;
+  padding: 0 8px;
+}
+.threads-nav-compose-trigger {
+  margin: 0;
+  background: #f5f5f5;
+  color: #101010;
+  border: 0;
+  min-height: 46px;
+  font-size: 16px;
+}
+.threads-nav-compose-trigger:hover {
+  background: #dcdcdc;
+}
+.threads-main-wrapper {
+  margin-left: 260px;
+  margin-right: 260px;
+  width: calc(100% - 520px);
+}
+.threads-center-column {
+  max-width: 780px;
+  padding: 0 0 8px;
+}
+.threads-feed-header {
+  height: 78px;
+  border-bottom: 0;
+  padding: 0 28px;
+}
+.threads-header-title {
+  font-size: 20px;
+}
+.threads-feed-view {
+  height: auto;
+}
+.threads-feed-frame {
+  background: #101010;
+  border-color: #262626;
+  margin-top: 0;
+  min-height: 0;
+  height: auto;
+  max-height: none;
+  box-shadow: none;
+}
+.threads-quick-composer-bar {
+  background: transparent;
+  padding: 24px 28px;
+}
+.threads-avatar {
+  width: 40px;
+  height: 40px;
+}
+.threads-composer-placeholder {
+  font-size: 16px;
+  color: #777;
+}
+.threads-quick-post-pill {
+  border-radius: 13px;
+  padding: 8px 17px;
+  font-size: 14px;
+  background: transparent;
+}
+.threads-post-card {
+  display: grid;
+  grid-template-columns: 40px minmax(0, 1fr);
+  column-gap: 14px;
+  row-gap: 8px;
+  padding: 22px 28px;
+}
+.threads-post-body {
+  flex: 1;
+  min-width: 0;
+}
+.threads-author-name {
+  font-size: 15px;
+  font-weight: 650;
+}
+.threads-author-meta {
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.threads-post-time {
+  color: #777;
+  font-size: 13px;
+}
+.threads-post-content {
+  font-size: 15.5px;
+  line-height: 1.55;
+  margin-top: 3px;
+}
+.threads-post-actions {
+  gap: 14px;
+  margin-top: 12px;
+}
+.threads-action-btn {
+  color: #aaa;
+  padding: 4px 0;
+  gap: 6px;
+}
+.threads-action-btn.is-liked {
+  color: #ff3040;
+}
+.threads-action-btn.is-reposted {
+  color: #53b98d;
+}
+.threads-action-btn.is-saved {
+  color: #f5f5f5;
+}
+.threads-action-btn:disabled {
+  opacity: 0.4;
+}
+.threads-save-action {
+  margin-left: 0;
+}
+.threads-delete-confirm {
+  grid-column: 1 / -1;
+  margin-top: 8px;
+  padding: 16px;
+  border: 1px solid #633;
+  border-radius: 14px;
+  background: #211616;
+}
+.threads-delete-confirm p {
+  color: #bbb;
+  font-size: 13px;
+  line-height: 1.6;
+  margin: 8px 0 14px;
+}
+.threads-delete-confirm > div {
+  display: flex;
+  gap: 10px;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+}
+.threads-delete-button {
+  border: 0;
+  border-radius: 20px;
+  background: #da3546;
+  color: white;
+  padding: 10px 18px;
+  font-weight: 600;
+}
+.threads-repost-banner {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding-left: 54px;
+  color: #888;
+  font-size: 12px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.threads-tab-content {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+}
+.threads-post-card.is-openable {
+  cursor: pointer;
+}
+.conversation-overlay {
+  background: rgba(0, 0, 0, 0.65);
+  backdrop-filter: blur(5px);
+  -webkit-backdrop-filter: blur(5px);
+}
+.threads-conversation {
+  display: flex;
+  flex-direction: column;
+  flex: 0 1 680px;
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
+  max-height: min(86dvh, 820px);
+  background: #101010;
+  border: 1px solid #333;
+  border-radius: 22px;
+  overflow: hidden;
+  box-shadow: 0 24px 90px #0008;
+  outline: none;
+}
+.conversation-header {
+  justify-content: space-between;
+  height: 54px;
+  padding: 0 16px;
+  border-bottom: 1px solid #282828;
+  background: #101010;
+}
+.conversation-header .threads-header-title {
+  font-size: 16px;
+}
+.conversation-header-spacer {
+  width: 34px;
+}
+.conversation-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  scrollbar-width: thin;
+}
+.conversation-original > .threads-post-card {
+  padding: 22px 24px;
+}
+.conversation-original .threads-post-content {
+  font-size: 17px;
+  line-height: 1.6;
+}
+.conversation-composer {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 20px;
+  border-top: 1px solid #282828;
+}
+.conversation-composer > .threads-avatar {
+  flex-shrink: 0;
+  width: 36px;
+  height: 36px;
+}
+.conversation-editor {
+  flex: 1;
+  min-width: 0;
+}
+.conversation-composer textarea {
+  display: block;
+  width: 100%;
+  min-height: 40px;
+  max-height: 160px;
+  box-sizing: border-box;
+  resize: none;
+  background: transparent;
+  color: #eee;
+  border: 0;
+  border-radius: 0;
+  padding: 9px 0;
+  font: inherit;
+  font-size: 14px;
+  line-height: 1.5;
+}
+.conversation-composer textarea:focus {
+  outline: 0;
+}
+.conversation-submit {
+  flex-shrink: 0;
+  color: #eee;
+}
+.conversation-submit:disabled {
+  color: #555;
+}
+.conversation-heading {
+  padding: 12px 24px;
+  border-bottom: 1px solid #282828;
+  color: #999;
+  font-size: 13px;
+  font-weight: 500;
+}
+.conversation-note,
+.conversation-error {
+  padding: 22px 24px;
+  color: #999;
+  font-size: 14px;
+}
+.conversation-error {
+  color: #ff8c8c;
+}
+.conversation-error button {
+  margin-left: 8px;
+}
+.conversation-reply {
+  border-bottom: 1px solid #282828;
+}
+.conversation-reply:last-child {
+  border-bottom: 0;
+}
+.conversation-reply .threads-post-card {
+  border-bottom: 0;
+  padding: 20px 24px;
+}
+@media (max-width: 700px) {
+  .conversation-overlay {
+    padding: 12px;
+  }
+  .threads-conversation {
+    max-height: 92dvh;
+    border-radius: 20px;
+  }
+  .conversation-original > .threads-post-card,
+  .conversation-reply .threads-post-card {
+    padding: 18px 16px;
+  }
+  .conversation-composer {
+    padding: 12px 16px;
+    gap: 10px;
+  }
+  .conversation-heading,
+  .conversation-note,
+  .conversation-error {
+    padding-left: 16px;
+    padding-right: 16px;
+  }
+}
+.thraeds-search-field {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 13px 18px;
+  margin-bottom: 16px;
+  background: #1b1b1b;
+  border: 1px solid #282828;
+  border-radius: 16px;
+  color: #888;
+}
+.thraeds-search-field input {
+  border: 0;
+  outline: 0;
+  background: transparent;
+  width: 100%;
+}
+.thraeds-profile-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 22px 8px 30px;
+}
+.thraeds-profile-header h1 {
+  font-size: 25px;
+}
+.thraeds-profile-header p {
+  margin-top: 6px;
+  color: #999;
+}
+.thraeds-profile-header .threads-avatar {
+  width: 65px;
+  height: 65px;
+  font-size: 26px;
+}
+@media (max-width: 1120px) {
+  .threads-main-wrapper {
+    margin-left: 260px;
+    margin-right: 0;
+    width: calc(100% - 260px);
+  }
+  .threads-center-column {
+    padding: 0 20px 8px;
+  }
+}
+@media (min-width: 701px) and (max-width: 900px) {
+  .threads-sidebar {
+    width: 76px;
+    padding: 20px 10px;
+  }
+  .threads-main-wrapper {
+    margin-left: 76px;
+    width: calc(100% - 76px);
+  }
+  .threads-brand {
+    padding: 6px;
+  }
+  .threads-nav-button {
+    padding: 12px;
+    justify-content: center;
+  }
+  .threads-nav-button[data-library='true']::before {
+    display: none;
+  }
+  .threads-nav-compose-trigger {
+    width: 44px;
+    min-height: 44px;
+  }
+}
+@media (max-width: 700px) {
+  .threads-sidebar {
+    width: 260px;
+    padding: 22px 16px;
+  }
+  .threads-main-wrapper {
+    margin: 0;
+    width: 100%;
+  }
+  .threads-center-column {
+    padding: 0;
+  }
+  .threads-feed-header {
+    height: 60px;
+    padding: 0 16px;
+  }
+  .threads-header-title {
+    font-size: 18px;
+  }
+  .threads-feed-frame {
+    border-left: 0;
+    border-right: 0;
+    border-radius: 20px 20px 0 0;
+    margin-bottom: 0;
+  }
+  .threads-quick-composer-bar {
+    padding: 18px 16px;
+  }
+  .threads-post-card {
+    padding: 18px 16px;
+    column-gap: 10px;
+  }
+  .threads-post-content {
+    font-size: 14px;
+  }
+  .threads-post-actions {
+    gap: 14px;
+  }
+  .threads-repost-banner {
+    padding-left: 50px;
+  }
+  .thraeds-search-field {
+    margin: 0 12px 14px;
+  }
+  .thraeds-profile-header {
+    padding: 18px 18px 24px;
   }
 }

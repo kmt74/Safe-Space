@@ -1,11 +1,10 @@
-"""Run browser account tests with a fresh DB and local SMTP inbox, no Docker/keys.
+"""Run browser account tests with a fresh DB, no Docker/keys.
 
 Requires frontend npm ci and an installed Playwright browser. All processes and
 temporary DBs belong to this runner; existing local application services stay intact.
 """
 
 import os
-import secrets
 import shutil
 import socket
 import subprocess
@@ -66,7 +65,7 @@ def stop(process):
 
 
 def main():
-    for port in (18100, 15173, 18125, 18126):
+    for port in (18100, 15173):
         with socket.socket() as sock:
             sock.bind(("127.0.0.1", port))  # Fail rather than touch another listener.
     npm = shutil.which("npm.cmd" if os.name == "nt" else "npm")
@@ -89,25 +88,13 @@ def main():
             "COOKIE_SECURE": "false",
             "RATE_LIMIT_BACKEND": "memory",
             "REGISTRATION_ENABLED": "true",
-            "EMAIL_VERIFICATION_REQUIRED": "true",
-            "MAIL_BACKEND": "smtp",
-            "SMTP_HOST": "127.0.0.1",
-            "SMTP_PORT": "18126",
-            "SMTP_SECURITY": "none",
-            "SMTP_USERNAME": "",
-            "SMTP_PASSWORD": "",
-            "ACCOUNT_TOKEN_SECRET": secrets.token_urlsafe(48),
             "GEMINI_API_KEY": "",
             "ANTHROPIC_API_KEY": "",
-            "ACCOUNT_EMAIL_COOLDOWN_SECONDS": "30",
-            "PUBLIC_APP_URL": "http://127.0.0.1:15173",
             "ALLOWED_ORIGINS": "http://127.0.0.1:15173",
             "ACCOUNT_TEST_API_PORT": "18100",
-            "ACCOUNT_TEST_INBOX_PORT": "18125",
             "SAFESPACE_API_PROXY_TARGET": "http://127.0.0.1:18100",
             "TEST_BASE_URL": "http://127.0.0.1:15173",
             "ACCOUNTS_REAL_E2E": "1",
-            "ACCOUNT_TEST_INBOX_URL": "http://127.0.0.1:18125",
         }
 
         def npm_command(*args):

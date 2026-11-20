@@ -42,8 +42,8 @@ def current_user(request: Request, db=Depends(get_db)):
     if not session or session.expires < time.time():
         raise HTTPException(401, "Vui lòng đăng nhập.")
     user = db.get(User, session.user_id)
-    if not user or not user.email_verified:
-        raise HTTPException(401, "Vui lòng đăng nhập bằng tài khoản đã xác minh.")
+    if not user:
+        raise HTTPException(401, "Vui lòng đăng nhập.")
     return user
 
 
@@ -67,4 +67,4 @@ def current_user_optional(request: Request, db=Depends(get_db)):
     if not session or session.expires < time.time():
         return None
     user = db.get(User, session.user_id)
-    return user if user and user.email_verified else None
+    return user

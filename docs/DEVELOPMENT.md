@@ -39,9 +39,9 @@ docker build -t safespace-web:check frontend
 npm.cmd --prefix frontend run build
 ```
 
-`check_compose.py` dùng cấu hình giả, không đọc `.env`/SMTP credential thật, không gọi Docker daemon hay khởi động container. Nó kiểm tra 7 topology, đường dẫn build/mount và việc service private không publish cổng production.
+`check_compose.py` dùng cấu hình giả, không đọc `.env`/credential thật, không gọi Docker daemon hay khởi động container. Nó kiểm tra 6 topology, đường dẫn build/mount và việc service private không publish cổng production.
 
-CI trong `.github/workflows/ci.yml` chạy lint/format, unit tests, 8 PostgreSQL role tests trên DB tạm, build frontend, browser mock, account E2E với API/DB/SMTP local thật, và build/smoke image. CI không tự deploy. Integration/race/fault PostgreSQL, SMTP TLS/domain, HTTPS, restore/reboot và chất lượng nghiệp vụ vẫn cần chạy trên môi trường nghiệm thu riêng; các test skip không được tính là PASS.
+CI trong `.github/workflows/ci.yml` chạy lint/format, unit tests, 8 PostgreSQL role tests trên DB tạm, build frontend, browser mock, account E2E với API/DB local thật, và build/smoke image. CI không tự deploy. Integration/race/fault PostgreSQL, domain/HTTPS, restore/reboot và chất lượng nghiệp vụ vẫn cần chạy trên môi trường nghiệm thu riêng; các test skip không được tính là PASS.
 
 ## Báo cáo và dữ liệu sinh ra
 

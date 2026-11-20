@@ -4,34 +4,31 @@ Chạy các lệnh dưới đây từ **thư mục gốc repo**. File `.env` v�
 
 | File trong `deploy/compose/` | Dùng khi nào |
 | --- | --- |
-| `sqlite.yml` | Chạy local với DB `data/safespace.db`, Redis/Celery, API, web và mailer |
+| `sqlite.yml` | Chạy local với DB `data/safespace.db`, Redis/Celery, API, web |
 | `postgres.yml` | Kiểm thử/vận hành local với PostgreSQL và ba role DB |
-| `production.yml` | Triển khai public: PostgreSQL, Redis/Celery, API, web, mailer và Caddy HTTPS |
+| `production.yml` | Triển khai public: PostgreSQL, Redis/Celery, API, web và Caddy HTTPS |
 | `test.yml` | Integration test cô lập với SQLite, Redis và AI mock; không dùng DB/API key ứng dụng |
 | `pg-races.yml` | Ghép với `test.yml` để chạy race tests trên PostgreSQL cô lập |
-| `mail.yml` | Hộp thư Mailpit local để thử xác minh email/reset password |
 | `ml.yml` | Ghép với `postgres.yml` để chọn ML image target `transformer`; chỉ dùng khi runtime/bundle tương thích |
 
 ## Chạy local
 
 ```powershell
 docker compose --env-file .env -f deploy/compose/sqlite.yml up --build -d
-docker compose --env-file .env -f deploy/compose/sqlite.yml logs --tail 100 api account-mailer
+docker compose --env-file .env -f deploy/compose/sqlite.yml logs --tail 100 api dispatcher
 docker compose --env-file .env -f deploy/compose/sqlite.yml down
 ```
 
 Web: http://localhost:8080. API: http://localhost:8000/docs. Stack PostgreSQL local thay `sqlite.yml` bằng `postgres.yml`, cần bốn mật khẩu DB trong `.env`. Hai stack dùng cùng cổng, nên dừng stack đang chạy trước khi đổi môi trường. Chuyển sang PostgreSQL tạo DB riêng, không tự nhập dữ liệu từ SQLite.
 
-## Email thử và kiểm thử
+## Kiểm thử
 
 ```powershell
-docker compose -f deploy/compose/mail.yml up -d
 .\scripts\test-integration.ps1
 .\scripts\test-pg-races.ps1
 .\.venv\Scripts\python.exe scripts/test_pg_roles.py
 ```
 
-Mailpit nhận mail local, xem tại http://localhost:8025; không gửi email ra Internet. Cấu hình SMTP local trong [hướng dẫn tài khoản](../docs/OPERATIONS.md#4-tài-khoản-và-kiểm-tra-workflow).
 
 Hai runner tự chọn đúng file Compose và dọn volumes của project test riêng. Log race mới nằm tại `logs/evaluation/pg-races/<timestamp>.txt`; [bản ngày 14/11](../docs/reports/pg-races/2026-11-14.txt) được lưu riêng cùng báo cáo lịch sử.
 
@@ -54,7 +51,7 @@ docker compose --env-file /etc/safespace/production.env -f deploy/compose/produc
 docker compose --env-file /etc/safespace/production.env -f deploy/compose/production.yml up --build -d
 ```
 
-Cần host, domain/DNS, HTTPS, secret, DB passwords và SMTP thật trước khi mở đăng ký. Xem hướng dẫn vận hành/backup trong [OPERATIONS](../docs/OPERATIONS.md) và điều kiện phát hành trong [PLAN](../docs/PLAN.md). File production dùng volume PostgreSQL riêng; không ghép với cấu hình local hoặc test.
+Cần host, domain/DNS, HTTPS, secret, DB passwords trước khi mở đăng ký. Xem hướng dẫn vận hành/backup trong [OPERATIONS](../docs/OPERATIONS.md) và điều kiện phát hành trong [PLAN](../docs/PLAN.md). File production dùng volume PostgreSQL riêng; không ghép với cấu hình local hoặc test.
 
 Các đường dẫn build/bind mount mặc định đã tính từ `deploy/compose/` về repo. Nếu đặt `MODEL_BUNDLE_DIR`, dùng **đường dẫn tuyệt đối trên host**, vì đường dẫn tương đối được Compose tính từ thư mục chứa file Compose đầu tiên. Không cần `--project-directory`.
 

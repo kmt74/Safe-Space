@@ -104,11 +104,6 @@ services:
     depends_on:
       init: {condition: service_completed_successfully}
       redis: {condition: service_healthy}
-  account-mailer:
-    <<: *app
-    command: ['python', '-m', 'backend.account_mail']
-    depends_on:
-      init: {condition: service_completed_successfully}
   dispatcher:
     <<: *app
     command: ["python","-m","backend.dispatcher"]

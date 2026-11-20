@@ -32,7 +32,7 @@ GRANT UPDATE (last_sent) ON outbox TO ss_api;
 GRANT SELECT, INSERT ON audit TO ss_api;
 GRANT SELECT, INSERT ON notifications TO ss_api;
 GRANT UPDATE (read) ON notifications TO ss_api;
-GRANT SELECT, INSERT, DELETE ON comment_likes TO ss_api;
+GRANT SELECT, INSERT, DELETE ON comment_likes, comment_saves, comment_reposts TO ss_api;
 
 GRANT SELECT ON review_cases, brief_jobs TO ss_worker;
 GRANT UPDATE (status, attempts, lease, updated, result, error, model, duration_ms)

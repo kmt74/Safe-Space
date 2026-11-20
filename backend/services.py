@@ -14,6 +14,8 @@ from .models import (
     BriefJob,
     Comment,
     CommentLike,
+    CommentRepost,
+    CommentSave,
     Decision,
     Notification,
     Outbox,
@@ -311,10 +313,31 @@ def case_lock(db, case_id, expected):
     return db.get(ReviewCase, case_id)
 
 
+def public_comments():
+    """Exclude unpublished content and every descendant of an unpublished ancestor."""
+    blocked = select(Comment.id).where(Comment.status != "PUBLISHED").cte(recursive=True)
+    blocked = blocked.union_all(select(Comment.id).join(blocked, Comment.parent_id == blocked.c.id))
+    return Comment.id.not_in(select(blocked.c.id))
+
+
+def public_comment(db, comment_id):
+    c = db.scalar(select(Comment).where(Comment.id == comment_id, public_comments()))
+    if not c:
+        raise HTTPException(404, "Không tìm thấy bài viết hoặc phản hồi.")
+    return c
+
+
 def comments_view(db, comments, full=False, user_id=None):
     if not comments:
         return []
     comment_ids = [c.id for c in comments]
+    reply_counts = dict(
+        db.execute(
+            select(Comment.parent_id, func.count(Comment.id))
+            .where(Comment.parent_id.in_(comment_ids), public_comments())
+            .group_by(Comment.parent_id)
+        ).all()
+    )
     like_counts = dict(
         db.execute(
             select(CommentLike.comment_id, func.count(CommentLike.id))
@@ -331,12 +354,37 @@ def comments_view(db, comments, full=False, user_id=None):
                 )
             ).all()
         )
+    saved_ids, reposted_ids = set(), set()
+    if user_id:
+        saved_ids = set(
+            db.scalars(
+                select(CommentSave.comment_id).where(
+                    CommentSave.comment_id.in_(comment_ids), CommentSave.user_id == user_id
+                )
+            )
+        )
+        reposted_ids = set(
+            db.scalars(
+                select(CommentRepost.comment_id).where(
+                    CommentRepost.comment_id.in_(comment_ids), CommentRepost.user_id == user_id
+                )
+            )
+        )
+    repost_counts = dict(
+        db.execute(
+            select(CommentRepost.comment_id, func.count(CommentRepost.id))
+            .where(CommentRepost.comment_id.in_(comment_ids))
+            .group_by(CommentRepost.comment_id)
+        ).all()
+    )
     author_ids = list(set(c.author_id for c in comments))
     authors = {u.id: u.name for u in db.scalars(select(User).where(User.id.in_(author_ids))).all()}
     results = []
     for c in comments:
         res = {
             "id": c.id,
+            "parent_id": c.parent_id,
+            "replies_count": reply_counts.get(c.id, 0),
             "text": c.text,
             "status": c.status,
             "author": authors.get(c.author_id, "Ẩn danh"),
@@ -344,6 +392,9 @@ def comments_view(db, comments, full=False, user_id=None):
             "created": c.created,
             "likes_count": like_counts.get(c.id, 0),
             "liked_by_me": c.id in my_likes,
+            "saved_by_me": c.id in saved_ids,
+            "reposted_by_me": c.id in reposted_ids,
+            "reposts_count": repost_counts.get(c.id, 0),
         }
         if full:
             pred = db.scalar(select(Prediction).where(Prediction.comment_id == c.id))
