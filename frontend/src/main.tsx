@@ -39,6 +39,7 @@ import {
 import './style.css';
 import { AuthScreen } from './accounts';
 import { BrandMark } from './brand';
+import { decisionPresets, type DecisionAction } from './moderation';
 
 type Item = Record<string, any>;
 
@@ -702,8 +703,10 @@ function App() {
   const [text, setText] = useState('');
   const [topic, setTopic] = useState('General discussion');
   const [reason, setReason] = useState('');
+  const [reasonPreset, setReasonPreset] = useState('');
   const [search, setSearch] = useState('');
   const [queueType, setQueueType] = useState('open');
+  const [queueSort, setQueueSort] = useState('priority');
   const [modal, setModal] = useState<Item | null>(null);
   const [activePost, setActivePost] = useState<Item | null>(null);
   const [policyText, setPolicyText] = useState('');
@@ -720,6 +723,22 @@ function App() {
   const pageQuery = (key: string) => `offset=${page(key) * 50}&limit=50`;
 
   const canReview = user && ['admin', 'moderator'].includes(user.role);
+  const reasonOptions = decisionPresets(
+    selected?.policy?.clauses ?? [],
+    selected?.comment.text ?? '',
+    selected?.kind === 'appeal',
+    selected?.policy_version,
+  );
+  const selectedReason = reasonOptions.find((option) => option.id === reasonPreset);
+  const decisionReason = reason.trim();
+  const invalidDecisionReason = decisionReason.length < 5 || decisionReason.length > 2000;
+  const canDecide = (value: DecisionAction) =>
+    !invalidDecisionReason && (!reasonPreset || selectedReason?.action === value);
+
+  useEffect(() => {
+    setReasonPreset('');
+    setReason('');
+  }, [selected?.id, selected?.policy_version]);
 
   useEffect(() => {
     Promise.all([
@@ -776,6 +795,8 @@ function App() {
             pageQuery('cases') +
             '&q=' +
             encodeURIComponent(search) +
+            '&sort=' +
+            queueSort +
             (priority ? '&priority=' + priority : ''),
         ).then(setCases),
       );
@@ -807,6 +828,7 @@ function App() {
     ready,
     user?.id,
     queueType,
+    queueSort,
     pages,
     search,
     priority,
@@ -905,20 +927,18 @@ function App() {
       const result = await api('/cases/' + c.id + '/open', 'POST');
       setSelected(result);
       changePage('briefs', 0);
-      setReason('');
     });
   }
 
-  async function decide(value: string) {
+  async function decide(value: DecisionAction) {
     await action(async () => {
-      if (!selected) return;
+      if (!selected || !canDecide(value)) return;
       await api('/cases/' + selected.id + '/decision', 'POST', {
         action: value,
-        reason,
+        reason: decisionReason,
         expected_version: selected.version,
       });
       setSelected(null);
-      setReason('');
       setToast('Đã lưu quyết định và thông báo cho tác giả.');
       await refresh();
     });
@@ -965,21 +985,33 @@ function App() {
   }
 
   const navigation = [
-    { id: 'community', icon: Home, name: 'Dành cho bạn' },
-    { id: 'search', icon: Search, name: 'Tìm kiếm' },
-    { id: 'notifications', icon: Heart, name: 'Hoạt động' },
-    { id: 'mine', icon: UserRound, name: 'Trang cá nhân' },
-    { id: 'saved', icon: Bookmark, name: 'Đã lưu', library: true },
-    { id: 'favorites', icon: Heart, name: 'Đã thích', library: true },
-    { id: 'reposts', icon: Repeat2, name: 'Đã đăng lại', library: true },
+    { id: 'community', icon: Home, name: 'Dành cho bạn', group: 'main' },
+    { id: 'search', icon: Search, name: 'Tìm kiếm', group: 'main' },
+    { id: 'notifications', icon: Heart, name: 'Hoạt động', group: 'main' },
+    { id: 'mine', icon: UserRound, name: 'Trang cá nhân', group: 'main' },
+    { id: 'saved', icon: Bookmark, name: 'Đã lưu', group: 'library' },
+    { id: 'favorites', icon: Heart, name: 'Đã thích', group: 'library' },
+    { id: 'reposts', icon: Repeat2, name: 'Đã đăng lại', group: 'library' },
     ...(canReview
       ? [
-          { id: 'overview', icon: LayoutDashboard, name: 'Tổng quan kiểm duyệt' },
-          { id: 'review', icon: ShieldCheck, name: 'Kiểm duyệt' },
+          {
+            id: 'overview',
+            icon: LayoutDashboard,
+            name: 'Tổng quan kiểm duyệt',
+            group: 'moderation',
+          },
+          { id: 'review', icon: ShieldCheck, name: 'Kiểm duyệt', group: 'moderation' },
         ]
       : []),
-    { id: 'policy', icon: BookOpen, name: 'Quy tắc cộng đồng' },
-    ...(user?.role === 'admin' ? [{ id: 'audit', icon: History, name: 'Lịch sử hệ thống' }] : []),
+    {
+      id: 'policy',
+      icon: BookOpen,
+      name: 'Quy tắc cộng đồng',
+      group: canReview ? 'moderation' : 'main',
+    },
+    ...(user?.role === 'admin'
+      ? [{ id: 'audit', icon: History, name: 'Lịch sử hệ thống', group: 'moderation' }]
+      : []),
   ];
   const collections: Record<
     string,
@@ -1088,33 +1120,53 @@ function App() {
           </div>
 
           {/* Navigation Stack */}
-          <nav className="threads-nav-stack">
-            {navigation.map((n) => {
-              const Icon = n.icon;
-              const isActive = tab === n.id;
+          <div className="threads-nav-stack">
+            {[
+              { id: 'main', name: 'Điều hướng chính' },
+              { id: 'library', name: 'Thư viện' },
+              { id: 'moderation', name: 'Kiểm duyệt' },
+            ].map((group) => {
+              const items = navigation.filter((n) => n.group === group.id);
+              if (!items.length) return null;
               return (
-                <button
-                  key={n.id}
-                  data-library={'library' in n && n.library ? 'true' : undefined}
-                  aria-label={n.name}
-                  title={n.name}
-                  className={'threads-nav-button ' + (isActive ? 'active' : '')}
-                  onClick={() => nav(n.id)}
+                <nav
+                  key={group.id}
+                  className="threads-nav-group"
+                  data-group={group.id}
+                  aria-label={group.name}
                 >
-                  <div className="threads-nav-icon-wrap">
-                    <Icon size={22} strokeWidth={isActive ? 2.5 : 2} />
-                    {n.id === 'review' && stats.open_cases > 0 && (
-                      <span className="threads-nav-badge">{stats.open_cases}</span>
-                    )}
-                    {n.id === 'notifications' && notifications.some((x) => !x.read) && (
-                      <span className="threads-nav-dot" />
-                    )}
-                  </div>
-                  <span className="threads-nav-label">{n.name}</span>
-                </button>
+                  {group.id !== 'main' && (
+                    <h2 className="threads-nav-group-heading">{group.name}</h2>
+                  )}
+                  {items.map((n) => {
+                    const Icon = n.icon;
+                    const isActive = tab === n.id;
+                    return (
+                      <button
+                        key={n.id}
+                        aria-current={isActive ? 'page' : undefined}
+                        aria-label={n.name}
+                        title={n.name}
+                        className={'threads-nav-button ' + (isActive ? 'active' : '')}
+                        onClick={() => nav(n.id)}
+                      >
+                        <div className="threads-nav-icon-wrap">
+                          <Icon size={22} strokeWidth={isActive ? 2.5 : 2} />
+                          {n.id === 'review' && stats.open_cases > 0 && (
+                            <span className="threads-nav-badge">{stats.open_cases}</span>
+                          )}
+                          {n.id === 'notifications' && notifications.some((x) => !x.read) && (
+                            <span className="threads-nav-dot" />
+                          )}
+                        </div>
+                        <span className="threads-nav-label">{n.name}</span>
+                      </button>
+                    );
+                  })}
+                </nav>
               );
             })}
-          </nav>
+          </div>
         </div>
 
         {/* Left Sidebar Bottom User Section */}
@@ -1519,7 +1571,11 @@ function App() {
             {/* VIEW: REVIEW (MODERATION QUEUE & DETAIL) */}
             {tab === 'review' && canReview && (
               <div className="threads-review-view">
-                <div className="threads-hero-banner with-action">
+                <div
+                  className={
+                    'threads-hero-banner with-action' + (!selected ? ' threads-queue-header' : '')
+                  }
+                >
                   <div>
                     <span className="threads-eyebrow">HUMAN IN THE LOOP</span>
                     <h1 className="threads-hero-heading">
@@ -1528,9 +1584,28 @@ function App() {
                     <p className="threads-hero-subheading">
                       {selected
                         ? 'Đọc nguồn, kiểm tra bằng chứng và đưa ra quyết định của bạn.'
-                        : 'Ưu tiên các ca nguy cơ cao, sau đó đến các ca chờ lâu hơn.'}
+                        : queueSort === 'newest'
+                          ? 'Hiển thị các ca được tạo gần đây nhất trước.'
+                          : queueSort === 'oldest'
+                            ? 'Hiển thị các ca được tạo lâu nhất trước.'
+                            : 'Ưu tiên các ca nguy cơ cao, sau đó đến các ca chờ lâu hơn.'}
                     </p>
                   </div>
+                  {!selected && (
+                    <label className="threads-search-label threads-queue-search">
+                      <Search size={16} />
+                      <input
+                        aria-label="Tìm case"
+                        placeholder="Tìm bình luận…"
+                        value={search}
+                        maxLength={200}
+                        onChange={(e) => {
+                          setSearch(e.target.value);
+                          changePage('cases', 0);
+                        }}
+                      />
+                    </label>
+                  )}
                   {selected && (
                     <button
                       className="threads-secondary-pill"
@@ -1568,18 +1643,18 @@ function App() {
                         </button>
                       </div>
 
-                      <label className="threads-search-label">
-                        <Search size={16} />
-                        <input
-                          aria-label="Tìm case"
-                          placeholder="Tìm bình luận…"
-                          value={search}
-                          onChange={(e) => {
-                            setSearch(e.target.value);
-                            changePage('cases', 0);
-                          }}
-                        />
-                      </label>
+                      <select
+                        aria-label="Sắp xếp theo thời gian"
+                        value={queueSort}
+                        onChange={(e) => {
+                          setQueueSort(e.target.value);
+                          changePage('cases', 0);
+                        }}
+                      >
+                        <option value="priority">Ưu tiên mặc định</option>
+                        <option value="newest">Mới nhất trước</option>
+                        <option value="oldest">Cũ nhất trước</option>
+                      </select>
 
                       <select
                         aria-label="Lọc trạng thái case"
@@ -1896,23 +1971,56 @@ function App() {
                         <div className="threads-card-panel threads-decision-box">
                           <h3>Quyết định của moderator</h3>
                           <label className="threads-input-label">
-                            Lý do xử lý
+                            Lý do có sẵn
+                            <select
+                              className="threads-text-input"
+                              value={reasonPreset}
+                              onChange={(e) => {
+                                const id = e.target.value;
+                                setReasonPreset(id);
+                                setReason(
+                                  reasonOptions.find((option) => option.id === id)?.reason ?? '',
+                                );
+                              }}
+                            >
+                              <option value="">Tự viết lý do</option>
+                              {reasonOptions.map((option) => (
+                                <option key={option.id} value={option.id}>
+                                  {option.label}
+                                </option>
+                              ))}
+                            </select>
+                          </label>
+                          <label className="threads-input-label">
+                            Nội dung gửi cho tác giả
                             <textarea
                               aria-label="Lý do quyết định"
-                              className="threads-textarea"
+                              className="threads-textarea threads-decision-draft"
                               value={reason}
                               onChange={(e) => setReason(e.target.value)}
-                              placeholder="Nêu điều khoản và lý do của bạn…"
-                              minLength={5}
+                              placeholder="Tự viết lý do hoặc chọn một mẫu rồi sửa nội dung tại đây…"
+                              maxLength={2000}
                             />
+                            <span>
+                              {decisionReason.length}/2000 ký tự · Có thể sửa toàn bộ nội dung mẫu.
+                              Nội dung trong ô này sẽ được gửi cho tác giả, cần ít nhất 5 ký tự.
+                            </span>
                           </label>
+                          {selectedReason && (
+                            <p className="threads-small-muted">
+                              Với lý do này, chỉ có thể chọn: {selectedReason.actionLabel}.
+                            </p>
+                          )}
                           <div className="threads-decision-btn-row">
                             <button
                               aria-label={
                                 selected.kind === 'appeal' ? 'Chấp nhận khiếu nại' : 'Duyệt đăng'
                               }
                               className="threads-primary-pill approve-btn"
-                              disabled={busy || reason.trim().length < 5}
+                              disabled={
+                                busy ||
+                                !canDecide(selected.kind === 'appeal' ? 'OVERTURNED' : 'APPROVE')
+                              }
                               onClick={() =>
                                 void decide(selected.kind === 'appeal' ? 'OVERTURNED' : 'APPROVE')
                               }
@@ -1927,7 +2035,9 @@ function App() {
                                 selected.kind === 'appeal' ? 'Giữ quyết định ẩn' : 'Ẩn nội dung'
                               }
                               className="threads-danger-pill"
-                              disabled={busy || reason.trim().length < 5}
+                              disabled={
+                                busy || !canDecide(selected.kind === 'appeal' ? 'UPHELD' : 'HIDE')
+                              }
                               onClick={() =>
                                 void decide(selected.kind === 'appeal' ? 'UPHELD' : 'HIDE')
                               }
@@ -1939,7 +2049,7 @@ function App() {
                             </button>
                             <button
                               className="threads-secondary-pill wide-pill"
-                              disabled={busy || reason.trim().length < 5}
+                              disabled={busy || !canDecide('REQUEST_MORE_REVIEW')}
                               onClick={() => void decide('REQUEST_MORE_REVIEW')}
                             >
                               Yêu cầu xem xét thêm

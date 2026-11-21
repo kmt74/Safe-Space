@@ -3,6 +3,7 @@
    ============================================================ */
 
 :root {
+  color-scheme: dark;
   --bg-app: #101010;
   --bg-card: #181818;
   --bg-card-hover: #1f1f1f;
@@ -123,6 +124,27 @@ select {
   font-family: inherit;
   font-size: 14px;
   color: var(--text-primary);
+}
+
+select {
+  background-color: var(--bg-input);
+  cursor: pointer;
+}
+
+select option,
+select optgroup {
+  background-color: var(--bg-input);
+  color: var(--text-primary);
+}
+
+select option:checked {
+  background-color: var(--bg-elevated);
+  color: var(--accent-white);
+}
+
+select:focus-visible {
+  outline: 2px solid var(--text-dim);
+  outline-offset: 2px;
 }
 
 /* Universal Icon Button */
@@ -1660,6 +1682,37 @@ select {
   flex-wrap: wrap;
 }
 
+.threads-decision-draft {
+  min-height: 300px;
+  overflow-wrap: anywhere;
+  line-height: 1.6;
+}
+
+.threads-hero-banner.threads-queue-header {
+  align-items: flex-start;
+}
+
+.threads-queue-search {
+  flex: 0 1 280px;
+  min-width: 180px;
+  margin-left: auto;
+}
+
+.threads-queue-search input {
+  min-width: 0;
+  width: 100%;
+}
+
+@media (max-width: 700px) {
+  .threads-queue-header {
+    flex-wrap: wrap;
+  }
+  .threads-queue-search {
+    flex-basis: 100%;
+    margin-left: 0;
+  }
+}
+
 .threads-timeline-item {
   border-left: 2px solid var(--border-strong);
   padding-left: 14px;
@@ -2142,11 +2195,6 @@ select {
   padding: 0;
 }
 
-.threads-topic-select option {
-  background: #242424;
-  color: #ffffff;
-}
-
 @media (max-width: 700px) {
   .threads-sidebar {
     position: fixed;
@@ -2380,7 +2428,22 @@ select {
   letter-spacing: -1.3px;
 }
 .threads-nav-stack {
+  gap: 22px;
+}
+.threads-nav-group {
+  display: flex;
+  flex-direction: column;
   gap: 3px;
+}
+.threads-nav-group[data-group='moderation'] {
+  border-top: 1px solid var(--border-subtle);
+  padding-top: 20px;
+}
+.threads-nav-group-heading {
+  margin: 0 12px 8px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-dim);
 }
 .threads-nav-button {
   border-radius: 9px;
@@ -2395,21 +2458,8 @@ select {
 .threads-nav-button:hover {
   transform: none;
 }
-.threads-nav-button[data-library='true'] {
+.threads-nav-group[data-group='library'] .threads-nav-button {
   font-size: 15px;
-}
-.threads-nav-button:not([data-library]) + .threads-nav-button[data-library='true'] {
-  margin-top: 38px;
-  position: relative;
-}
-.threads-nav-button:not([data-library]) + .threads-nav-button[data-library='true']::before {
-  content: 'Thư viện';
-  position: absolute;
-  left: 12px;
-  top: -29px;
-  font-size: 12px;
-  font-weight: 400;
-  color: #777;
 }
 .threads-sidebar-bottom {
   border: 0;
@@ -2786,7 +2836,7 @@ select {
     padding: 12px;
     justify-content: center;
   }
-  .threads-nav-button[data-library='true']::before {
+  .threads-nav-group-heading {
     display: none;
   }
   .threads-nav-compose-trigger {
