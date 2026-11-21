@@ -17,12 +17,12 @@ const oldComment = {
   likes_count: 0,
 };
 
-async function mockApp(page: Page, moderator = false) {
+async function mockApp(page: Page, moderator: boolean | 'admin' = false) {
   await page.route('**/api/**', async (route) => {
     const path = new URL(route.request().url()).pathname;
     const data =
       path === '/api/auth/me'
-        ? { ...author, role: moderator ? 'moderator' : 'author' }
+        ? { ...author, role: moderator === 'admin' ? 'admin' : moderator ? 'moderator' : 'author' }
         : path === '/api/health'
           ? { ml_mode: 'baseline', llm_provider: 'gemini' }
           : path === '/api/policy'
@@ -149,4 +149,203 @@ test('missing policy permits manual review and old briefs remain labelled stale'
   await expect(page.getByRole('heading', { name: 'Quyết định của moderator' })).toBeVisible();
   await page.getByText(/Hết hiệu lực · STALE/).click();
   await expect(page.getByText('Previous brief summary', { exact: true })).toBeVisible();
+  await page.getByLabel('Lý do quyết định').fill('Reviewed manually without a policy.');
+  const decision = page.waitForRequest('**/api/cases/case1/decision');
+  await page.getByRole('button', { name: 'Duyệt đăng', exact: true }).click();
+  expect((await decision).postDataJSON().reason).toBe('Reviewed manually without a policy.');
+});
+
+for (const kind of ['review', 'appeal']) {
+  test(`moderation ${kind} decisions enforce preset actions and send detailed reasons`, async ({
+    page,
+  }) => {
+    await mockApp(page, 'admin');
+    const reviewCase = {
+      id: 'case1',
+      comment: oldComment,
+      status: 'UNDER_REVIEW',
+      kind,
+      version: 2,
+      priority: 2,
+      reason: 'ML flag',
+      created: 1,
+      brief: null,
+      policy_version: 1,
+      policy: {
+        clauses: [
+          { id: 'P02', title: 'Không đe dọa', text: 'Do not threaten others.', labels: ['threat'] },
+        ],
+      },
+      brief_unavailable_reason: 'POLICY_UNAVAILABLE',
+    };
+    await page.route('**/api/cases?**', (route) => route.fulfill({ json: [reviewCase] }));
+    await page.route('**/api/cases/case1/open', (route) => route.fulfill({ json: reviewCase }));
+    await page.route('**/api/cases/case1', (route) => route.fulfill({ json: reviewCase }));
+    await page.route('**/api/cases/case1/decision', (route) =>
+      route.fulfill({ json: { ...reviewCase, status: 'CLOSED' } }),
+    );
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    await page.goto('/');
+    const moderation = page.getByRole('navigation', { name: 'Kiểm duyệt', exact: true });
+    await expect(moderation.getByRole('button')).toHaveCount(4);
+    await expect(moderation.getByRole('heading', { name: 'Kiểm duyệt' })).toBeVisible();
+    const library = await page.getByRole('navigation', { name: 'Thư viện' }).boundingBox();
+    const group = await moderation.boundingBox();
+    expect(group!.y).toBeGreaterThan(library!.y + library!.height);
+    await moderation.getByRole('button', { name: 'Kiểm duyệt', exact: true }).click();
+    for (const entry of [
+      {
+        preset: 'violation:P02',
+        note: '',
+        action: kind === 'appeal' ? 'Giữ quyết định ẩn' : 'Ẩn nội dung',
+        value: kind === 'appeal' ? 'UPHELD' : 'HIDE',
+      },
+      {
+        preset: 'no_violation',
+        note: 'Đã kiểm tra ngữ cảnh.',
+        action: kind === 'appeal' ? 'Chấp nhận khiếu nại' : 'Duyệt đăng',
+        value: kind === 'appeal' ? 'OVERTURNED' : 'APPROVE',
+      },
+      {
+        preset: 'more_context',
+        note: '',
+        action: 'Yêu cầu xem xét thêm',
+        value: 'REQUEST_MORE_REVIEW',
+      },
+      {
+        preset: '',
+        note: 'Cần kiểm tra thêm thông tin từ tác giả.',
+        action: 'Yêu cầu xem xét thêm',
+        value: 'REQUEST_MORE_REVIEW',
+      },
+    ]) {
+      await page.getByRole('button', { name: 'Mở case', exact: true }).click();
+      const preset = page.getByLabel('Lý do có sẵn');
+      const note = page.getByLabel('Lý do quyết định');
+      await expect(preset).toHaveValue('');
+      await expect(note).toHaveValue('');
+      await expect(page.getByRole('button', { name: entry.action, exact: true })).toBeDisabled();
+      await preset.selectOption(entry.preset);
+      const draft = [await note.inputValue(), entry.note].filter(Boolean).join('\n\n');
+      await note.fill(draft);
+      const buttons = page.locator('.threads-decision-btn-row button');
+      if (entry.preset) {
+        for (const button of await buttons.all()) {
+          if (
+            (await button.getAttribute('aria-label')) === entry.action ||
+            (await button.innerText()) === entry.action
+          ) {
+            await expect(button).toBeEnabled();
+          } else {
+            await expect(button).toBeDisabled();
+          }
+        }
+        // Removing a template's text must not allow sending an empty reason.
+        await note.fill('');
+        await expect(page.locator('.threads-decision-btn-row button:enabled')).toHaveCount(0);
+        await note.fill(draft);
+      } else {
+        await expect(page.locator('.threads-decision-btn-row button:enabled')).toHaveCount(3);
+      }
+      const preview = await note.inputValue();
+      if (entry.preset) {
+        expect(preview.length).toBeGreaterThan(300);
+        expect(preview).toContain(oldComment.text);
+        expect(preview).toContain('phiên bản 1');
+      }
+      if (entry.preset === 'violation:P02') {
+        expect(preview).toContain('Do not threaten others.');
+        expect(preview).toContain('đe dọa gây tổn hại');
+      }
+      if (entry.note) expect(preview).toContain(entry.note);
+      // Editing the actual message must keep the action restriction and be sent verbatim.
+      const edited = `Đã đối chiếu ngữ cảnh cụ thể của bình luận.\n\n${preview}`;
+      await note.fill(edited);
+      await expect(page.locator('.threads-decision-btn-row button:enabled')).toHaveCount(
+        entry.preset ? 1 : 3,
+      );
+      if (entry.preset === 'violation:P02' && kind === 'review') {
+        await page.screenshot({
+          path: '../logs/moderation-desktop.png',
+          fullPage: true,
+          animations: 'disabled',
+        });
+        await page.setViewportSize({ width: 390, height: 844 });
+        await expect(preset).toBeVisible();
+        expect(
+          await page.evaluate(() => document.documentElement.scrollWidth > innerWidth),
+        ).toBeFalsy();
+        await page.screenshot({
+          path: '../logs/moderation-mobile.png',
+          fullPage: true,
+          animations: 'disabled',
+        });
+        await page.setViewportSize({ width: 1440, height: 1000 });
+      }
+      const decision = page.waitForRequest('**/api/cases/case1/decision');
+      await page.getByRole('button', { name: entry.action, exact: true }).click();
+      expect((await decision).postDataJSON()).toEqual({
+        action: entry.value,
+        reason: edited,
+        expected_version: 2,
+      });
+      await expect(page.getByRole('status')).toContainText('Đã lưu quyết định');
+    }
+  });
+}
+
+test('queue search sits above filters and time sorting preserves filters and resets pagination', async ({
+  page,
+}) => {
+  await mockApp(page, true);
+  await page.route('**/api/cases?**', (route) =>
+    route.fulfill({
+      json: Array.from({ length: 50 }, (_, i) => ({
+        id: `case-${i}`,
+        comment: { ...oldComment, text: `Queue comment ${i}` },
+        status: 'OPEN',
+        kind: 'review',
+        priority: 2,
+        created: i,
+      })),
+    }),
+  );
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Kiểm duyệt', exact: true }).click();
+  const search = page.getByLabel('Tìm case');
+  const time = page.getByLabel('Sắp xếp theo thời gian');
+  const searchBox = await search.boundingBox();
+  const timeBox = await time.boundingBox();
+  expect(searchBox!.y).toBeLessThan(timeBox!.y);
+  const heading = await page.getByRole('heading', { name: 'Hàng đợi kiểm duyệt' }).boundingBox();
+  expect(searchBox!.x).toBeGreaterThan(heading!.x);
+  await page.getByLabel('Lọc ưu tiên').selectOption('2');
+  await search.fill('Queue');
+  await expect(page.getByRole('button', { name: 'Trang sau', exact: true })).toBeEnabled();
+  const next = page.waitForRequest(
+    (req) =>
+      req.url().includes('/api/cases?') && new URL(req.url()).searchParams.get('offset') === '50',
+  );
+  await page.getByRole('button', { name: 'Trang sau', exact: true }).click();
+  await next;
+  for (const sort of ['newest', 'oldest', 'priority']) {
+    const request = page.waitForRequest(
+      (req) =>
+        req.url().includes('/api/cases?') && new URL(req.url()).searchParams.get('sort') === sort,
+    );
+    await time.selectOption(sort);
+    const params = new URL((await request).url()).searchParams;
+    expect(params.get('offset')).toBe('0');
+    expect(params.get('q')).toBe('Queue');
+    expect(params.get('priority')).toBe('2');
+  }
+  await page.locator('.threads-queue-header').scrollIntoViewIfNeeded();
+  await page.screenshot({ path: '../logs/queue-desktop.png', animations: 'disabled' });
+  await page.setViewportSize({ width: 390, height: 844 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)).toBeFalsy();
+  await expect(search).toBeVisible();
+  await expect(time).toBeVisible();
+  await page.locator('.threads-queue-header').scrollIntoViewIfNeeded();
+  await page.screenshot({ path: '../logs/queue-mobile.png', animations: 'disabled' });
 });

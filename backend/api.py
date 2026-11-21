@@ -457,6 +457,7 @@ def cases(
     offset: int = Query(0, ge=0),
     limit: int = Query(50, ge=1, le=100),
     priority: int | None = Query(None, ge=1, le=3),
+    sort: Literal["priority", "newest", "oldest"] = "priority",
     q: str = Query("", max_length=200),
     u=Depends(moderator),
     db=Depends(get_db),
@@ -476,13 +477,13 @@ def cases(
             Comment.text.icontains(q, autoescape=True)
             | ReviewCase.reason.icontains(q, autoescape=True)
         )
+    ordering = {
+        "priority": (ReviewCase.priority.desc(), ReviewCase.created, ReviewCase.id),
+        "newest": (ReviewCase.created.desc(), ReviewCase.id),
+        "oldest": (ReviewCase.created, ReviewCase.id),
+    }[sort]
     return [
-        case_view(db, c)
-        for c in db.scalars(
-            query.order_by(ReviewCase.priority.desc(), ReviewCase.created, ReviewCase.id)
-            .offset(offset)
-            .limit(limit)
-        )
+        case_view(db, c) for c in db.scalars(query.order_by(*ordering).offset(offset).limit(limit))
     ]
 
 
