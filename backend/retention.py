@@ -123,9 +123,7 @@ def apply_retention(db, now=None, batch_size=BATCH_SIZE):
             case_ids = list(
                 db.scalars(select(ReviewCase.id).where(ReviewCase.comment_id == comment_id))
             )
-            cases = list(
-                db.scalars(select(ReviewCase).where(ReviewCase.comment_id == comment_id))
-            )
+            cases = list(db.scalars(select(ReviewCase).where(ReviewCase.comment_id == comment_id)))
             for case in cases:
                 case.reason = REDACTED_TEXT
                 case_text_redacted += 1
@@ -166,8 +164,7 @@ def apply_retention(db, now=None, batch_size=BATCH_SIZE):
                 snapshot["metadata"] = metadata
                 context = dict(snapshot.get("review_context") or {})
                 context["reports"] = [
-                    {**report, "reason": REDACTED_TEXT}
-                    for report in context.get("reports", [])
+                    {**report, "reason": REDACTED_TEXT} for report in context.get("reports", [])
                 ]
                 appeal_context = context.get("appeal")
                 if isinstance(appeal_context, dict):
