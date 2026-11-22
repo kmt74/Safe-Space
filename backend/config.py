@@ -1,3 +1,4 @@
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -12,6 +13,14 @@ class Settings(BaseSettings):
     ml_service_token: str = "development-only-token"
     ml_mode: str = "demo"
     model_dir: str = "./artifacts/current"
+    ml_fallback_enabled: bool = False
+    ml_fallback_model_dir: str = "./artifacts/current"
+    ml_circuit_failures: int = Field(3, ge=1, le=100)
+    ml_circuit_cooldown_seconds: float = Field(20, ge=1, le=300)
+    ml_analysis_retry_enabled: bool = True
+    ml_analysis_max_retries: int = Field(3, ge=0, le=5)
+    ml_analysis_retry_seconds: float = Field(30, ge=1, le=600)
+    ml_rules_shadow_enabled: bool = True
     llm_provider: str = "demo"
     anthropic_api_key: str = ""
     anthropic_model: str = ""

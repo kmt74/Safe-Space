@@ -17,6 +17,14 @@ x-app: &app
     ML_MODE: ${ML_MODE:-baseline}
     ML_SERVICE_TOKEN: ${ML_SERVICE_TOKEN:?Set a random token of at least 32 characters}
     MODEL_DIR: /models
+    ML_FALLBACK_ENABLED: ${ML_FALLBACK_ENABLED:-false}
+    ML_FALLBACK_MODEL_DIR: /fallback-models
+    ML_CIRCUIT_FAILURES: ${ML_CIRCUIT_FAILURES:-3}
+    ML_CIRCUIT_COOLDOWN_SECONDS: ${ML_CIRCUIT_COOLDOWN_SECONDS:-20}
+    ML_ANALYSIS_RETRY_ENABLED: ${ML_ANALYSIS_RETRY_ENABLED:-true}
+    ML_ANALYSIS_MAX_RETRIES: ${ML_ANALYSIS_MAX_RETRIES:-3}
+    ML_ANALYSIS_RETRY_SECONDS: ${ML_ANALYSIS_RETRY_SECONDS:-30}
+    ML_RULES_SHADOW_ENABLED: ${ML_RULES_SHADOW_ENABLED:-true}
     LLM_PROVIDER: gemini
     GEMINI_MODEL: ${GEMINI_MODEL:?Select your accessible Gemini model}
     ALLOWED_ORIGINS: https://${PUBLIC_DOMAIN:?Set PUBLIC_DOMAIN to your hostname}
@@ -27,6 +35,7 @@ x-app: &app
     JOB_MAX_ATTEMPTS: ${JOB_MAX_ATTEMPTS:-3}
   volumes:
     - ${MODEL_BUNDLE_DIR:-../../artifacts/current}:/models:ro
+    - ${FALLBACK_MODEL_BUNDLE_DIR:-../../artifacts/current}:/fallback-models:ro
   restart: unless-stopped
   logging: &logging
     driver: json-file
@@ -75,7 +84,11 @@ services:
       ML_MODE: ${ML_MODE:-baseline}
       ML_SERVICE_TOKEN: ${ML_SERVICE_TOKEN:?Set ML_SERVICE_TOKEN}
       MODEL_DIR: /models
-    volumes: ['${MODEL_BUNDLE_DIR:-../../artifacts/current}:/models:ro']
+      ML_FALLBACK_ENABLED: ${ML_FALLBACK_ENABLED:-false}
+      ML_FALLBACK_MODEL_DIR: /fallback-models
+    volumes:
+      - ${MODEL_BUNDLE_DIR:-../../artifacts/current}:/models:ro
+      - ${FALLBACK_MODEL_BUNDLE_DIR:-../../artifacts/current}:/fallback-models:ro
     command: ['uvicorn', 'ml_service.app:app', '--host', '0.0.0.0', '--port', '8001']
     healthcheck:
       test: ['CMD', 'python', '-c', "import urllib.request; urllib.request.urlopen('http://localhost:8001/health')"]

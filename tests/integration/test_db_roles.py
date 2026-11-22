@@ -63,7 +63,11 @@ def test_worker_can_select_allowed_tables_and_update_jobs():
 
 
 def test_api_can_update_comment_status_but_not_content():
-    execute_as(API_URL, "UPDATE comments SET status = status WHERE false")
+    execute_as(
+        API_URL,
+        "UPDATE comments SET status = status, analysis_attempts = analysis_attempts, "
+        "analysis_next_attempt = analysis_next_attempt WHERE false",
+    )
     with pytest.raises(psycopg.errors.InsufficientPrivilege):
         execute_as(API_URL, "UPDATE comments SET text = text WHERE false")
 

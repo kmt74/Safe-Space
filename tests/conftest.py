@@ -8,6 +8,7 @@ os.environ["DATABASE_URL"] = "sqlite:///" + str(
 os.environ["WORKER_DATABASE_URL"] = ""
 os.environ["DEMO_SEED"] = "false"
 os.environ["ML_MODE"] = "demo"
+os.environ["ML_FALLBACK_ENABLED"] = "false"
 os.environ["LLM_PROVIDER"] = "demo"
 os.environ["APP_ENV"] = "development"
 os.environ["COOKIE_SECURE"] = "false"
@@ -17,6 +18,7 @@ from fastapi.testclient import TestClient
 from backend import services
 from backend.api import app, limits
 from backend.auth import password_hash
+from backend.circuit import primary_circuit
 from backend.db import Base, Session, engine
 from backend.models import Policy, User
 from backend.schemas import LABELS
@@ -68,6 +70,7 @@ def isolated(monkeypatch):
     Base.metadata.drop_all(engine)
     Base.metadata.create_all(engine)
     limits.clear()
+    primary_circuit.reset()
     FakeML.error = False
     with Session() as db:
         db.add(Policy(name="Policy v1", clauses=CLAUSES))

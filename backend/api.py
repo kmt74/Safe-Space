@@ -13,8 +13,10 @@ from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
 from .accounts import router as accounts_router
 from .auth import admin, current_user, current_user_optional, moderator
+from .circuit import primary_circuit
 from .config import settings
 from .db import get_db
+from .fallback import fallback_status, verify_runtime
 from .models import (
     Appeal,
     Audit,
@@ -74,7 +76,8 @@ async def lifespan(app):
         or any(not o.strip().startswith("https://") for o in settings.allowed_origins.split(","))
     ):
         raise RuntimeError("Production requires HTTPS origins and the shared Redis rate limiter.")
-    release_config()  # Verify once per process. Changing a bundle requires restarting API and ML.
+    primary_circuit.reset()
+    verify_runtime(release_config)  # Warm both paths; bundles are pinned until restart.
     yield
 
 
@@ -150,6 +153,8 @@ def health(db=Depends(get_db)):
     return {
         "status": "ok",
         "ml_mode": settings.ml_mode,
+        "ml_fallback": fallback_status(),
+        "ml_circuit": primary_circuit.snapshot(),
         "llm_provider": settings.llm_provider,
         "job_mode": settings.job_mode,
         "registration_enabled": settings.registration_enabled,
@@ -792,6 +797,13 @@ def operations(u=Depends(admin), db=Depends(get_db)):
         "pending_analysis": db.scalar(
             select(func.count()).select_from(Comment).where(Comment.status == "PENDING_ANALYSIS")
         ),
+        "deferred_analysis": db.scalar(
+            select(func.count())
+            .select_from(Comment)
+            .where(Comment.status == "PENDING_ANALYSIS", Comment.analysis_next_attempt > 0)
+        ),
+        "ml_fallback": fallback_status(),
+        "ml_circuit": primary_circuit.snapshot(),
         "expired_worker_leases": db.scalar(
             select(func.count())
             .select_from(BriefJob)

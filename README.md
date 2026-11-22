@@ -76,6 +76,32 @@ Thay token mẫu bằng giá trị ngẫu nhiên của bạn, dùng cùng token 
 
 `LLM_PROVIDER=demo` chỉ tạo brief minh họa, không gọi dịch vụ bên ngoài. Dùng Gemini thật: đặt `LLM_PROVIDER=gemini`, điền `GEMINI_API_KEY` và chọn `GEMINI_MODEL` khả dụng với tài khoản. Anthropic dùng `LLM_PROVIDER=anthropic`, `ANTHROPIC_API_KEY`, `ANTHROPIC_MODEL`.
 
+Với MiniLM/Transformers (`ML_MODE=distilbert`), có thể bật TF-IDF dự phòng:
+
+```dotenv
+ML_FALLBACK_ENABLED=true
+ML_FALLBACK_MODEL_DIR=./artifacts/current
+```
+
+Khởi động lại API và ML sau khi đổi cấu hình. API nạp sẵn và chạy thử bundle TF-IDF đã kiểm checksum ngay khi khởi động. Khi model chính không tải được, suy luận lỗi hoặc mất kết nối/timeout, API dùng TF-IDF ngay trong tiến trình của mình, với **model version và thresholds của TF-IDF**. Prediction lưu điểm và phiên bản thực tế; audit `COMMENT_ROUTED` có `fallback_used`, `primary_error` và số lượt phân tích.
+
+Khi bật fallback, circuit breaker tạm ngừng gọi model chính sau ba lượt phân tích lỗi vận hành liên tiếp. Sau 20 giây, một yêu cầu được thử lại model chính; những yêu cầu khác tiếp tục dùng TF-IDF. Circuit có trạng thái riêng trong từng tiến trình API. Đầu vào bị ML từ chối (HTTP 422) và lỗi xác thực/quyền (401/403) không được chuyển model để bỏ qua lỗi.
+
+Nếu model chính gặp lỗi tạm thời và TF-IDF cũng không dùng được, nội dung giữ ở `PENDING_ANALYSIS`, chưa công khai và chưa mở ca cho mod. Dispatcher thử lại tối đa ba lần, cách nhau 30, 60 và 120 giây; lịch và số lượt được lưu trong DB để tiếp tục sau khi khởi động lại. Hết lượt vẫn lỗi thì chuyển `UNANALYZED` cho mod. Lỗi chính sách/cấu hình hoặc đầu vào không hợp lệ vẫn chuyển xem xét thủ công ngay. Nội dung đã xóa hoặc đã được xử lý không bị tự đăng lại. Các tham số mặc định:
+
+```dotenv
+ML_CIRCUIT_FAILURES=3
+ML_CIRCUIT_COOLDOWN_SECONDS=20
+ML_ANALYSIS_RETRY_ENABLED=true
+ML_ANALYSIS_MAX_RETRIES=3
+ML_ANALYSIS_RETRY_SECONDS=30
+ML_RULES_SHADOW_ENABLED=true
+```
+
+Rule phát hiện một số mẫu đe dọa/xúc phạm và đánh dấu ngữ cảnh trích dẫn/phủ định, nhưng **chỉ ghi nhận** trong audit `rules_shadow`, không quyết định đăng/giữ bài. `/api/health` hiển thị `ml_fallback.ready` của chính API và `ml_circuit`; `/api/ops` dành cho admin có thêm số nội dung đang chờ thử lại. Migration `007` bổ sung hai cột phục hồi vào bảng bình luận; sao lưu DB cũ trước khi nâng cấp và duy trì dispatcher để chạy các lượt thử lại.
+
+Docker production/PostgreSQL dùng `FALLBACK_MODEL_BUNDLE_DIR` để chỉ bundle TF-IDF trên host; container tự dùng `/fallback-models`. Bundle chính và dự phòng phải ở thư mục riêng, không copy đè khi đang chạy. Khi model chính lỗi khởi động nhưng TF-IDF dùng được, ML health trả HTTP 200 với `status=degraded`, `primary_available=false` và `fallback_available=true`; `/predict` của ML vẫn báo lỗi model chính để API thực hiện fallback. Health 200 lúc này chỉ báo hệ thống có đường dự phòng, không chứng minh MiniLM đang suy luận được.
+
 Không đưa `.env`, key hoặc mật khẩu thật vào Git; không đặt secret trong biến `VITE_*` vì frontend được gửi xuống trình duyệt.
 
 ### 3. Khởi động và dừng
@@ -214,6 +240,16 @@ Windows có thể đặt `$env:PLAYWRIGHT_CHANNEL='msedge'` để dùng Edge đ�
 ```
 
 Các runner này cần Docker và dọn tài nguyên của project test riêng. Pytest mặc định loại nhóm `integration`; PG role tests không có DSN sẽ bị skip. Không tính test skip là đã xác minh. CI thực hiện lint/format, unit, role tests, build frontend, browser tests và build/smoke image: xem [.github/workflows/ci.yml](.github/workflows/ci.yml).
+
+### Đánh giá ngưỡng fallback và rule
+
+Khi có hai CSV tương ứng với checksum trong `evaluation/data_protocol.json`, chạy từ root:
+
+```powershell
+.\.venv\Scripts\python.exe scripts/evaluate_fallback.py --validation data/clean/clean/validation.csv --test data/clean/clean/test.csv --output logs/evaluation/fallback-strategy
+```
+
+Công cụ chọn ngưỡng trên validation, lưu đề xuất trước khi đọc test độc lập, rồi báo recall, tỷ lệ chuyển review và tác động bổ sung của rule. Chỉ dùng lệnh trên khi các file dữ liệu có đúng tại những đường dẫn đó. Báo cáo không tự thay ngưỡng hoặc artifact; không điều chỉnh ngưỡng theo kết quả test. Bộ đề xuất chỉ được đánh dấu đạt khi cả hai tập vượt các tiêu chí chất lượng và không giảm recall so với baseline.
 
 ## Cấu trúc thư mục
 
