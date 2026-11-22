@@ -16,7 +16,7 @@ GRANT UPDATE (status, attempts, next_attempt, lease, lease_until, error) ON acco
 GRANT SELECT, INSERT ON policies TO ss_api;
 GRANT UPDATE (name) ON policies TO ss_api;
 GRANT SELECT, INSERT ON comments TO ss_api;
-GRANT UPDATE (status, analysis_attempts, analysis_next_attempt) ON comments TO ss_api;
+GRANT UPDATE (status, deleted_at, analysis_attempts, analysis_next_attempt) ON comments TO ss_api;
 GRANT SELECT, INSERT ON predictions TO ss_api;
 GRANT SELECT, INSERT ON review_cases TO ss_api;
 GRANT UPDATE (status, kind, reason, priority, version, context_version, policy_version, assigned_to)

@@ -1,5 +1,6 @@
 """Durable social actions; saved lists are private and reposts stay moderated."""
 
+import time
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
@@ -26,7 +27,7 @@ def delete_own_content(comment_id: str, u=Depends(current_user), db=Depends(get_
     changed = db.execute(
         update(Comment)
         .where(Comment.id == comment_id, Comment.author_id == u.id, Comment.status != "DELETED")
-        .values(status="DELETED")
+        .values(status="DELETED", deleted_at=time.time())
     ).rowcount
     if changed:
         # Analysis may have created a case while this request waited for the comment row.
