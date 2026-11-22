@@ -15,6 +15,8 @@ TOPOLOGIES = {
     "integration": ("test.yml",),
     "pg-races": ("test.yml", "pg-races.yml"),
     "transformer": ("postgres.yml", "ml.yml"),
+    "demo": ("production.yml", "ml.yml", "demo.yml"),
+    "vercel-backend": ("production.yml", "ml.yml", "demo.yml", "vercel.yml"),
 }
 
 
@@ -46,6 +48,8 @@ def main():
     )
     for name, files in TOPOLOGIES.items():
         command = ["docker", "compose", "--env-file", os.devnull]
+        if name in ("demo", "vercel-backend"):
+            command.extend(["--profile", "*"])
         for file in files:
             command.extend(["-f", str(COMPOSE / file)])
         command.extend(["config", "--no-env-resolution", "--format", "json"])
@@ -74,6 +78,20 @@ def main():
                 env = configuration["services"][service].get("environment", {})
                 if env.get("SMTP_PASSWORD") or env.get("ACCOUNT_TOKEN_SECRET"):
                     raise ValueError(f"production/{service}: unexpected account credentials")
+        if name in ("demo", "vercel-backend"):
+            services = configuration["services"]
+            for service, spec in services.items():
+                for port in spec.get("ports", []):
+                    if service != "edge" and (
+                        service != "web" or port.get("host_ip") != "127.0.0.1"
+                    ):
+                        raise ValueError(f"demo/{service}: unexpected public origin port")
+            if "custom-domain" not in services["edge"].get("profiles", []):
+                raise ValueError("demo: Caddy must be disabled without a custom domain")
+            if services["tunnel"].get("restart") != "no":
+                raise ValueError("demo: a new tunnel URL must be reconciled by the launcher")
+            if services["ml"]["build"]["target"] != "transformer":
+                raise ValueError("demo: MiniLM requires the transformer runtime")
         print(f"{name}: valid configuration and build/mount paths")
 
 

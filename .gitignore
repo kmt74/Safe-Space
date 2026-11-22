@@ -18,6 +18,7 @@ artifacts/*
 logs/
 backups/
 .local-pids.json
+.vercel/
 playwright-report/
 test-results/
 *.tsbuildinfo
