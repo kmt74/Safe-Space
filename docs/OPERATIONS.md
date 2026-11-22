@@ -273,6 +273,19 @@ docker compose --env-file .env -f deploy/compose/postgres.yml exec -T postgres p
 
 Sau restore, cấu hình một stack khôi phục trỏ tới `safespace_restore`, rồi chạy role checks và smoke test. Giữ bản dump ngoài host production; không coi volume hoặc bản backup cùng ổ đĩa là backup off-site.
 
+### Chính sách retention dữ liệu
+
+Lệnh dưới đây là one-shot, cần chạy trong maintenance window sau khi backup đã xác minh. Trên PostgreSQL, chạy qua service `init` dùng role `ss_owner`; không cấp quyền purge cho API hoặc worker. Trên SQLite, `init` truy cập file DB qua bind mount.
+
+```powershell
+docker compose --env-file .env -f deploy/compose/sqlite.yml run --rm --no-deps init python -m backend.retention
+docker compose --env-file /etc/safespace/production.env -p safespace-production -f deploy/compose/production.yml run --rm --no-deps init python -m backend.retention
+```
+
+Build image từ source có migration `008` trước khi gọi lệnh. Trên PostgreSQL, service `init` dùng role `ss_owner`; không chạy bằng API/worker role. Lệnh xóa session hết hạn và account email/token hết hạn; với comment đã ở trạng thái `DELETED` ít nhất 30 ngày, thay nội dung tự do trong comment/case/report/appeal/decision/notification/audit/brief bằng nhãn redacted, xóa kết quả brief có thể trích nội dung, nhưng giữ cấu trúc case/decision; xóa audit cũ hơn 365 ngày. Kết quả chỉ in số lượng bản ghi, không in dữ liệu người dùng. Migration `008` ghi `deleted_at`; comment `DELETED` cũ được tính thời hạn từ lúc migration, không bị purge ngay.
+
+Đây chưa phải lịch tự chạy hằng ngày. Task 10 cần thiết lập scheduler, backup mã hóa ngoài host, retention backup và cảnh báo trước khi bật vận hành tự động. Kiểm tra báo cáo counts và integrity sau mỗi lần chạy.
+
 Workflow hồi quy HTTP:
 
 ```powershell

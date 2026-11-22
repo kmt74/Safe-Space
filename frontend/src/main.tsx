@@ -1919,6 +1919,10 @@ function App() {
                               <small>Chỉ để tham khảo; không tự động áp dụng.</small>
                             </div>
                           </>
+                        ) : selected.brief.status === 'REDACTED' ? (
+                          <div className="threads-empty-card compact">
+                            <p>Brief đã hết thời hạn lưu nội dung; quyết định kiểm duyệt vẫn được giữ.</p>
+                          </div>
                         ) : (
                           <div className="threads-empty-card compact">
                             <p>

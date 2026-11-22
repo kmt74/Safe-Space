@@ -87,6 +87,7 @@ class Comment(Base):
     content_version: Mapped[int] = mapped_column(Integer, default=1)
     idempotency_key: Mapped[str] = mapped_column(String(100))
     created: Mapped[float] = mapped_column(Float, default=time.time, index=True)
+    deleted_at: Mapped[float | None] = mapped_column(Float, nullable=True)
     analysis_attempts: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     analysis_next_attempt: Mapped[float] = mapped_column(Float, default=0, server_default="0")
 
