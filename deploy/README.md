@@ -10,6 +10,8 @@ Chạy các lệnh dưới đây từ **thư mục gốc repo**. File `.env` v�
 | `test.yml` | Integration test cô lập với SQLite, Redis và AI mock; không dùng DB/API key ứng dụng |
 | `pg-races.yml` | Ghép với `test.yml` để chạy race tests trên PostgreSQL cô lập |
 | `ml.yml` | Ghép với `postgres.yml` để chọn ML image target `transformer`; chỉ dùng khi runtime/bundle tương thích |
+| `demo.yml` | Ghép với `production.yml` và `ml.yml`: PostgreSQL mới, MiniLM, HTTPS tạm qua Cloudflare Quick Tunnel |
+| `vercel.yml` | Ghép thêm vào ba file demo: chỉ phục vụ API cho frontend trên Vercel |
 
 ## Chạy local
 
@@ -34,7 +36,7 @@ Hai runner tự chọn đúng file Compose và dọn volumes của project test 
 
 Script race thủ công cũ đã được bỏ; dùng `scripts/test-pg-races.ps1` và bộ RACE-01–07 trong `tests/integration/test_pg_races.py`, có setup/cleanup riêng và không phụ thuộc tài khoản demo của ứng dụng.
 
-Runner `test_pg_roles.py` kiểm tra 8 quyền owner/API/worker trên container PostgreSQL tạm ở `127.0.0.1:15440`, tự xóa container sau khi xong. Nó không dùng volume hoặc mật khẩu DB ứng dụng; cần Docker và cổng test đang trống. CI cũng chạy runner này.
+Runner `test_pg_roles.py` kiểm tra 9 quyền owner/API/worker trên container PostgreSQL tạm ở `127.0.0.1:15440`, tự xóa container sau khi xong. Nó không dùng volume hoặc mật khẩu DB ứng dụng; cần Docker và cổng test đang trống. CI cũng chạy runner này.
 
 Chạy integration thủ công:
 
@@ -46,10 +48,41 @@ docker compose -f deploy/compose/test.yml down --volumes
 
 ## Production
 
-```bash
-docker compose --env-file /etc/safespace/production.env -f deploy/compose/production.yml config --quiet
-docker compose --env-file /etc/safespace/production.env -f deploy/compose/production.yml up --build -d
+Demo tạm từ máy cá nhân dùng `python scripts/demo.py` ở root (Python trong `.venv`). Launcher tự sinh secret vào `.env.demo`, giữ DB ở project `safespace-demo`, tạo admin và cập nhật origin theo URL Quick Tunnel. Xem [README, bước 3–4](../README.md) để nhận bundle MiniLM, cấu hình Gemini và chạy/dừng; cấu hình này không dùng Caddy hoặc cần mua domain.
+
+Nếu frontend ở Vercel, dùng `python scripts/deploy_vercel.py --restart-backend` sau khi đăng nhập, tạo project của mình và link thư mục `frontend`. Script cập nhật URL backend khi tunnel đổi và cho phép đúng frontend origin; backend trả 404 ngoài `/api/`. Không đưa `.env.demo`, `.env.local` hoặc `.vercel` vào Git. Xem [README, bước 5](../README.md). Lệnh này deploy vào project đã link, không tự chọn project của nhóm.
+
+### Server với domain riêng
+
+File `/etc/safespace/production.env` do người vận hành tạo, không copy nguyên secret của máy demo. Cần các biến sau; dùng bốn mật khẩu DB khác nhau, chuỗi hex để ghép URL kết nối an toàn:
+
+```dotenv
+PUBLIC_DOMAIN=thraeds.example.com
+ACME_EMAIL=owner@example.com
+POSTGRES_PASSWORD=replace-with-random-hex
+OWNER_DB_PASSWORD=replace-with-different-random-hex
+API_DB_PASSWORD=replace-with-different-random-hex
+WORKER_DB_PASSWORD=replace-with-different-random-hex
+ML_SERVICE_TOKEN=replace-with-random-token-at-least-32-characters
+GEMINI_API_KEY=replace-with-your-own-key
+GEMINI_MODEL=replace-with-your-accessible-model-name
+ML_MODE=distilbert
+MODEL_BUNDLE_DIR=/opt/safespace/models/minilm-v1
+ML_FALLBACK_ENABLED=true
+FALLBACK_MODEL_BUNDLE_DIR=/opt/safespace/models/baseline
+REGISTRATION_ENABLED=false
 ```
+
+Đặt đủ hai bundle tại đường dẫn host có `manifest.json`. Mật khẩu/token có thể sinh bằng `python3 -c "import secrets; print(secrets.token_hex(32))"`; sinh riêng từng giá trị. Tạo DNS trỏ domain về server, mở cổng web 80/443, giữ file môi trường chỉ người quản trị đọc được.
+
+Với cấu hình MiniLM trên, ghép thêm `ml.yml` để build image có Transformers:
+
+```bash
+docker compose --env-file /etc/safespace/production.env -f deploy/compose/production.yml -f deploy/compose/ml.yml config --quiet
+docker compose --env-file /etc/safespace/production.env -f deploy/compose/production.yml -f deploy/compose/ml.yml up --build -d
+```
+
+Baseline-only dùng `ML_MODE=baseline`, trỏ `MODEL_BUNDLE_DIR` tới baseline, tắt fallback và bỏ `-f deploy/compose/ml.yml`. Stack `init` tự chạy migration/seed policy. Tạo admin bằng `docker compose --env-file /etc/safespace/production.env -f deploy/compose/production.yml exec api python -m backend.create_admin`, rồi kiểm tra HTTPS, tài khoản, ML/brief và backup/restore trước khi bật `REGISTRATION_ENABLED=true` và recreate service API. Không cần SMTP cho đăng ký/đăng nhập hiện tại.
 
 Cần host, domain/DNS, HTTPS, secret, DB passwords trước khi mở đăng ký. Xem hướng dẫn vận hành/backup trong [OPERATIONS](../docs/OPERATIONS.md) và điều kiện phát hành trong [PLAN](../docs/PLAN.md). File production dùng volume PostgreSQL riêng; không ghép với cấu hình local hoặc test.
 
