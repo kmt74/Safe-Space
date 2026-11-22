@@ -1,7 +1,7 @@
 import logging
 import time
 
-from sqlalchemy import select, update
+from sqlalchemy import or_, select, update
 
 from .config import settings
 from .db import Session
@@ -50,7 +50,12 @@ def tick():
         pending = list(
             db.scalars(
                 select(Comment.id)
-                .where(Comment.status == "PENDING_ANALYSIS", Comment.created < now - 30)
+                .where(
+                    Comment.status == "PENDING_ANALYSIS",
+                    Comment.analysis_next_attempt <= now,
+                    or_(Comment.analysis_attempts > 0, Comment.created < now - 30),
+                )
+                .order_by(Comment.analysis_next_attempt, Comment.created, Comment.id)
                 .limit(10)
             )
         )

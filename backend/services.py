@@ -6,8 +6,10 @@ from fastapi import HTTPException
 from sqlalchemy import func, select, update
 
 from .brief_config import generation_config
+from .circuit import CircuitOpen, primary_circuit
 from .config import settings
 from .db import Session
+from .fallback import fallback_enabled, fallback_prediction
 from .models import (
     Appeal,
     Audit,
@@ -27,6 +29,7 @@ from .models import (
     uid,
 )
 from .releases import fingerprint, load_release
+from .rules import observe_rules
 from .schemas import LABELS, MLResponse
 
 OPEN = ("OPEN", "UNDER_REVIEW", "NEEDS_MORE_REVIEW", "APPEALED")
@@ -80,15 +83,25 @@ def analyze(comment_id):
         if not c or c.status != "PENDING_ANALYSIS":
             return
         text, version = c.text, c.content_version
+        if c.analysis_next_attempt > time.time():
+            return
+        retry_attempt = c.analysis_attempts
+    observation = observe_rules(text) if settings.ml_rules_shadow_enabled else None
     scores = None
     error = None
     model = "unavailable"
     mode = settings.ml_mode
     config = {}
     unsupported = False
+    fallback_allowed = True
+    fallback_reason = None
+    transient = False
+    ticket = None
     try:
+        if fallback_enabled():
+            ticket = primary_circuit.acquire()
         config = release_config()
-        for attempt in range(2):
+        for attempt in range(1 if ticket and ticket[1] else 2):
             try:
                 with httpx.Client(timeout=settings.ml_timeout_seconds) as client:
                     r = client.post(
@@ -99,6 +112,8 @@ def analyze(comment_id):
                 if r.status_code == 422:
                     unsupported = True
                     raise ValueError("ML_INPUT_UNSUPPORTED")
+                if 400 <= r.status_code < 500 and r.status_code != 429:
+                    fallback_allowed = False
                 r.raise_for_status()
                 data = MLResponse.model_validate(r.json())
                 if (
@@ -115,18 +130,41 @@ def analyze(comment_id):
                 break
             except (httpx.HTTPError, ValueError, KeyError):
                 scores = None
-                if attempt or unsupported:
+                if attempt or unsupported or not fallback_allowed or (ticket and ticket[1]):
                     raise
-    except Exception as exc:
-        error = (
-            "ML_INPUT_UNSUPPORTED"
-            if unsupported
-            else (
-                "MODEL_THRESHOLD_VERSION_MISMATCH"
-                if str(exc) == "MODEL_THRESHOLD_VERSION_MISMATCH"
-                else "ML_OR_MODEL_UNAVAILABLE"
+        if ticket:
+            primary_circuit.complete(
+                ticket, True, settings.ml_circuit_failures, settings.ml_circuit_cooldown_seconds
             )
+    except Exception as exc:
+        transient = isinstance(exc, (CircuitOpen, httpx.TransportError)) or (
+            isinstance(exc, httpx.HTTPStatusError)
+            and (exc.response.status_code == 429 or exc.response.status_code >= 500)
         )
+        if ticket:
+            primary_circuit.complete(
+                ticket,
+                not transient,
+                settings.ml_circuit_failures,
+                settings.ml_circuit_cooldown_seconds,
+            )
+        if unsupported:
+            error = "ML_INPUT_UNSUPPORTED"
+        elif isinstance(exc, CircuitOpen):
+            error = "ML_CIRCUIT_OPEN"
+        elif str(exc) == "MODEL_THRESHOLD_VERSION_MISMATCH":
+            error = "MODEL_THRESHOLD_VERSION_MISMATCH"
+        else:
+            error = "ML_OR_MODEL_UNAVAILABLE"
+        if fallback_enabled() and fallback_allowed and not unsupported:
+            try:
+                scores, config = fallback_prediction(text)
+                model = config["model_version"]
+                mode = "baseline"
+                fallback_reason, error = error, None
+            except Exception:
+                # Neither model is usable: defer transient failures before manual review.
+                scores = None
     with Session() as db:
         # Compare-and-set serializes recovery/request races, without holding a transaction over HTTP.
         locked = db.execute(
@@ -135,8 +173,9 @@ def analyze(comment_id):
                 Comment.id == comment_id,
                 Comment.status == "PENDING_ANALYSIS",
                 Comment.content_version == version,
+                Comment.analysis_attempts == retry_attempt,
             )
-            .values(status="ANALYZING")
+            .values(status="ANALYZING", analysis_attempts=retry_attempt + 1)
         ).rowcount
         if not locked:
             db.rollback()
@@ -158,6 +197,37 @@ def analyze(comment_id):
         )
         if policy and hit and not set(hit).issubset(covered):
             error = "POLICY_LABEL_COVERAGE_MISSING"
+        if (
+            scores is None
+            and transient
+            and fallback_enabled()
+            and settings.ml_analysis_retry_enabled
+            and error in ("ML_OR_MODEL_UNAVAILABLE", "ML_CIRCUIT_OPEN")
+            and retry_attempt < settings.ml_analysis_max_retries
+        ):
+            attempts = retry_attempt + 1
+            next_attempt = time.time() + settings.ml_analysis_retry_seconds * (2 ** (attempts - 1))
+            c.analysis_next_attempt = next_attempt
+            if retry_attempt == 0:
+                notify(
+                    db,
+                    c,
+                    "Hệ thống đang thử phân tích lại nội dung. Nội dung chưa hiển thị công khai.",
+                )
+            c.status = "PENDING_ANALYSIS"
+            audit(
+                db,
+                None,
+                "ANALYSIS_DEFERRED",
+                c.id,
+                attempt=attempts,
+                next_attempt=next_attempt,
+                error=error,
+                rules_shadow=observation,
+            )
+            db.commit()
+            return
+        c.analysis_next_attempt = 0
         if error:
             c.status = "UNANALYZED"
             ensure_case(db, c, error, 3)
@@ -195,6 +265,10 @@ def analyze(comment_id):
             policy=policy.id if policy else None,
             error=error,
             matched_clauses=matched_clauses,
+            fallback_used=fallback_reason is not None,
+            primary_error=fallback_reason,
+            rules_shadow=observation,
+            analysis_attempts=retry_attempt + 1,
         )
         notify(
             db,

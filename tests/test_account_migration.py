@@ -28,7 +28,7 @@ def test_init_db_direct_entrypoint_locates_backend_without_pythonpath(tmp_path):
     )
     assert result.returncode == 0, result.stderr
     with closing(sqlite3.connect(path)) as db:
-        assert db.execute("SELECT version_num FROM alembic_version").fetchone() == ("006",)
+        assert db.execute("SELECT version_num FROM alembic_version").fetchone() == ("007",)
         assert db.execute("SELECT count(*) FROM policies").fetchone() == (1,)
         assert db.execute("SELECT count(*) FROM users").fetchone() == (0,)
         assert {"comment_saves", "comment_reposts"}.issubset(
@@ -62,7 +62,7 @@ def test_legacy_schema_upgrade_preserves_accounts_and_active_sessions(tmp_path):
     )
     assert result.returncode == 0, result.stderr
     with closing(sqlite3.connect(path)) as db:
-        assert db.execute("SELECT version_num FROM alembic_version").fetchone() == ("006",)
+        assert db.execute("SELECT version_num FROM alembic_version").fetchone() == ("007",)
         assert db.execute("SELECT password_hash, email_verified FROM users").fetchone() == (
             "old-hash",
             1,
@@ -109,6 +109,9 @@ def test_reply_upgrade_preserves_existing_posts_and_references(tmp_path):
             None,
         )
         assert db.execute("SELECT * FROM comment_likes").fetchone() == ("like", "post")
+        assert db.execute(
+            "SELECT analysis_attempts, analysis_next_attempt FROM comments"
+        ).fetchone() == (0, 0)
         assert db.execute("PRAGMA foreign_key_check").fetchall() == []
         assert any(
             row[2] == "comments" and row[3] == "parent_id"

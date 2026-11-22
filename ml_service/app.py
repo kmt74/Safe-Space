@@ -8,6 +8,7 @@ from fastapi import Depends, FastAPI, Header, HTTPException
 from pydantic import BaseModel, Field
 
 from backend.config import settings
+from backend.fallback import fallback_enabled, fallback_prediction
 from backend.releases import fingerprint, load_release
 from backend.schemas import LABELS, MLResponse
 
@@ -16,16 +17,23 @@ tokenizer = None
 manifest = {}
 load_error = None
 cascade_baseline = None
+fallback_manifest = None
 
 
 @asynccontextmanager
 async def lifespan(app):
-    global model, tokenizer, manifest, load_error, cascade_baseline
+    global model, tokenizer, manifest, load_error, cascade_baseline, fallback_manifest
     model = None
     tokenizer = None
     manifest = {}
     load_error = None
     cascade_baseline = None
+    fallback_manifest = None
+    if fallback_enabled():
+        try:
+            _, fallback_manifest = fallback_prediction("A respectful discussion.")
+        except Exception:
+            pass  # Primary inference may still be available; fallback is reported unavailable.
     try:
         manifest = load_release(settings.ml_mode, str(Path(settings.model_dir).resolve()), True)
         if settings.ml_mode != "demo":
@@ -82,13 +90,16 @@ def service_auth(authorization: str = Header(default="")):
 
 @app.get("/health")
 def health():
-    if load_error:
+    if load_error and not fallback_manifest:
         raise HTTPException(503, "Model failed to load; check artifact and mode")
     return {
-        "status": "ok",
+        "status": "degraded" if load_error else "ok",
         "mode": settings.ml_mode,
-        "model_version": manifest["model_version"],
-        "release_id": fingerprint(manifest),
+        "model_version": manifest.get("model_version", "unavailable"),
+        "release_id": fingerprint(manifest) if manifest else None,
+        "primary_available": load_error is None,
+        "fallback_available": fallback_manifest is not None,
+        "fallback_model_version": fallback_manifest["model_version"] if fallback_manifest else None,
     }
 
 
