@@ -164,10 +164,10 @@ def main() -> int:
                             failures.append("Latest backup manifest points to a different remote")
                         if not remote_artifact or not remote_manifest:
                             failures.append("Latest backup or manifest is missing from the remote")
-                        elif int(remote_artifact.get("Size", -1)) != int(
-                            latest.get("bytes", -2)
-                        ):
-                            failures.append("Remote encrypted backup size does not match local artifact")
+                        elif int(remote_artifact.get("Size", -1)) != int(latest.get("bytes", -2)):
+                            failures.append(
+                                "Remote encrypted backup size does not match local artifact"
+                            )
             elif args.require_remote:
                 failures.append("A remote backup directory is required")
         except (OSError, ValueError, KeyError, json.JSONDecodeError):

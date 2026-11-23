@@ -273,8 +273,7 @@ def mine(
     views = comments_view(db, comments, user_id=u.id)
     authored_comments = [comment for comment in comments if comment.author_id == u.id]
     full_views = {
-        view["id"]: view
-        for view in comments_view(db, authored_comments, full=True, user_id=u.id)
+        view["id"]: view for view in comments_view(db, authored_comments, full=True, user_id=u.id)
     }
     return [
         {
@@ -826,9 +825,7 @@ def operations(u=Depends(admin), db=Depends(get_db)):
                 text("SELECT deadlocks FROM pg_stat_database WHERE datname = current_database()")
             ).scalar_one()
         )
-        wal = connection.execute(
-            text("SELECT wal_bytes, wal_buffers_full FROM pg_stat_wal")
-        ).one()
+        wal = connection.execute(text("SELECT wal_bytes, wal_buffers_full FROM pg_stat_wal")).one()
         database_metrics["wal_bytes_generated"] = int(wal.wal_bytes)
         database_metrics["wal_buffers_full"] = int(wal.wal_buffers_full)
     elif engine.dialect.name == "sqlite":

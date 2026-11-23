@@ -76,13 +76,17 @@ def main() -> None:
         "p50_ms": percentile(successful, 0.5),
         "p95_ms": percentile(successful, 0.95),
         "mean_ms": round(statistics.mean(successful), 3) if successful else None,
-        "warmup": warmup,
+        "warmup_results": warmup,
         "results": results,
     }
     with open(args.output, "w", encoding="utf-8", newline="\n") as output:
         json.dump(report, output, indent=2)
         output.write("\n")
-    print(json.dumps({key: value for key, value in report.items() if key not in {"warmup", "results"}}))
+    print(
+        json.dumps(
+            {key: value for key, value in report.items() if key not in {"warmup", "results"}}
+        )
+    )
 
 
 if __name__ == "__main__":

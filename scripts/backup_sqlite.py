@@ -78,9 +78,9 @@ def main() -> int:
                 raise RuntimeError("Decrypted backup does not match the SQLite online backup")
             with sqlite3.connect(restored.as_uri() + "?mode=ro", uri=True) as connection:
                 check(connection)
-                revision = connection.execute(
-                    "SELECT version_num FROM alembic_version"
-                ).fetchone()[0]
+                revision = connection.execute("SELECT version_num FROM alembic_version").fetchone()[
+                    0
+                ]
 
             remote_file = f"{args.remote.rstrip('/')}/{filename}"
             run(["rclone", "copyto", str(encrypted), remote_file])
@@ -114,9 +114,7 @@ def main() -> int:
                 match = NAME.fullmatch(entry.get("Name", ""))
                 if not match:
                     continue
-                created = datetime.strptime(match.group(1), "%Y%m%dT%H%M%SZ").replace(
-                    tzinfo=UTC
-                )
+                created = datetime.strptime(match.group(1), "%Y%m%dT%H%M%SZ").replace(tzinfo=UTC)
                 if created < cutoff:
                     run(["rclone", "deletefile", f"{args.remote.rstrip('/')}/{entry['Name']}"])
                     sidecar = f"{entry['Name']}.json"

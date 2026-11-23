@@ -18,7 +18,6 @@ import tempfile
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-
 NAME = re.compile(r"^safespace-(\d{8}T\d{6}Z)-([a-f0-9]{8})\.dump\.age$")
 
 
