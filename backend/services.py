@@ -472,10 +472,16 @@ def comments_view(db, comments, full=False, user_id=None):
         }
         if full:
             pred = db.scalar(select(Prediction).where(Prediction.comment_id == c.id))
-            res["prediction"] = (
-                None
-                if not pred
-                else {
+            if not pred:
+                res["prediction"] = None
+            else:
+                routed_audit = db.scalar(
+                    select(Audit)
+                    .where(Audit.object_id == c.id, Audit.event == "COMMENT_ROUTED")
+                    .order_by(Audit.created.desc())
+                    .limit(1)
+                )
+                res["prediction"] = {
                     k: getattr(pred, k)
                     for k in [
                         "scores",
@@ -488,7 +494,11 @@ def comments_view(db, comments, full=False, user_id=None):
                         "thresholds",
                     ]
                 }
-            )
+                res["prediction"]["fallback_used"] = (
+                    bool((routed_audit.details or {}).get("fallback_used"))
+                    if routed_audit
+                    else None
+                )
             case = db.scalar(select(ReviewCase).where(ReviewCase.comment_id == c.id))
             res["case_id"] = case.id if case else None
             res["decisions"] = (

@@ -29,7 +29,7 @@ def test_init_db_direct_entrypoint_locates_backend_without_pythonpath(tmp_path):
     )
     assert result.returncode == 0, result.stderr
     with closing(sqlite3.connect(path)) as db:
-        assert db.execute("SELECT version_num FROM alembic_version").fetchone() == ("008",)
+        assert db.execute("SELECT version_num FROM alembic_version").fetchone() == ("009",)
         assert db.execute("SELECT count(*) FROM policies").fetchone() == (1,)
         assert db.execute("SELECT count(*) FROM users").fetchone() == (0,)
         assert {"comment_saves", "comment_reposts"}.issubset(
@@ -65,7 +65,7 @@ def test_legacy_schema_upgrade_preserves_accounts_and_active_sessions(tmp_path):
     )
     assert result.returncode == 0, result.stderr
     with closing(sqlite3.connect(path)) as db:
-        assert db.execute("SELECT version_num FROM alembic_version").fetchone() == ("008",)
+        assert db.execute("SELECT version_num FROM alembic_version").fetchone() == ("009",)
         assert db.execute("SELECT password_hash, email_verified FROM users").fetchone() == (
             "old-hash",
             1,

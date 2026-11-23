@@ -286,6 +286,39 @@ Build image từ source có migration `008` trước khi gọi lệnh. Trên Pos
 
 Đây chưa phải lịch tự chạy hằng ngày. Task 10 cần thiết lập scheduler, backup mã hóa ngoài host, retention backup và cảnh báo trước khi bật vận hành tự động. Kiểm tra báo cáo counts và integrity sau mỗi lần chạy.
 
+### Backup PostgreSQL mã hóa và kiểm tra vận hành
+
+`scripts/backup_postgres.py` tạo custom dump trong thư mục staging, mã hóa bằng `age`, giải mã để đối chiếu SHA-256, kiểm tra archive bằng `pg_restore --list`, upload lên remote `rclone`, tải/so sánh nội dung từ remote rồi áp retention 30 ngày. Cần cài Docker Compose, `age`, `rclone`; cấu hình remote rclone dành riêng cho Safe-Space và giữ `AGE_RECIPIENT`, `AGE_IDENTITY_FILE` trong secret store của host. Không đặt private identity trong repo, backup directory hoặc rclone remote. Hạn chế quyền đọc identity cho tài khoản scheduler; nếu host backup bị chiếm quyền thì cần xử lý identity theo quy trình incident.
+
+Ví dụ chạy thủ công trên host PostgreSQL production (dùng remote/path riêng đã được cấp; lệnh không ghi secret ra terminal):
+
+```powershell
+$env:AGE_RECIPIENT = '<age public recipient>'
+$env:AGE_IDENTITY_FILE = 'C:\ProgramData\SafeSpace\secrets\backup-identity.txt'
+python scripts/backup_postgres.py `
+  --compose-file deploy/compose/production.yml `
+  --env-file C:\ProgramData\SafeSpace\production.env `
+  --project safespace-production `
+  --output-dir D:\SafeSpaceBackupStaging `
+  --remote safespace-backups:production/database
+```
+
+Thay thư mục staging bằng volume riêng có ACL chặt; remote phải là dịch vụ/lưu trữ độc lập host. Chỉ scheduler account được đọc env/key/rclone config. Đặt lịch hằng ngày ở Windows Task Scheduler hoặc systemd trên host Linux và cấu hình gửi stderr/exit code tới alerting. Chưa tạo lịch mặc định trong repo vì lịch, host và tài khoản vận hành chưa được xác định. Script xóa object backup quá 30 ngày trong đúng remote directory truyền vào, tên file phải theo prefix riêng `safespace-<UTC>-<nonce>.dump.age`; không trỏ `--remote` vào thư mục dùng chung.
+
+Runner chỉ kiểm tra `/api/health`, manifest/artifact backup cục bộ và snapshot backlog tùy chọn; runner trả exit code 1 khi check fail, 2 nếu webhook lỗi. `--ops-snapshot` là JSON đã lấy qua phiên admin được bảo vệ, không chứa email/user data; không đưa cookie/token vào command line. Chỉ cấu hình webhook sau khi chỉ định người trực:
+
+```powershell
+$env:DB_ALERT_WEBHOOK = '<secret webhook URL>'
+python scripts/db_ops_check.py `
+  --api-url https://<public-domain> `
+  --backup-dir D:\SafeSpaceBackupStaging `
+  --max-backup-age-hours 30
+```
+
+`db_ops_check.py` không tự đăng nhập admin để gọi `/api/ops`; collector được phép phải xuất snapshot đã lọc, sau đó scheduler truyền `--ops-snapshot`. Endpoint `/api/health` không thay thế giám sát PostgreSQL connection count, disk/WAL, deadlocks hoặc slow queries. Bổ sung exporter/alert rules riêng khi chọn nền tảng giám sát và ngưỡng vận hành.
+
+Đã diễn tập `pg_dump` → `pg_restore` vào database mới bằng dữ liệu tổng hợp Task 9; ghi kết quả trong `logs/evaluation/task9-baseline-20261123/restore-drill/report.json`. Đây là DB-only smoke, chưa xác nhận role mapping của production, API workflow, remote object, scheduler, webhook hoặc RTO production. Theo checklist [DB_RELEASE_CHECKLIST.md](DB_RELEASE_CHECKLIST.md), cần diễn tập đủ trước public release.
+
 Workflow hồi quy HTTP:
 
 ```powershell
