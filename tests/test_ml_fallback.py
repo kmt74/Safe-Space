@@ -71,6 +71,7 @@ def test_fallback_uses_its_own_model_thresholds_and_audit(client, monkeypatch, f
     assert prediction["threshold_version"] == baseline["threshold_version"]
     assert prediction["thresholds"] == baseline["thresholds"]
     assert prediction["scores"] == scores and prediction["error"] is None
+    assert prediction["fallback_used"] is True
     with Session() as db:
         routed = db.scalar(
             select(Audit).where(Audit.object_id == result["id"], Audit.event == "COMMENT_ROUTED")
@@ -106,6 +107,7 @@ def test_primary_success_does_not_use_fallback(client, monkeypatch):
     result = comment(client, "Thank you for sharing your thoughts.")
     assert result["status"] == "PUBLISHED"
     assert result["prediction"]["model_version"] == "test-primary"
+    assert result["prediction"]["fallback_used"] is False
 
 
 def test_both_models_unavailable_still_requires_manual_review_when_retries_disabled(

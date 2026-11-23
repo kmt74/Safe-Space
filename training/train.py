@@ -299,13 +299,18 @@ def main():
         ["torch", "transformers", "accelerate"] if args.mode == "distilbert" else []
     )
     dependencies = {name: importlib.metadata.version(name) for name in packages}
-    revision = (
-        subprocess.run(["git", "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
-        or "unknown"
-    )
-    dirty = subprocess.run(
-        ["git", "status", "--porcelain"], capture_output=True, text=True
-    ).stdout.strip()
+    try:
+        revision = (
+            subprocess.run(
+                ["git", "rev-parse", "HEAD"], capture_output=True, text=True, check=False
+            ).stdout.strip()
+            or "unknown"
+        )
+        dirty = subprocess.run(
+            ["git", "status", "--porcelain"], capture_output=True, text=True, check=False
+        ).stdout.strip()
+    except FileNotFoundError:
+        revision, dirty = "unknown", ""
     result["training"] = {
         "arguments": vars(args),
         "command": sys.argv,

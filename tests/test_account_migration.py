@@ -92,7 +92,15 @@ def test_spam_signal_upgrade_resumes_only_legacy_spam_holds(tmp_path):
         """)
         db.commit()
     result = subprocess.run(
-        [sys.executable, "-m", "alembic", "-c", "config/alembic.ini", "upgrade", "009"],
+        [
+            sys.executable,
+            "-m",
+            "alembic",
+            "-c",
+            "config/alembic.ini",
+            "upgrade",
+            "009_spam",
+        ],
         env={**os.environ, "DATABASE_URL": "sqlite:///" + path.as_posix()},
         capture_output=True,
         text=True,
@@ -100,7 +108,7 @@ def test_spam_signal_upgrade_resumes_only_legacy_spam_holds(tmp_path):
     )
     assert result.returncode == 0, result.stderr
     with closing(sqlite3.connect(path)) as db:
-        assert db.execute("SELECT version_num FROM alembic_version").fetchone() == ("009",)
+        assert db.execute("SELECT version_num FROM alembic_version").fetchone() == ("009_spam",)
         assert db.execute("SELECT * FROM comments ORDER BY id").fetchall() == [
             ("deleted", "DELETED", 7),
             ("held", "HELD", 3),

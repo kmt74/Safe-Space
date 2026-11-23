@@ -1,5 +1,6 @@
 import hashlib
 import time
+from collections import defaultdict
 from pathlib import Path
 
 import httpx
@@ -465,7 +466,7 @@ def public_comment(db, comment_id):
     return c
 
 
-def comments_view(db, comments, full=False, user_id=None):
+def comments_view(db, comments, full=False, user_id=None, case_lookup=None):
     if not comments:
         return []
     comment_ids = [c.id for c in comments]
@@ -517,6 +518,53 @@ def comments_view(db, comments, full=False, user_id=None):
     )
     author_ids = list(set(c.author_id for c in comments))
     authors = {u.id: u.name for u in db.scalars(select(User).where(User.id.in_(author_ids))).all()}
+    predictions = {}
+    routed_audits = {}
+    cases_by_comment = case_lookup or {}
+    decisions_by_case = defaultdict(list)
+    if full:
+        predictions = {
+            prediction.comment_id: prediction
+            for prediction in db.scalars(
+                select(Prediction).where(Prediction.comment_id.in_(comment_ids))
+            )
+        }
+        if case_lookup is None:
+            cases_by_comment = {
+                case.comment_id: case
+                for case in db.scalars(
+                    select(ReviewCase).where(ReviewCase.comment_id.in_(comment_ids))
+                )
+            }
+        latest_audit = (
+            select(
+                Audit.id.label("audit_id"),
+                func.row_number()
+                .over(
+                    partition_by=Audit.object_id,
+                    order_by=(Audit.created.desc(), Audit.id.desc()),
+                )
+                .label("position"),
+            )
+            .where(Audit.object_id.in_(comment_ids), Audit.event == "COMMENT_ROUTED")
+            .subquery()
+        )
+        routed_audits = {
+            entry.object_id: entry
+            for entry in db.scalars(
+                select(Audit)
+                .join(latest_audit, Audit.id == latest_audit.c.audit_id)
+                .where(latest_audit.c.position == 1)
+            )
+        }
+        case_ids = [case.id for case in cases_by_comment.values()]
+        if case_ids:
+            for decision in db.scalars(
+                select(Decision)
+                .where(Decision.case_id.in_(case_ids))
+                .order_by(Decision.created, Decision.id)
+            ):
+                decisions_by_case[decision.case_id].append(decision)
     results = []
     for c in comments:
         res = {
@@ -535,11 +583,12 @@ def comments_view(db, comments, full=False, user_id=None):
             "reposts_count": repost_counts.get(c.id, 0),
         }
         if full:
-            pred = db.scalar(select(Prediction).where(Prediction.comment_id == c.id))
-            res["prediction"] = (
-                None
-                if not pred
-                else {
+            pred = predictions.get(c.id)
+            if not pred:
+                res["prediction"] = None
+            else:
+                routed_audit = routed_audits.get(c.id)
+                res["prediction"] = {
                     k: getattr(pred, k)
                     for k in [
                         "scores",
@@ -552,8 +601,12 @@ def comments_view(db, comments, full=False, user_id=None):
                         "thresholds",
                     ]
                 }
-            )
-            case = db.scalar(select(ReviewCase).where(ReviewCase.comment_id == c.id))
+                res["prediction"]["fallback_used"] = (
+                    bool((routed_audit.details or {}).get("fallback_used"))
+                    if routed_audit
+                    else None
+                )
+            case = cases_by_comment.get(c.id)
             res["case_id"] = case.id if case else None
             res["decisions"] = (
                 [
@@ -564,11 +617,7 @@ def comments_view(db, comments, full=False, user_id=None):
                         "created": d.created,
                         "versions": d.versions,
                     }
-                    for d in db.scalars(
-                        select(Decision)
-                        .where(Decision.case_id == case.id)
-                        .order_by(Decision.created)
-                    )
+                    for d in decisions_by_case.get(case.id, [])
                 ]
                 if case
                 else []
@@ -610,49 +659,115 @@ def brief_view(job, case):
     return result
 
 
-def case_view(db, case):
-    c = db.get(Comment, case.comment_id)
-    result = {
-        k: getattr(case, k)
-        for k in [
-            "id",
-            "status",
-            "kind",
-            "reason",
-            "priority",
-            "version",
-            "context_version",
-            "policy_version",
-            "assigned_to",
-            "created",
-        ]
+def cases_view(db, cases):
+    cases = list(cases)
+    if not cases:
+        return []
+
+    case_ids = [case.id for case in cases]
+    comment_ids = [case.comment_id for case in cases]
+    cases_by_id = {case.id: case for case in cases}
+    cases_by_comment = {case.comment_id: case for case in cases}
+    comments = list(db.scalars(select(Comment).where(Comment.id.in_(comment_ids))))
+    comments_by_id = {comment.id: comment for comment in comments}
+    comment_views = {
+        view["id"]: view
+        for view in comments_view(db, comments, full=True, case_lookup=cases_by_comment)
     }
-    result["comment"] = comment_view(db, c, True)
-    alert = db.scalar(select(SpamAlert).where(SpamAlert.active_user_id == c.author_id))
-    result["spam_alert"] = (
-        {"id": alert.id, "user_id": alert.user_id, "reason": alert.reason} if alert else None
+    jobs_by_case = {}
+    for job in db.scalars(select(BriefJob).where(BriefJob.case_id.in_(case_ids))):
+        case = cases_by_id.get(job.case_id)
+        if case and case.context_version == job.context_version:
+            jobs_by_case[job.case_id] = job
+
+    policy_ids = {case.policy_version for case in cases if case.policy_version}
+    policies = (
+        {
+            policy.id: policy
+            for policy in db.scalars(select(Policy).where(Policy.id.in_(policy_ids)))
+        }
+        if policy_ids
+        else {}
     )
-    job = db.scalar(
-        select(BriefJob).where(
-            BriefJob.case_id == case.id, BriefJob.context_version == case.context_version
+
+    appeals_by_case = defaultdict(list)
+    for appeal in db.scalars(
+        select(Appeal)
+        .where(Appeal.case_id.in_(case_ids))
+        .order_by(Appeal.case_id, Appeal.created, Appeal.id)
+    ):
+        appeals_by_case[appeal.case_id].append(appeal)
+
+    reports_by_comment = defaultdict(list)
+    for report in db.scalars(
+        select(Report).where(Report.comment_id.in_(comment_ids)).order_by(Report.created, Report.id)
+    ):
+        reports_by_comment[report.comment_id].append(report)
+
+    author_ids = {comment.author_id for comment in comments}
+    alerts_by_author = (
+        {
+            alert.active_user_id: alert
+            for alert in db.scalars(
+                select(SpamAlert).where(SpamAlert.active_user_id.in_(author_ids))
+            )
+        }
+        if author_ids
+        else {}
+    )
+
+    results = []
+    for case in cases:
+        comment = comments_by_id.get(case.comment_id)
+        job = jobs_by_case.get(case.id)
+        policy = policies.get(case.policy_version)
+        result = {
+            key: getattr(case, key)
+            for key in [
+                "id",
+                "status",
+                "kind",
+                "reason",
+                "priority",
+                "version",
+                "context_version",
+                "policy_version",
+                "assigned_to",
+                "created",
+            ]
+        }
+        result["comment"] = comment_views.get(case.comment_id)
+        alert = alerts_by_author.get(comment.author_id) if comment else None
+        result["spam_alert"] = (
+            {"id": alert.id, "user_id": alert.user_id, "reason": alert.reason} if alert else None
         )
-    )
-    result["brief"] = None if not job else brief_view(job, case)
-    policy = db.get(Policy, case.policy_version) if case.policy_version else None
-    result["policy"] = {"version": policy.id, "clauses": policy.clauses} if policy else None
-    result["brief_unavailable_reason"] = (
-        "CASE_CLOSED"
-        if case.status == "CLOSED"
-        else ("POLICY_UNAVAILABLE" if not policy else ("NOT_REQUESTED" if not job else None))
-    )
-    result["appeals"] = [
-        {"id": a.id, "reason": a.reason, "outcome": a.outcome, "created": a.created}
-        for a in db.scalars(
-            select(Appeal).where(Appeal.case_id == case.id).order_by(Appeal.created)
+        result["brief"] = None if not job else brief_view(job, case)
+        result["policy"] = {"version": policy.id, "clauses": policy.clauses} if policy else None
+        result["brief_unavailable_reason"] = (
+            "CASE_CLOSED"
+            if case.status == "CLOSED"
+            else ("POLICY_UNAVAILABLE" if not policy else ("NOT_REQUESTED" if not job else None))
         )
-    ]
-    result["reports"] = [
-        {"reason": r.reason, "created": r.created}
-        for r in db.scalars(select(Report).where(Report.comment_id == c.id))
-    ]
-    return result
+        result["appeals"] = [
+            {
+                "id": appeal.id,
+                "reason": appeal.reason,
+                "outcome": appeal.outcome,
+                "created": appeal.created,
+            }
+            for appeal in appeals_by_case.get(case.id, [])
+        ]
+        result["reports"] = (
+            [
+                {"reason": report.reason, "created": report.created}
+                for report in reports_by_comment.get(comment.id, [])
+            ]
+            if comment
+            else []
+        )
+        results.append(result)
+    return results
+
+
+def case_view(db, case):
+    return cases_view(db, [case])[0]

@@ -2,13 +2,14 @@ import logging
 import time
 from collections import defaultdict, deque
 from contextlib import asynccontextmanager
+from pathlib import Path
 from typing import Literal
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from langdetect import DetectorFactory, LangDetectException, detect_langs
-from sqlalchemy import and_, func, literal, or_, select, union_all, update
+from sqlalchemy import and_, func, literal, or_, select, text, union_all, update
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
 from .abuse import admit_submission, attach
@@ -18,7 +19,7 @@ from .accounts import router as accounts_router
 from .auth import admin, current_user, current_user_optional, moderator
 from .circuit import primary_circuit
 from .config import settings
-from .db import get_db
+from .db import engine, get_db
 from .fallback import fallback_status, verify_runtime
 from .models import (
     Appeal,
@@ -45,6 +46,7 @@ from .services import (
     brief_view,
     case_lock,
     case_view,
+    cases_view,
     comment_view,
     comments_view,
     ensure_case,
@@ -267,15 +269,20 @@ def mine(
         else Comment.created
     )
     rows = db.execute(query.order_by(order.desc(), Comment.id).offset(offset).limit(limit)).all()
-    views = comments_view(db, [c for c, repost in rows], user_id=u.id)
+    comments = [comment for comment, _ in rows]
+    views = comments_view(db, comments, user_id=u.id)
+    authored_comments = [comment for comment in comments if comment.author_id == u.id]
+    full_views = {
+        view["id"]: view for view in comments_view(db, authored_comments, full=True, user_id=u.id)
+    }
     return [
         {
-            **(comment_view(db, c, full=True, user_id=u.id) if c.author_id == u.id else view),
-            "feed_key": c.id,
+            **(full_views[comment.id] if comment.author_id == u.id else view),
+            "feed_key": comment.id,
             "reposted_by": u.name if include_reposts and repost else None,
             "reposted_at": repost.created if include_reposts and repost else None,
         }
-        for view, (c, repost) in zip(views, rows)
+        for view, (comment, repost) in zip(views, rows)
     ]
 
 
@@ -495,9 +502,8 @@ def cases(
         "newest": (ReviewCase.created.desc(), ReviewCase.id),
         "oldest": (ReviewCase.created, ReviewCase.id),
     }[sort]
-    return [
-        case_view(db, c) for c in db.scalars(query.order_by(*ordering).offset(offset).limit(limit))
-    ]
+    rows = list(db.scalars(query.order_by(*ordering).offset(offset).limit(limit)))
+    return cases_view(db, rows)
 
 
 @app.get("/api/cases/{case_id}")
@@ -793,6 +799,43 @@ def stats(u=Depends(moderator), db=Depends(get_db)):
 @app.get("/api/ops")
 def operations(u=Depends(admin), db=Depends(get_db)):
     now = time.time()
+    connection = db.connection()
+    revision = connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
+    database_metrics = {
+        "engine": engine.dialect.name,
+        "revision": revision,
+        "size_bytes": None,
+        "wal_bytes": None,
+        "wal_bytes_generated": None,
+        "wal_buffers_full": None,
+        "active_connections": None,
+        "deadlocks": None,
+    }
+    if engine.dialect.name == "postgresql":
+        database_metrics["size_bytes"] = int(
+            connection.execute(text("SELECT pg_database_size(current_database())")).scalar_one()
+        )
+        database_metrics["active_connections"] = int(
+            connection.execute(
+                text("SELECT count(*) FROM pg_stat_activity WHERE datname = current_database()")
+            ).scalar_one()
+        )
+        database_metrics["deadlocks"] = int(
+            connection.execute(
+                text("SELECT deadlocks FROM pg_stat_database WHERE datname = current_database()")
+            ).scalar_one()
+        )
+        wal = connection.execute(text("SELECT wal_bytes, wal_buffers_full FROM pg_stat_wal")).one()
+        database_metrics["wal_bytes_generated"] = int(wal.wal_bytes)
+        database_metrics["wal_buffers_full"] = int(wal.wal_buffers_full)
+    elif engine.dialect.name == "sqlite":
+        page_count = connection.exec_driver_sql("PRAGMA page_count").scalar_one()
+        page_size = connection.exec_driver_sql("PRAGMA page_size").scalar_one()
+        database_metrics["size_bytes"] = int(page_count * page_size)
+        database_file = engine.url.database
+        if database_file and database_file != ":memory:":
+            wal_file = Path(f"{database_file}-wal")
+            database_metrics["wal_bytes"] = wal_file.stat().st_size if wal_file.exists() else 0
     jobs = dict(db.execute(select(BriefJob.status, func.count()).group_by(BriefJob.status)).all())
     oldest = db.scalar(
         select(func.min(BriefJob.created)).where(
@@ -800,6 +843,7 @@ def operations(u=Depends(admin), db=Depends(get_db)):
         )
     )
     return {
+        "database": database_metrics,
         "jobs": jobs,
         "oldest_active_job_seconds": round(now - oldest, 1) if oldest else None,
         "pending_analysis": db.scalar(

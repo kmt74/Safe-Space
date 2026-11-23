@@ -1,0 +1,19 @@
+[Unit]
+Description=SafeSpace encrypted database backup and operations check
+Wants=docker.service network-online.target
+After=docker.service network-online.target
+
+[Service]
+Type=oneshot
+User=safespace
+Group=safespace
+SupplementaryGroups=docker
+WorkingDirectory=/opt/safespace
+EnvironmentFile=/etc/safespace/ops.env
+ExecStart=/usr/bin/python3 /opt/safespace/scripts/run_db_maintenance.py
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=full
+ReadOnlyPaths=/etc/safespace/backup-age-identity.txt /etc/safespace/rclone.conf
+ReadWritePaths=/var/lib/safespace/backup-staging
