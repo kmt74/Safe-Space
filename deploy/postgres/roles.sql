@@ -9,6 +9,12 @@ GRANT SELECT ON ALL TABLES IN SCHEMA public TO ss_api;
 GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO ss_api;
 GRANT SELECT, INSERT ON users TO ss_api;
 GRANT UPDATE (password_hash, email_verified) ON users TO ss_api;
+GRANT UPDATE (moderation_version, posting_banned_until, posting_ban_reason, posting_ban_id)
+    ON users TO ss_api;
+GRANT SELECT, INSERT ON spam_alerts, spam_evidence, account_actions, account_appeals TO ss_api;
+GRANT UPDATE (active_user_id, status, rejected_count, updated) ON spam_alerts TO ss_api;
+GRANT UPDATE (ended_at, overturned) ON account_actions TO ss_api;
+GRANT UPDATE (outcome, resolution_reason, resolved) ON account_appeals TO ss_api;
 GRANT SELECT, INSERT, DELETE ON sessions TO ss_api;
 GRANT SELECT, INSERT ON account_tokens, account_emails TO ss_api;
 GRANT UPDATE (used_at) ON account_tokens TO ss_api;

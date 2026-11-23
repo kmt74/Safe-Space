@@ -64,6 +64,7 @@ def _reset_round():
         db.execute(
             """
             TRUNCATE TABLE
+                account_appeals, account_actions, spam_evidence, spam_alerts,
                 notifications, comment_likes, reports, appeals, decisions,
                 outbox, brief_jobs, predictions, audit, review_cases, comments, sessions
             RESTART IDENTITY CASCADE
@@ -741,3 +742,302 @@ def test_race07_decision_audit_notification_versions_match(round_index):
         author.close()
         moderator.close()
         admin.close()
+
+
+@pytest.mark.parametrize("round_index", range(3))
+def test_spam_concurrent_duplicates_share_one_alert(round_index):
+    author, marker = make_author()
+    moderator = make_moderator()
+    try:
+        text = f"Thank you for the helpful explanation. Reference {marker}."
+        for i in range(2):
+            response = author.post(
+                "/api/comments",
+                json={"text": text},
+                headers={"Idempotency-Key": f"spam-seed-{i}-{marker}"},
+            )
+            assert _json(response, 201)["status"] == "PUBLISHED"
+        responses = run_concurrently(
+            *[
+                lambda i=i: author.post(
+                    "/api/comments",
+                    json={"text": text},
+                    headers={"Idempotency-Key": f"spam-race-{i}-{marker}"},
+                )
+                for i in range(2)
+            ]
+        )
+        assert all(_json(r, 201)["status"] in ("PUBLISHED", "PENDING_ANALYSIS") for r in responses)
+        # A shared input lease may briefly defer one concurrent request. Exercise
+        # recovery independently of the alert; every accepted comment must be analyzed.
+        _compose(
+            "exec",
+            "-T",
+            "api",
+            "python",
+            "-c",
+            "from sqlalchemy import select, update\n"
+            "from backend.db import Session\n"
+            "from backend.models import Comment\n"
+            "from backend.services import analyze\n"
+            "with Session() as db:\n"
+            "    ids = list(db.scalars(select(Comment.id).where(Comment.status == 'PENDING_ANALYSIS')))\n"
+            "    db.execute(update(Comment).where(Comment.id.in_(ids)).values(analysis_next_attempt=0))\n"
+            "    db.commit()\n"
+            "for cid in ids: analyze(cid)\n",
+        )
+        alerts = _json(moderator.get("/api/moderation/spam-alerts"))
+        assert len(alerts) == 1 and alerts[0]["evidence_count"] == 4
+        with psycopg.connect(PG_DSN) as db:
+            assert db.execute("SELECT count(*) FROM predictions").fetchone()[0] == 4
+            assert (
+                db.execute("SELECT count(*) FROM comments WHERE status='PUBLISHED'").fetchone()[0]
+                == 4
+            )
+    finally:
+        author.close()
+        moderator.close()
+
+
+@pytest.mark.parametrize("round_index", range(3))
+def test_spam_concurrent_sanctions_have_one_winner(round_index):
+    author, marker = make_author()
+    first = make_moderator()
+    second, _ = make_second_moderator_with_identity()
+    try:
+        user = _json(author.get("/api/auth/me"))
+        responses = run_concurrently(
+            *[
+                lambda mod=mod, hours=hours: mod.post(
+                    f"/api/moderation/users/{user['id']}/actions",
+                    json={
+                        "action": "BAN",
+                        "hours": hours,
+                        "expected_version": 0,
+                        "reason": f"Reviewed evidence in race {round_index}.",
+                    },
+                )
+                for mod, hours in [(first, 1), (second, 3)]
+            ]
+        )
+        assert sorted(r.status_code for r in responses) == [201, 409]
+        with psycopg.connect(PG_DSN) as db:
+            assert (
+                db.execute(
+                    "SELECT count(*) FROM account_actions WHERE user_id = %s", (user["id"],)
+                ).fetchone()[0]
+                == 1
+            )
+        assert _json(author.get("/api/account/moderation"))["restriction"]["banned"]
+    finally:
+        author.close()
+        first.close()
+        second.close()
+
+
+@pytest.mark.parametrize("round_index", range(3))
+def test_spam_ban_and_submission_are_serialized(round_index):
+    author, marker = make_author()
+    moderator = make_moderator()
+    try:
+        user = _json(author.get("/api/auth/me"))
+        ban, post = run_concurrently(
+            lambda: moderator.post(
+                f"/api/moderation/users/{user['id']}/actions",
+                json={
+                    "action": "BAN",
+                    "hours": 1,
+                    "expected_version": 0,
+                    "reason": "Reviewed account history before restricting posting.",
+                },
+            ),
+            lambda: author.post(
+                "/api/comments",
+                json={"text": "A new contribution to this discussion."},
+                headers={"Idempotency-Key": f"ban-race-{marker}"},
+            ),
+        )
+        action = _json(ban, 201)["action"]
+        assert post.status_code in (201, 403), post.text
+        if post.status_code == 201:
+            assert post.json()["created"] <= action["created"]
+        later = author.post(
+            "/api/comments",
+            json={"text": "A message after the ban."},
+            headers={"Idempotency-Key": f"ban-after-{marker}"},
+        )
+        assert later.status_code == 403
+    finally:
+        author.close()
+        moderator.close()
+
+
+def test_spam_redis_budgets_are_shared_across_processes_and_leases_keep_ownership():
+    first = _compose(
+        "exec",
+        "-T",
+        "api",
+        "python",
+        "-c",
+        "from backend.guardrails import take; take('cross-process-test', 1, 60); print('accepted')",
+    )
+    assert first == "accepted"
+    second = _compose(
+        "exec",
+        "-T",
+        "api",
+        "python",
+        "-c",
+        """
+from backend.guardrails import take, ResourceBusy
+try:
+    take('cross-process-test', 1, 60)
+except ResourceBusy:
+    print('limited')
+""",
+    )
+    assert second == "limited"
+    result = _compose(
+        "exec",
+        "-T",
+        "api",
+        "python",
+        "-c",
+        """
+import time
+from concurrent.futures import ThreadPoolExecutor
+from backend.guardrails import take, lease, ResourceBusy
+from backend.guardrails import _client, _key
+def request(_):
+    try:
+        take('concurrent-budget-test', 3, 60)
+        return 1
+    except ResourceBusy:
+        return 0
+with ThreadPoolExecutor(max_workers=12) as pool:
+    assert sum(pool.map(request, range(30))) == 3
+with _client() as client:
+    client.set(_key('rate', 'missing-expiry-test'), 3)
+try:
+    take('missing-expiry-test', 3, 60)
+    raise AssertionError('A counter without TTL bypassed the limit')
+except ResourceBusy:
+    pass
+first = lease('owner-test', 1, 1)
+first.__enter__()
+time.sleep(1.1)
+second = lease('owner-test', 1, 10)
+second.__enter__()
+first.__exit__(None, None, None)
+try:
+    with lease('owner-test', 1, 10):
+        raise AssertionError('The expired owner removed the new owner')
+except ResourceBusy:
+    pass
+second.__exit__(None, None, None)
+with lease('owner-test', 1, 10):
+    pass
+print('atomic and owner-safe')
+""",
+    )
+    assert result == "atomic and owner-safe"
+
+
+def test_spam_global_pending_capacity_is_atomic_across_different_accounts():
+    import time
+
+    seed_author, _ = make_author()
+    first, first_marker = make_author()
+    second, second_marker = make_author()
+    try:
+        owner = _json(seed_author.get("/api/auth/me"))
+        with psycopg.connect(PG_DSN) as db, db.cursor() as cursor:
+            cursor.executemany(
+                """INSERT INTO comments
+                (id, author_id, text, status, content_version, idempotency_key, created, analysis_next_attempt)
+                VALUES (%s, %s, 'Waiting for capacity.', 'PENDING_ANALYSIS', 1, %s, %s, %s)""",
+                [
+                    (
+                        f"queue-fixture-{i}",
+                        owner["id"],
+                        f"queue-fixture-{i}",
+                        time.time(),
+                        time.time() + 3600,
+                    )
+                    for i in range(499)
+                ],
+            )
+        _compose(
+            "exec",
+            "-T",
+            "api",
+            "python",
+            "-c",
+            """
+import time
+from backend.config import settings
+from backend.guardrails import _client, _key
+assert settings.pending_global_limit == 500
+with _client() as client:
+    key = _key('lease', 'ml:global')
+    client.zadd(key, {'test-slot-1': time.time() + 60, 'test-slot-2': time.time() + 60})
+    client.expire(key, 61)
+""",
+        )
+        responses = run_concurrently(
+            *[
+                lambda author=author, marker=marker: author.post(
+                    "/api/comments",
+                    json={"text": "A unique contribution waiting for analysis."},
+                    headers={"Idempotency-Key": f"pending-cap-{marker}"},
+                )
+                for author, marker in [(first, first_marker), (second, second_marker)]
+            ]
+        )
+        assert sorted(r.status_code for r in responses) == [201, 429]
+        accepted = next(r.json() for r in responses if r.status_code == 201)
+        assert accepted["status"] == "PENDING_ANALYSIS"
+        with psycopg.connect(PG_DSN) as db:
+            assert (
+                db.execute(
+                    "SELECT count(*) FROM comments WHERE status = 'PENDING_ANALYSIS'"
+                ).fetchone()[0]
+                == 500
+            )
+    finally:
+        seed_author.close()
+        first.close()
+        second.close()
+
+
+@pytest.mark.parametrize("round_index", range(3))
+def test_spam_review_cannot_resurrect_an_owner_deleted_comment(round_index):
+    author, marker = make_author()
+    moderator = make_moderator()
+    try:
+        text = "You are an idiot. This repeated contribution will be deleted."
+        for i in range(3):
+            item = _json(
+                author.post(
+                    "/api/comments",
+                    json={"text": text},
+                    headers={"Idempotency-Key": f"review-delete-{marker}-{i}"},
+                ),
+                201,
+            )
+        alert = _json(moderator.get("/api/moderation/spam-alerts"))[0]
+        opened, deleted = run_concurrently(
+            lambda: moderator.post(
+                f"/api/moderation/spam-alerts/{alert['id']}/evidence/{item['id']}/review"
+            ),
+            lambda: author.delete(f"/api/comments/{item['id']}"),
+        )
+        assert opened.status_code in (200, 410), opened.text
+        assert deleted.status_code == 200
+        assert _json(moderator.get(f"/api/moderation/comments/{item['id']}"))["status"] == "DELETED"
+        if opened.status_code == 200:
+            case = _json(moderator.get(f"/api/cases/{opened.json()['id']}"))
+            assert case["status"] == "CLOSED"
+    finally:
+        author.close()
+        moderator.close()

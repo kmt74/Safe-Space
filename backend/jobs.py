@@ -8,6 +8,7 @@ from sqlalchemy.orm import sessionmaker
 from .brief_config import PROMPT_VERSION, SYSTEM_INSTRUCTION, generation_config
 from .config import settings
 from .db import Session, make_engine
+from .guardrails import GuardUnavailable, ResourceBusy, lease, take
 from .models import BriefJob, ReviewCase, uid
 from .schemas import Brief, validate_brief
 
@@ -75,6 +76,20 @@ GEMINI_BRIEF_SCHEMA = {
 
 def generate(snapshot):
     config = snapshot.get("metadata", {}).get("generation") or generation_config()
+    if config["provider"] == "demo":
+        return _generate(snapshot)
+    if len(json.dumps(snapshot, ensure_ascii=False)) > settings.llm_max_input_chars:
+        raise ResourceBusy(60)
+    with lease(
+        "llm:global", settings.llm_max_concurrent, max(120, int(settings.llm_timeout_seconds) + 10)
+    ):
+        take("llm:minute", settings.llm_calls_per_minute, 60)
+        take("llm:day", settings.llm_calls_per_day, 86400)
+        return _generate(snapshot)
+
+
+def _generate(snapshot):
+    config = snapshot.get("metadata", {}).get("generation") or generation_config()
     provider = config["provider"]
     model = config["model"]
     if config["prompt_version"] != PROMPT_VERSION:
@@ -106,6 +121,7 @@ def generate(snapshot):
             "systemInstruction": {"parts": [{"text": SYSTEM_INSTRUCTION}]},
             "contents": [{"parts": [{"text": json.dumps(snapshot, ensure_ascii=False)}]}],
             "generationConfig": {
+                "maxOutputTokens": settings.llm_max_output_tokens,
                 "responseMimeType": "application/json",
                 "responseSchema": GEMINI_BRIEF_SCHEMA,
             },
@@ -137,7 +153,7 @@ def generate(snapshot):
     schema = Brief.model_json_schema()
     payload = {
         "model": model,
-        "max_tokens": 1600,
+        "max_tokens": settings.llm_max_output_tokens,
         "system": SYSTEM_INSTRUCTION,
         "messages": [{"role": "user", "content": json.dumps(snapshot, ensure_ascii=False)}],
         "output_config": {"format": {"type": "json_schema", "schema": schema}},
@@ -192,13 +208,21 @@ def process_job(job_id):
         # No provider response, API keys, or comment content in error logs/UI.
         result = None
         error = (
-            str(exc)
-            if str(exc)
-            in ("LLM_NOT_CONFIGURED", "GENERATION_CONFIG_UNPINNED", "PROMPT_VERSION_UNSUPPORTED")
+            "LLM_RESOURCE_LIMIT"
+            if isinstance(exc, (ResourceBusy, GuardUnavailable))
             else (
-                "BRIEF_VALIDATION_FAILED"
-                if isinstance(exc, (ValueError, KeyError))
-                else "LLM_API_UNAVAILABLE"
+                str(exc)
+                if str(exc)
+                in (
+                    "LLM_NOT_CONFIGURED",
+                    "GENERATION_CONFIG_UNPINNED",
+                    "PROMPT_VERSION_UNSUPPORTED",
+                )
+                else (
+                    "BRIEF_VALIDATION_FAILED"
+                    if isinstance(exc, (ValueError, KeyError))
+                    else "LLM_API_UNAVAILABLE"
+                )
             )
         )
     with WorkerSession() as db:
@@ -220,6 +244,7 @@ def process_job(job_id):
                     "LLM_NOT_CONFIGURED",
                     "GENERATION_CONFIG_UNPINNED",
                     "PROMPT_VERSION_UNSUPPORTED",
+                    "LLM_RESOURCE_LIMIT",
                 )
                 else "RETRY"
             )

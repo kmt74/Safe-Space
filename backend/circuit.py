@@ -45,6 +45,12 @@ class CircuitBreaker:
                     self._probing = False
                     self._epoch += 1
 
+    def cancel(self, ticket):
+        """Admission failed before a network probe; preserve the failure history."""
+        with self._lock:
+            if ticket[0] == self._epoch and ticket[1]:
+                self._probing = False
+
     def snapshot(self):
         with self._lock:
             return {

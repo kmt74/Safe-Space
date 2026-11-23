@@ -79,7 +79,10 @@ def test_delete_reply_hides_its_branch_and_updates_parent_count(client):
     def reply(parent, key):
         return client.post(
             "/api/comments",
-            json={"text": "Thank you for your helpful response.", "parent_id": parent},
+            json={
+                "text": f"Thank you for your helpful response. Reference {key}.",
+                "parent_id": parent,
+            },
             headers={"Idempotency-Key": key},
         ).json()
 

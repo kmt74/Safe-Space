@@ -38,6 +38,25 @@ class Settings(BaseSettings):
     llm_timeout_seconds: float = 40
     job_max_attempts: int = 3
     job_lease_seconds: float = 120
+    spam_enabled: bool = True
+    spam_window_seconds: int = Field(120, ge=10, le=3600)
+    spam_duplicate_threshold: int = Field(3, ge=2, le=20)
+    spam_burst_threshold: int = Field(8, ge=3, le=50)
+    spam_toxic_threshold: int = Field(3, ge=2, le=20)
+    spam_evidence_limit: int = Field(20, ge=3, le=100)
+    submission_per_minute: int = Field(10, ge=1, le=100)
+    submission_per_ten_minutes: int = Field(20, ge=1, le=500)
+    submission_global_per_minute: int = Field(300, ge=1, le=10000)
+    pending_per_user: int = Field(10, ge=1, le=100)
+    pending_global_limit: int = Field(500, ge=1, le=10000)
+    ml_max_concurrent: int = Field(2, ge=1, le=32)
+    ml_calls_per_minute: int = Field(120, ge=1, le=10000)
+    prediction_cache_seconds: int = Field(3600, ge=1, le=86400)
+    llm_max_concurrent: int = Field(2, ge=1, le=16)
+    llm_calls_per_minute: int = Field(10, ge=1, le=1000)
+    llm_calls_per_day: int = Field(200, ge=1, le=100000)
+    llm_max_output_tokens: int = Field(1600, ge=128, le=8192)
+    llm_max_input_chars: int = Field(80000, ge=1000, le=200000)
 
 
 settings = Settings()
