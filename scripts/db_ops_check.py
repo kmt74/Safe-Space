@@ -93,7 +93,7 @@ def main() -> int:
         help="Optional sanitized JSON exported from authenticated /api/ops",
     )
     parser.add_argument("--max-oldest-job-seconds", type=int, default=900)
-    parser.add_argument("--expected-revision", default="009")
+    parser.add_argument("--expected-revision", default="010")
     parser.add_argument("--max-db-size-gb", type=float)
     parser.add_argument("--max-active-connections", type=int)
     parser.add_argument("--admin-email-env", default="DB_MONITOR_ADMIN_EMAIL")

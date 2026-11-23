@@ -97,7 +97,7 @@ def main() -> int:
             "--require-remote",
             "--require-ops",
             "--expected-revision",
-            os.getenv("SAFE_SPACE_EXPECTED_REVISION", "009"),
+            os.getenv("SAFE_SPACE_EXPECTED_REVISION", "010"),
         ]
         if value := os.getenv("SAFE_SPACE_MAX_DB_SIZE_GB"):
             check += ["--max-db-size-gb", value]
