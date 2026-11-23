@@ -104,6 +104,21 @@ def test_api_can_verify_email_but_cannot_promote_roles():
         execute_as(API_URL, "UPDATE users SET role = 'admin' WHERE false")
 
 
+def test_account_moderation_grants_keep_evidence_and_decisions_append_only():
+    execute_as(
+        API_URL,
+        "UPDATE users SET posting_banned_until = 0, posting_ban_reason = '', posting_ban_id = NULL, moderation_version = moderation_version WHERE false",
+    )
+    for table in ("spam_alerts", "spam_evidence", "account_actions", "account_appeals"):
+        execute_as(API_URL, f"SELECT * FROM {table} LIMIT 0")
+        with pytest.raises(psycopg.errors.InsufficientPrivilege):
+            execute_as(WORKER_URL, f"SELECT * FROM {table} LIMIT 0")
+        with pytest.raises(psycopg.errors.InsufficientPrivilege):
+            execute_as(API_URL, f"DELETE FROM {table} WHERE false")
+    with pytest.raises(psycopg.errors.InsufficientPrivilege):
+        execute_as(API_URL, "UPDATE account_actions SET reason = 'rewritten' WHERE false")
+
+
 def test_owner_can_run_migrations_and_ddl():
     environment = os.environ.copy()
     base_url = OWNER_URL.replace("postgresql+psycopg://", "postgresql://")

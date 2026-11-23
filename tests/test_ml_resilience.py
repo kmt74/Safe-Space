@@ -47,6 +47,8 @@ def test_breaker_only_allows_one_probe_and_ignores_stale_responses(monkeypatch):
 def test_open_breaker_skips_http_and_uses_fallback(client, monkeypatch):
     configure_primary(monkeypatch, "offline")
     monkeypatch.setattr(settings, "ml_circuit_failures", 1)
+    # A cold TF-IDF import on Windows may exceed the normal 20-second cooldown.
+    monkeypatch.setattr(settings, "ml_circuit_cooldown_seconds", 300)
     login(client)
     first = comment(client, "Thank you for sharing your thoughts.", key="breaker-one")
     assert first["prediction"]["mode"] == "baseline"

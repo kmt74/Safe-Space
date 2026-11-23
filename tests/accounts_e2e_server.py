@@ -66,6 +66,14 @@ def main():
             role="author",
         )
         db.add(author)
+        db.add(
+            User(
+                name="Fixture Moderator",
+                email="moderation-fixture@example.test",
+                password_hash=password_hash("FixtureModerator42!"),
+                role="moderator",
+            )
+        )
         db.flush()
         db.add(
             Comment(

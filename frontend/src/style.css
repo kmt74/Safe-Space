@@ -6,12 +6,10 @@
   color-scheme: dark;
   --bg-app: #101010;
   --bg-card: #181818;
-  --bg-card-hover: #1f1f1f;
   --bg-elevated: #202020;
   --bg-input: #151515;
   --border-subtle: #282828;
   --border-strong: #383838;
-  --border-hairline: rgba(255, 255, 255, 0.08);
 
   --text-primary: #f3f5f7;
   --text-secondary: #777777;
@@ -168,23 +166,13 @@ select:focus-visible {
   margin-left: auto;
 }
 
-.green-dot {
-  display: inline-block;
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--accent-green);
-  box-shadow: 0 0 8px rgba(48, 209, 88, 0.4);
-}
-
 /* ============================================================
    Buttons & Pills (Threads Style)
    ============================================================ */
 
 /* Primary Action Pill: Solid White, Black Text, Rounded Full */
 .threads-primary-pill,
-.threads-post-action-btn,
-.primary {
+.threads-post-action-btn {
   background-color: var(--accent-white);
   color: var(--text-black);
   border-radius: var(--radius-full);
@@ -199,20 +187,17 @@ select:focus-visible {
 }
 
 .threads-primary-pill:hover:not(:disabled),
-.threads-post-action-btn:hover:not(:disabled),
-.primary:hover:not(:disabled) {
+.threads-post-action-btn:hover:not(:disabled) {
   opacity: 0.9;
   transform: translateY(-1px);
 }
 
 .threads-primary-pill:active:not(:disabled),
-.threads-post-action-btn:active:not(:disabled),
-.primary:active:not(:disabled) {
+.threads-post-action-btn:active:not(:disabled) {
   transform: translateY(1px);
 }
 
-.threads-primary-pill.wide-pill,
-.primary.wide {
+.threads-primary-pill.wide-pill {
   width: 100%;
 }
 
@@ -223,8 +208,7 @@ select:focus-visible {
 }
 
 /* Secondary Action Pill: Dark Elevated, Hairline Border */
-.threads-secondary-pill,
-.secondary {
+.threads-secondary-pill {
   background-color: var(--bg-card);
   color: var(--text-primary);
   border: 1px solid var(--border-subtle);
@@ -235,8 +219,7 @@ select:focus-visible {
   transition: all 0.15s ease;
 }
 
-.threads-secondary-pill:hover:not(:disabled),
-.secondary:hover:not(:disabled) {
+.threads-secondary-pill:hover:not(:disabled) {
   background-color: var(--bg-elevated);
   border-color: var(--border-strong);
 }
@@ -246,8 +229,7 @@ select:focus-visible {
 }
 
 /* Danger Action Pill */
-.threads-danger-pill,
-.danger {
+.threads-danger-pill {
   background-color: rgba(255, 48, 64, 0.14);
   color: #ff5a68;
   border: 1px solid rgba(255, 48, 64, 0.28);
@@ -258,14 +240,12 @@ select:focus-visible {
   transition: all 0.15s ease;
 }
 
-.threads-danger-pill:hover:not(:disabled),
-.danger:hover:not(:disabled) {
+.threads-danger-pill:hover:not(:disabled) {
   background-color: rgba(255, 48, 64, 0.22);
 }
 
 /* Subtle Text Button / Link */
-.threads-subtle-link,
-.text-btn {
+.threads-subtle-link {
   font-size: 12px;
   font-weight: 500;
   color: var(--text-secondary);
@@ -274,8 +254,7 @@ select:focus-visible {
   transition: color 0.15s ease;
 }
 
-.threads-subtle-link:hover,
-.text-btn:hover {
+.threads-subtle-link:hover {
   color: var(--text-primary);
 }
 
@@ -287,8 +266,7 @@ select:focus-visible {
    Badges & Chips
    ============================================================ */
 
-.threads-badge,
-.badge {
+.threads-badge {
   display: inline-flex;
   align-items: center;
   padding: 3px 8px;
@@ -303,9 +281,7 @@ select:focus-visible {
 }
 
 .threads-badge.published,
-.threads-badge.ready,
-.badge.published,
-.badge.ready {
+.threads-badge.ready {
   background: rgba(48, 209, 88, 0.12);
   color: #34d399;
   border-color: rgba(52, 211, 153, 0.25);
@@ -313,33 +289,26 @@ select:focus-visible {
 
 .threads-badge.held,
 .threads-badge.unanalyzed,
-.threads-badge.pending_analysis,
-.badge.held,
-.badge.unanalyzed,
-.badge.pending_analysis {
+.threads-badge.pending_analysis {
   background: rgba(255, 214, 10, 0.12);
   color: #fcd34d;
   border-color: rgba(252, 211, 77, 0.25);
 }
 
-.threads-badge.hidden,
-.badge.hidden {
+.threads-badge.hidden {
   background: rgba(255, 48, 64, 0.14);
   color: #f87171;
   border-color: rgba(248, 113, 113, 0.28);
 }
 
 .threads-badge.under_review,
-.threads-badge.appealed,
-.badge.under_review,
-.badge.appealed {
+.threads-badge.appealed {
   background: rgba(10, 132, 255, 0.12);
   color: #60a5fa;
   border-color: rgba(96, 165, 250, 0.25);
 }
 
-.threads-badge.needs_more_review,
-.badge.needs_more_review {
+.threads-badge.needs_more_review {
   background: rgba(191, 90, 242, 0.12);
   color: #c084fc;
   border-color: rgba(192, 132, 252, 0.25);
@@ -736,32 +705,6 @@ select:focus-visible {
   box-sizing: border-box;
 }
 
-.threads-search-active-bar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 8px 14px;
-  margin-top: 8px;
-  background: #181818;
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-md);
-  font-size: 12px;
-  color: var(--text-secondary);
-  flex-shrink: 0;
-}
-
-.threads-clear-search-btn {
-  font-size: 11px;
-  color: var(--accent-blue);
-  background: transparent;
-  padding: 2px 6px;
-  border-radius: 4px;
-}
-
-.threads-clear-search-btn:hover {
-  text-decoration: underline;
-}
-
 /* Other Views scroll containers */
 .threads-dashboard-view,
 .threads-review-view,
@@ -889,11 +832,6 @@ select:focus-visible {
   align-items: center;
 }
 
-.threads-post-body {
-  flex: 1;
-  min-width: 0;
-}
-
 .threads-post-header {
   display: flex;
   align-items: center;
@@ -916,10 +854,6 @@ select:focus-visible {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-}
-
-.threads-meta-dot {
-  color: var(--text-muted);
 }
 
 .threads-post-time {
@@ -986,7 +920,6 @@ select:focus-visible {
 
 .threads-post-content {
   font-size: 14.5px;
-  line-height: 1.55;
   color: var(--text-primary);
   margin: 6px 0 14px;
   white-space: pre-wrap;
@@ -1004,7 +937,6 @@ select:focus-visible {
 .threads-action-btn {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
   color: var(--text-secondary);
   font-size: 12px;
   padding: 4px 6px;
@@ -1018,13 +950,6 @@ select:focus-visible {
 
 .threads-action-btn.is-liked {
   color: var(--accent-red);
-}
-
-.threads-actions-push {
-  margin-left: auto;
-  display: flex;
-  align-items: center;
-  gap: 8px;
 }
 
 .threads-decision-note {
@@ -2323,15 +2248,6 @@ select:focus-visible {
   overflow-wrap: anywhere;
   white-space: pre-wrap;
 }
-.account-notice {
-  padding: 14px;
-  margin: 14px 0;
-  border: 1px solid #3d6158;
-  border-radius: 12px;
-  color: #b8e5d7;
-  background: #172721;
-  overflow-wrap: anywhere;
-}
 .account-auth-links {
   display: flex;
   flex-direction: column;
@@ -2343,64 +2259,6 @@ select:focus-visible {
   font-size: 13px;
   line-height: 1.6;
   color: #aaa;
-}
-.account-settings {
-  padding: 24px;
-  overflow-wrap: anywhere;
-}
-.account-settings h1 {
-  font-size: 24px;
-  margin: 0 0 12px;
-}
-.account-settings h2 {
-  font-size: 19px;
-  margin: 0 0 12px;
-}
-.account-settings p {
-  line-height: 1.6;
-}
-.account-section {
-  border-top: 1px solid #333;
-  padding: 24px 0;
-  margin-top: 20px;
-}
-.account-section .threads-auth-form {
-  max-width: 420px;
-}
-.account-session {
-  padding: 16px 0;
-  border-bottom: 1px solid #333;
-  display: flex;
-  gap: 16px;
-  justify-content: space-between;
-  align-items: center;
-}
-.account-session > div {
-  min-width: 0;
-}
-.account-device {
-  font-size: 13px;
-  color: #aaa;
-  overflow-wrap: anywhere;
-  margin: 6px 0;
-}
-.account-session small {
-  color: #aaa;
-}
-.account-session-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 12px;
-  margin-top: 18px;
-}
-@media (max-width: 600px) {
-  .account-settings {
-    padding: 18px 16px;
-  }
-  .account-session {
-    flex-direction: column;
-    align-items: stretch;
-  }
 }
 
 .thraeds-mark {
@@ -2891,4 +2749,219 @@ select:focus-visible {
   .thraeds-profile-header {
     padding: 18px 18px 24px;
   }
+}
+
+/* Account moderation shares the existing dark form controls. */
+.spam-workspace {
+  display: grid;
+  gap: 18px;
+  min-width: 0;
+}
+.spam-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin: 12px 0;
+}
+.spam-toolbar [aria-pressed='true'] {
+  background: var(--text-primary, #f5f5f5);
+  color: #111;
+}
+.spam-workspace .threads-card-panel {
+  margin: 0;
+  min-width: 0;
+}
+.spam-workspace p,
+.spam-history-entry {
+  overflow-wrap: anywhere;
+}
+.spam-form {
+  display: grid;
+  gap: 16px;
+}
+.spam-form label {
+  display: grid;
+  gap: 8px;
+}
+.spam-form select,
+.spam-form textarea {
+  width: 100%;
+  min-width: 0;
+  border: 1px solid #444;
+  border-radius: 12px;
+  padding: 12px;
+  background: #191919;
+  color: #f5f5f5;
+  font: inherit;
+}
+.spam-form select option {
+  background: #191919;
+  color: #f5f5f5;
+}
+.spam-form textarea {
+  min-height: 120px;
+  resize: vertical;
+}
+.spam-form .spam-confirm {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+.spam-confirm input {
+  width: 18px;
+  height: 18px;
+  flex: 0 0 auto;
+  margin-top: 3px;
+}
+.spam-history-entry {
+  padding: 16px 0;
+  border-bottom: 1px solid #333;
+}
+.spam-history-entry small {
+  display: block;
+  color: #aaa;
+  margin-top: 6px;
+}
+.spam-history-entry p {
+  white-space: pre-wrap;
+  margin: 10px 0;
+}
+.spam-context {
+  border-left: 3px solid #777;
+  padding-left: 12px;
+}
+.spam-mod-notice {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+  margin: 8px 24px;
+  padding: 6px 0;
+  color: var(--text-dim);
+  font-size: 12px;
+}
+.spam-restriction p {
+  margin: 8px 0;
+}
+
+.spam-alert-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 18px 0;
+  border-bottom: 1px solid var(--border-subtle);
+}
+.spam-alert-row > div {
+  min-width: 0;
+}
+.spam-alert-row h3 {
+  font-size: 14px;
+}
+.spam-alert-row p,
+.spam-alert-row small {
+  color: var(--text-dim);
+  font-size: 12px;
+}
+.spam-alert-row button {
+  flex-shrink: 0;
+}
+.spam-overlay {
+  z-index: 120;
+  backdrop-filter: blur(5px);
+}
+.spam-dialog {
+  display: flex;
+  flex-direction: column;
+  width: min(620px, 100%);
+  max-height: 88dvh;
+  min-width: 0;
+  border: 1px solid #333;
+  border-radius: 20px;
+  background: var(--bg-card);
+  box-shadow: 0 24px 90px #0008;
+  overflow: hidden;
+  outline: none;
+}
+.spam-dialog-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 20px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+.spam-dialog-header h2 {
+  font-size: 16px;
+}
+.spam-dialog-content {
+  display: grid;
+  gap: 18px;
+  padding: 20px;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+}
+.spam-dialog .threads-card-panel {
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+.spam-dialog-content h3 {
+  font-size: 15px;
+}
+.spam-profile-summary {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+.spam-profile-summary > div {
+  min-width: 0;
+}
+.spam-profile-summary > button {
+  flex-shrink: 0;
+}
+.spam-profile-summary summary {
+  color: var(--text-dim);
+  font-size: 12px;
+  cursor: pointer;
+}
+.spam-dialog-content p {
+  line-height: 1.6;
+  font-size: 13px;
+}
+.spam-dialog-content .threads-small-muted {
+  color: var(--text-dim);
+}
+.spam-tabs {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  gap: 20px;
+  background: var(--bg-card);
+  border-bottom: 1px solid var(--border-subtle);
+}
+.spam-tab-panel {
+  display: grid;
+  gap: 18px;
+  min-width: 0;
+}
+.spam-tabs button {
+  padding: 10px 0;
+  border-bottom: 2px solid transparent;
+  color: var(--text-dim);
+  font-size: 13px;
+}
+.spam-tabs [aria-selected='true'] {
+  color: var(--text-primary);
+  border-color: var(--text-primary);
+}
+.spam-shortcut {
+  display: inline-flex;
+  padding: 3px 0;
+  font-size: 12px;
+  color: #d4b989;
 }

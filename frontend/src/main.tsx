@@ -40,6 +40,7 @@ import './style.css';
 import { AuthScreen } from './accounts';
 import { BrandMark } from './brand';
 import { decisionPresets, type DecisionAction } from './moderation';
+import { AccountHistory, RestrictionNotice, SpamWorkspace } from './spam';
 
 type Item = Record<string, any>;
 
@@ -66,6 +67,7 @@ const statusLabel: Record<string, string> = {
   PUBLISHED: 'Đã đăng',
   DELETED: 'Đã xóa',
   HELD: 'Tạm giữ',
+  SPAM_HELD: 'Chờ xem xét spam',
   HIDDEN: 'Đã ẩn',
   UNANALYZED: 'Chờ phân tích',
   PENDING_ANALYSIS: 'Đang phân tích',
@@ -707,6 +709,11 @@ function App() {
   const [search, setSearch] = useState('');
   const [queueType, setQueueType] = useState('open');
   const [queueSort, setQueueSort] = useState('priority');
+  const [reviewPane, setReviewPane] = useState('content');
+  const [spamTarget, setSpamTarget] = useState<Item | null>(null);
+  const [accountModeration, setAccountModeration] = useState<Item | null>(null);
+  const [spamPending, setSpamPending] = useState(0);
+  const [accountAppealsPending, setAccountAppealsPending] = useState(0);
   const [modal, setModal] = useState<Item | null>(null);
   const [activePost, setActivePost] = useState<Item | null>(null);
   const [policyText, setPolicyText] = useState('');
@@ -780,6 +787,7 @@ function App() {
         api('/comments/saved?' + pageQuery('saved')).then(setSaved),
         api('/comments/reposts?' + pageQuery('reposts')).then(setReposts),
         api('/notifications?' + pageQuery('notifications')).then(setNotifications),
+        api('/account/moderation').then(setAccountModeration),
       );
     if (tab === 'search')
       tasks.push(api('/comments?q=' + encodeURIComponent(exploreQuery)).then(setExplore));
@@ -788,6 +796,10 @@ function App() {
     if (canReview)
       tasks.push(
         api('/stats').then(setStats),
+        api('/moderation/spam-summary').then((value) => {
+          setSpamPending(value.open_alerts);
+          setAccountAppealsPending(value.pending_appeals);
+        }),
         api(
           '/cases?status=' +
             queueType +
@@ -850,7 +862,36 @@ function App() {
     setMine([]);
     setPages({});
     pendingSubmission.current = null;
+    setAccountModeration(null);
+    setSpamPending(0);
+    setAccountAppealsPending(0);
+    setSpamTarget(null);
   }, [user?.id]);
+
+  useEffect(() => {
+    if (!user) return;
+    let alive = true;
+    const timer = setInterval(() => {
+      api('/account/moderation')
+        .then((value) => {
+          if (alive) setAccountModeration(value);
+        })
+        .catch(() => {});
+      if (canReview)
+        api('/moderation/spam-summary')
+          .then((value) => {
+            if (alive) {
+              setSpamPending(value.open_alerts);
+              setAccountAppealsPending(value.pending_appeals);
+            }
+          })
+          .catch(() => {});
+    }, 15000);
+    return () => {
+      alive = false;
+      clearInterval(timer);
+    };
+  }, [user?.id, canReview]);
 
   useEffect(() => {
     if (!selected) {
@@ -1242,6 +1283,28 @@ function App() {
           </header>
 
           {/* Alerts / Toasts */}
+          <RestrictionNotice
+            value={accountModeration?.restriction}
+            latest={accountModeration?.actions?.[0]}
+            onOpen={() => nav('notifications')}
+          />
+          {canReview && (spamPending > 0 || accountAppealsPending > 0) && tab !== 'review' && (
+            <div className="spam-mod-notice" role="status">
+              <span>
+                {spamPending} cảnh báo nghi ngờ spam · {accountAppealsPending} khiếu nại tài khoản
+                đang chờ.
+              </span>
+              <button
+                className="threads-subtle-link"
+                onClick={() => {
+                  nav('review');
+                  setReviewPane('spam');
+                }}
+              >
+                Xem cảnh báo spam
+              </button>
+            </div>
+          )}
           {error && (
             <div className="threads-error-banner" role="alert">
               <span>{error}</span>
@@ -1571,6 +1634,31 @@ function App() {
             {/* VIEW: REVIEW (MODERATION QUEUE & DETAIL) */}
             {tab === 'review' && canReview && (
               <div className="threads-review-view">
+                <div className="spam-toolbar" aria-label="Nhóm kiểm duyệt">
+                  <button
+                    className="threads-secondary-pill"
+                    aria-pressed={reviewPane === 'content'}
+                    onClick={() => {
+                      setReviewPane('content');
+                      setSelected(null);
+                    }}
+                  >
+                    Bình luận
+                  </button>
+                  <button
+                    className="threads-secondary-pill"
+                    aria-pressed={reviewPane === 'spam'}
+                    onClick={() => {
+                      setReviewPane('spam');
+                      setSelected(null);
+                    }}
+                  >
+                    Cảnh báo spam{' '}
+                    {spamPending + accountAppealsPending > 0
+                      ? `(${spamPending + accountAppealsPending})`
+                      : ''}
+                  </button>
+                </div>
                 <div
                   className={
                     'threads-hero-banner with-action' + (!selected ? ' threads-queue-header' : '')
@@ -1579,19 +1667,25 @@ function App() {
                   <div>
                     <span className="threads-eyebrow">HUMAN IN THE LOOP</span>
                     <h1 className="threads-hero-heading">
-                      {selected ? 'Xem xét bình luận' : 'Hàng đợi kiểm duyệt'}
+                      {selected
+                        ? 'Xem xét bình luận'
+                        : reviewPane === 'spam'
+                          ? 'Cảnh báo spam và lịch sử tài khoản'
+                          : 'Hàng đợi kiểm duyệt'}
                     </h1>
                     <p className="threads-hero-subheading">
                       {selected
                         ? 'Đọc nguồn, kiểm tra bằng chứng và đưa ra quyết định của bạn.'
-                        : queueSort === 'newest'
-                          ? 'Hiển thị các ca được tạo gần đây nhất trước.'
-                          : queueSort === 'oldest'
-                            ? 'Hiển thị các ca được tạo lâu nhất trước.'
-                            : 'Ưu tiên các ca nguy cơ cao, sau đó đến các ca chờ lâu hơn.'}
+                        : reviewPane === 'spam'
+                          ? 'Xem bằng chứng và lịch sử trước khi cảnh cáo hoặc cấm tài khoản.'
+                          : queueSort === 'newest'
+                            ? 'Hiển thị các ca được tạo gần đây nhất trước.'
+                            : queueSort === 'oldest'
+                              ? 'Hiển thị các ca được tạo lâu nhất trước.'
+                              : 'Ưu tiên các ca nguy cơ cao, sau đó đến các ca chờ lâu hơn.'}
                     </p>
                   </div>
-                  {!selected && (
+                  {!selected && reviewPane === 'content' && (
                     <label className="threads-search-label threads-queue-search">
                       <Search size={16} />
                       <input
@@ -1619,7 +1713,15 @@ function App() {
                   )}
                 </div>
 
-                {!selected ? (
+                {reviewPane === 'spam' && !selected ? (
+                  <SpamWorkspace
+                    call={api}
+                    onReview={(item) => {
+                      setReviewPane('content');
+                      void openCase(item);
+                    }}
+                  />
+                ) : !selected ? (
                   <>
                     <div className="threads-review-toolbar">
                       <div className="threads-segmented-group">
@@ -1716,6 +1818,14 @@ function App() {
                                 <small>
                                   {c.reason} · {c.kind === 'appeal' ? 'Khiếu nại' : 'Kiểm duyệt'}
                                 </small>
+                                {c.spam_alert && (
+                                  <button
+                                    className="spam-shortcut"
+                                    onClick={() => setSpamTarget(c.spam_alert)}
+                                  >
+                                    Nghi spam · Xem hồ sơ
+                                  </button>
+                                )}
                               </td>
                               <td>
                                 <Badge value={c.status} />
@@ -1763,6 +1873,18 @@ function App() {
                           {selected.comment.author} · {date(selected.comment.created)} · Case v
                           {selected.version}
                         </div>
+                        <button
+                          className="threads-subtle-link"
+                          onClick={() => {
+                            setSpamTarget(
+                              selected.spam_alert || { user_id: selected.comment.author_id },
+                            );
+                          }}
+                        >
+                          {selected.spam_alert
+                            ? 'Nghi spam · Xem hồ sơ'
+                            : 'Xem lịch sử xử lý tài khoản'}
+                        </button>
                         {selected.appeals?.map((a: Item) => (
                           <div className="threads-appeal-note" key={a.id}>
                             <strong>Lý do khiếu nại</strong>
@@ -1929,7 +2051,10 @@ function App() {
                         ) : (
                           <div className="threads-empty-card compact">
                             <p>
-                              Brief không có sẵn: {selected.brief.error || selected.brief.status}
+                              Brief không có sẵn:{' '}
+                              {selected.brief.error === 'LLM_RESOURCE_LIMIT'
+                                ? 'Đã chạm hạn mức tài nguyên. Bạn vẫn có thể đọc bằng chứng và quyết định thủ công; thử tạo lại brief sau.'
+                                : selected.brief.error || selected.brief.status}
                             </p>
                             <button
                               className="threads-secondary-pill"
@@ -2157,6 +2282,11 @@ function App() {
             {/* VIEW: NOTIFICATIONS */}
             {tab === 'notifications' && (
               <div className="threads-feed-view">
+                <AccountHistory
+                  call={api}
+                  version={accountModeration?.restriction?.version}
+                  onChange={() => void refresh()}
+                />
                 <div className="threads-hero-banner with-action">
                   <div>
                     <span className="threads-eyebrow">YOUR UPDATES</span>
@@ -2305,6 +2435,24 @@ function App() {
         />
       )}
       {/* 4. CREATE POST MODAL */}
+      {canReview && spamTarget && (
+        <SpamWorkspace
+          key={spamTarget.user_id + ':' + (spamTarget.id || '')}
+          call={api}
+          initialUserId={spamTarget.user_id}
+          initialAlertId={spamTarget.id}
+          onClose={() => {
+            setSpamTarget(null);
+            void refresh();
+          }}
+          onReview={(item) => {
+            setSpamTarget(null);
+            nav('review');
+            setReviewPane('content');
+            void openCase(item);
+          }}
+        />
+      )}
       {composeModalOpen && (
         <div className="threads-modal-overlay" onClick={() => setComposeModalOpen(false)}>
           <div

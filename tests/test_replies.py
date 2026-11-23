@@ -81,7 +81,10 @@ def test_reply_auth_validation_and_pagination(client):
     for index in range(3):
         assert (
             reply(
-                client, root["id"], "A friendly response to your ideas.", f"page-reply-{index}"
+                client,
+                root["id"],
+                f"A friendly response to your ideas. Reference {index}.",
+                f"page-reply-{index}",
             ).status_code
             == 201
         )

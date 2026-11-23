@@ -4,6 +4,34 @@ Mạng xã hội thử nghiệm có kiểm duyệt nội dung tiếng Anh, thu�
 
 ML chấm điểm sáu nhãn độc hại; backend áp dụng chính sách để đăng hoặc tạm giữ nội dung. Gemini/LLM soạn brief có dẫn chứng để hỗ trợ moderator quyết định cuối cùng.
 
+## Chạy lại local trên máy đã setup
+
+Nếu đã có `.venv`, `frontend/node_modules`, `.env` và model, không cần cài lại dependencies. Khi cập nhật backend/schema, dừng instance do launcher tạo, sao lưu DB rồi chạy lại. Ví dụ dưới dành cho SQLite mặc định `data/safespace.db`; nếu `DATABASE_URL` trỏ nơi khác, dùng đúng đường dẫn hoặc cách backup PostgreSQL ở phần 7.
+
+```powershell
+.\.venv\Scripts\python.exe scripts/local.py --stop
+$localBackup = 'backups/local-' + (Get-Date -Format 'yyyyMMdd-HHmmss') + '.db'
+.\.venv\Scripts\python.exe scripts/sqlite_backup.py backup --source data/safespace.db --output $localBackup
+if ($LASTEXITCODE -ne 0) { throw 'Backup thất bại; chưa khởi động bản mới.' }
+.\.venv\Scripts\python.exe scripts/local.py
+```
+
+Launcher tự cập nhật migration rồi mở các dịch vụ; truy cập **http://localhost:5173**. Nó giữ cấu hình hiện có trong `.env`, gồm lựa chọn model và LLM. Nếu cổng vẫn bận sau `--stop`, kiểm tra instance chạy bằng terminal/Docker khác; lệnh này chỉ dừng tiến trình được launcher ghi nhận.
+
+## Chạy lại trên máy đã setup Vercel
+
+Nếu máy đã có `.venv`, `.env.demo`, bundle model và project liên kết ở `frontend/.vercel/`, mở Docker Desktop, chờ `docker info` chạy được rồi dùng PowerShell tại thư mục gốc:
+
+```powershell
+.\.venv\Scripts\python.exe scripts/demo.py --status
+# Sao lưu PostgreSQL theo phần 7 trước khi cập nhật code/schema.
+.\.venv\Scripts\python.exe scripts/deploy_vercel.py --restart-backend
+```
+
+Lệnh thứ hai rebuild backend, chạy migration/quyền DB, tạo lại tunnel và deploy frontend vào project Vercel đang liên kết. Mở URL được in sau khi hoàn tất. Giữ nguyên `.env.demo` và volume PostgreSQL để tiếp tục dùng tài khoản/bài viết cũ. Sau lần tạo đầu tiên, Docker đọc cấu hình model/key từ `.env.demo`; sửa `.env` không tự cập nhật stack này.
+
+Muốn thử riêng trên máy, dùng phần 1–2 bên dưới. Cách native mặc định dùng SQLite riêng, nên tài khoản và bài viết có thể khác bản PostgreSQL/Vercel. Không chạy đồng thời hai dịch vụ cùng chiếm cổng 8000, 8001 hoặc 5173.
+
 ## Chọn cách chạy
 
 | Nhu cầu | Cách chạy | Cần chuẩn bị |
@@ -24,6 +52,7 @@ Vercel chỉ lưu giao diện trong cấu hình này. **Máy chạy backend và 
 - Báo cáo, thông báo và khiếu nại; hàng đợi kiểm duyệt có bộ lọc, sắp xếp theo thời gian, lịch sử brief/quyết định và audit.
 - Lý do xử lý có mẫu và phần moderator tự sửa; job brief có outbox, retry và lease.
 - MiniLM có fallback TF-IDF, circuit breaker và thử lại có giới hạn; rule hiện chỉ ghi nhận trong audit.
+- Cảnh báo spam theo tài khoản, bằng chứng được gom theo đợt; moderator xem lịch sử, cảnh cáo hoặc cấm đăng/phản hồi 1, 3, 6, 24 giờ; người dùng có thể khiếu nại.
 
 Nội dung được hỗ trợ là **tiếng Anh, tối đa 1.000 ký tự**. Nội dung chưa xuất bản và phản hồi dưới bài đã ẩn/xóa không xuất hiện công khai.
 
@@ -68,6 +97,7 @@ APP_ENV=development
 DATABASE_URL=sqlite:///./data/safespace.db
 WORKER_DATABASE_URL=
 JOB_MODE=local
+RATE_LIMIT_BACKEND=memory
 ML_URL=http://127.0.0.1:8001
 ML_MODE=baseline
 MODEL_DIR=./artifacts/current
@@ -271,6 +301,32 @@ Nội dung đang thử lại vẫn kín ở `PENDING_ANALYSIS`, chưa tạo ca c
 
 Mẫu đầy đủ ở [config/.env.example](config/.env.example). Đánh giá fallback dùng `scripts/evaluate_fallback.py` với validation/test đúng checksum trong `evaluation/data_protocol.json`; output là đề xuất, không tự sửa artifact/ngưỡng đang dùng.
 
+## Chống spam và hạn chế tài khoản
+
+Vào **Kiểm duyệt → Cảnh báo spam** để xem danh sách gọn các đợt đang chờ, đã xử lý và khiếu nại tài khoản. Bấm **Xem hồ sơ** để mở popup với ba tab **Bằng chứng · Quyết định · Lịch sử**. Nút **Nghi spam · Xem hồ sơ** ở bình luận trong hàng đợi hoặc chi tiết ca mở thẳng đúng cảnh báo, giữ nguyên ca đang xem khi đóng popup. Cảnh báo là nghi ngờ, không phải kết luận vi phạm.
+
+Luồng gửi: xác thực → trả kết quả cũ nếu cùng idempotency key → kiểm tra cấm/hạn mức → kiểm tra spam → cache/ML. Mặc định, lần gửi thứ 3 có nội dung lặp trong 120 giây, lần thứ 8 trong 60 giây, hoặc 3 nội dung bị model giữ lại trong 120 giây mở một cảnh báo chung. Chuẩn hóa chữ/Unicode chỉ dùng nhận diện gửi lặp, không dùng sao chép kết luận toxic. Cửa sổ tính lại sau khi mod đóng đợt; xóa bình luận không xóa bằng chứng đã liên kết.
+
+Bình luận chạm ngưỡng và các lượt sau vẫn đi qua cache/ML theo luồng bình thường: nội dung phù hợp được đăng, nội dung bị model gắn cờ tạo ca kiểm duyệt; brief LLM vẫn tạo khi mod mở ca. Cảnh báo spam không tự giữ nội dung hoặc bỏ qua ML/LLM. Tối đa 20 nội dung được lấy mẫu làm bằng chứng cho mỗi đợt; đủ mẫu không chặn các lượt gửi tiếp theo. Chỉ quyết định **cấm** của moderator mới chặn bài viết/phản hồi mới của tài khoản trước khi gọi ML. Hạn mức gửi và ngân sách tài nguyên chung vẫn áp dụng cho mọi tài khoản; quá hạn mức trả `429`/thử lại, không phải kết luận spam. Đóng cảnh báo hoặc cấm tài khoản không tự duyệt/ẩn nội dung đã nhận.
+
+Moderator chọn cảnh cáo, đóng cảnh báo không phải spam, cấm 1/3/6/24 giờ hoặc gỡ cấm sớm, nhập lý do gửi người dùng và xác nhận. Thời hạn lưu trong PostgreSQL/SQLite; kiểm tra ở backend cho mọi bài viết và mọi cấp phản hồi, tự hết hiệu lực khi đến hạn. Người bị cấm vẫn đăng nhập, đọc, xóa nội dung của mình và khiếu nại được. Vào **Hoạt động → Lịch sử xử lý tài khoản** để đọc lý do và gửi khiếu nại cho từng cảnh cáo/lệnh cấm. Hủy lệnh cấm cũ không gỡ nhầm lệnh mới; lịch sử vẫn giữ quyết định gốc cùng kết quả khiếu nại.
+
+| Nhóm cấu hình | Mặc định |
+| --- | --- |
+| `SPAM_ENABLED`, `SPAM_WINDOW_SECONDS` | `true`, 120 giây; tắt phát hiện không hủy lệnh cấm/cảnh báo hiện có |
+| `SPAM_DUPLICATE_THRESHOLD`, `SPAM_BURST_THRESHOLD`, `SPAM_TOXIC_THRESHOLD` | 3 lần lặp, 8 lượt/60 giây, 3 kết quả model giữ lại |
+| `SPAM_EVIDENCE_LIMIT` | Tối đa 20 mẫu bằng chứng/đợt, không phải giới hạn số bình luận được tiếp nhận |
+| `SUBMISSION_PER_MINUTE`, `SUBMISSION_PER_TEN_MINUTES` | 10/phút và 20/10 phút/tài khoản, tính chung bài viết và phản hồi |
+| `SUBMISSION_GLOBAL_PER_MINUTE`, `PENDING_PER_USER`, `PENDING_GLOBAL_LIMIT` | 300 lượt mới/phút toàn hệ thống; tối đa 10 nội dung chờ phân tích/tài khoản, 500 nội dung chờ toàn hệ thống |
+| `ML_MAX_CONCURRENT`, `ML_CALLS_PER_MINUTE` | 2 lượt phân tích đồng thời; 120 lần thực thi model/phút, gồm retry và TF-IDF dự phòng |
+| `PREDICTION_CACHE_SECONDS` | 3600 giây; cache theo đầu vào chính xác và release, vẫn áp dụng policy hiện tại |
+| `LLM_MAX_CONCURRENT`, `LLM_CALLS_PER_MINUTE`, `LLM_CALLS_PER_DAY` | 2 đồng thời, 10/phút, 200/24 giờ; cửa sổ bắt đầu từ lượt đầu, không phải ngày lịch |
+| `LLM_MAX_OUTPUT_TOKENS`, `LLM_MAX_INPUT_CHARS` | 1600 token đầu ra và 80000 ký tự snapshot đầu vào; không phải hạn mức chi phí bằng tiền |
+
+Các ngưỡng là cấu hình khởi đầu, cần theo dõi hạn chế nhầm và tải thực tế. Bộ đếm dùng các cửa sổ cố định bắt đầu ở lượt đầu. Redis chia sẻ hạn mức/cache/lease giữa các API và worker; bộ nhớ trong tiến trình chỉ dành cho development. Redis lỗi thì không bỏ qua bảo vệ để gọi model vô hạn. Quá tải ML giữ nội dung kín ở `PENDING_ANALYSIS`, không đổ thêm ca cho mod; dispatcher thử lại. Hết hạn mức LLM hiển thị `LLM_RESOURCE_LIMIT`, mod vẫn quyết định thủ công và có thể thử tạo brief lại sau. Không dùng LLM để phát hiện spam hoặc tự cấm tài khoản.
+
+Migration mới nhất là **010**, hợp nhất nhánh retention `008` và nhánh spam `008_spam` → `009` về một head. Nó hỗ trợ cả DB retention `008` lẫn bản local đã ghi spam là `008`/`009`, giữ dữ liệu và bổ sung `deleted_at` nếu thiếu. Migration `009` đưa nội dung `SPAM_HELD` từ cơ chế cũ về `PENDING_ANALYSIS` để dispatcher xử lý bình thường; bằng chứng, lệnh cấm và quyết định nội dung khác được giữ nguyên. Khi cập nhật bản cài đang chạy, sao lưu DB rồi chạy `.\.venv\Scripts\python.exe scripts/init_db.py` và khởi động lại API/dispatcher/worker; lệnh này cũng cấp quyền bảng/cột mới khi chạy bằng owner PostgreSQL. Docker dùng service `init` với cấu hình `.env`/`.env.demo` tương ứng như phần setup, sau đó rebuild/recreate các service ứng dụng và build/deploy lại frontend. Không chạy test vào DB đang sử dụng.
+
 ## Kiểm tra code và build
 
 ```powershell
@@ -313,6 +369,7 @@ Runner account E2E dùng API/DB tạm, Vite ở 18100/15173; không chạy cùng
 | ML health degraded | Xem log ML và bundle/checksum/runtime; baseline vẫn có thể phục vụ fallback |
 | Brief đang chờ/lỗi | Xem worker/dispatcher, Gemini key/model/quota; moderator vẫn có thể xử lý thủ công |
 | Cổng 5173/8000/8001 hoặc 18080 bận | Dừng đúng instance đang dùng cổng; không reset/clean DB để xử lý lỗi cổng |
+| Local không có tài khoản/bài viết như bản Vercel | Native mặc định dùng SQLite; Vercel dùng PostgreSQL của `safespace-demo`. Kiểm tra đúng cách chạy và DB, không tạo lại volume hoặc đổi mật khẩu DB để sửa lỗi đăng nhập |
 | Test thiếu browser | Cài Chromium hoặc chọn Edge; giữ 15173/18100 trống cho runner |
 
 ## Cấu trúc và đóng góp
