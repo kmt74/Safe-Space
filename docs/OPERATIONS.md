@@ -288,7 +288,7 @@ Build image từ source có migration `008` trước khi gọi lệnh. Trên Pos
 
 ### Backup PostgreSQL mã hóa và kiểm tra vận hành
 
-`scripts/backup_postgres.py` tạo custom dump trong thư mục staging, mã hóa bằng `age`, giải mã để đối chiếu SHA-256, kiểm tra archive bằng `pg_restore --list`, upload lên remote `rclone`, tải/so sánh nội dung từ remote rồi áp retention 30 ngày. Cần cài Docker Compose, `age`, `rclone`; cấu hình remote rclone dành riêng cho Safe-Space và giữ `AGE_RECIPIENT`, `AGE_IDENTITY_FILE` trong secret store của host. Không đặt private identity trong repo, backup directory hoặc rclone remote. Hạn chế quyền đọc identity cho tài khoản scheduler; nếu host backup bị chiếm quyền thì cần xử lý identity theo quy trình incident.
+`scripts/backup_postgres.py` tạo PostgreSQL custom dump; `scripts/backup_sqlite.py` dùng SQLite online backup và kiểm tra integrity/foreign key. Cả hai mã hóa bằng `age`, giải mã đối chiếu SHA-256, upload/đối chiếu nội dung qua `rclone` và giữ 30 ngày theo prefix riêng. Cần cài Docker Compose (PostgreSQL), `age`, `rclone`; cấu hình remote rclone riêng cho từng DB và giữ `AGE_RECIPIENT`, `AGE_IDENTITY_FILE` trong secret store của host. Không đặt private identity trong repo, backup directory hoặc rclone remote. Hạn chế quyền đọc identity cho tài khoản scheduler; nếu host backup bị chiếm quyền thì cần xử lý identity theo quy trình incident.
 
 Ví dụ chạy thủ công trên host PostgreSQL production (dùng remote/path riêng đã được cấp; lệnh không ghi secret ra terminal):
 
@@ -303,21 +303,61 @@ python scripts/backup_postgres.py `
   --remote safespace-backups:production/database
 ```
 
-Thay thư mục staging bằng volume riêng có ACL chặt; remote phải là dịch vụ/lưu trữ độc lập host. Chỉ scheduler account được đọc env/key/rclone config. Đặt lịch hằng ngày ở Windows Task Scheduler hoặc systemd trên host Linux và cấu hình gửi stderr/exit code tới alerting. Chưa tạo lịch mặc định trong repo vì lịch, host và tài khoản vận hành chưa được xác định. Script xóa object backup quá 30 ngày trong đúng remote directory truyền vào, tên file phải theo prefix riêng `safespace-<UTC>-<nonce>.dump.age`; không trỏ `--remote` vào thư mục dùng chung.
+Thay thư mục staging bằng volume riêng có ACL chặt; remote phải là dịch vụ/lưu trữ độc lập host. Chỉ scheduler account được đọc env/key/rclone config. Template systemd đã có trong repo, nhưng chỉ được enable sau khi host, lịch, secret và tài khoản vận hành thực tế được xác định. Script xóa object backup quá 30 ngày trong đúng remote directory truyền vào, tên file phải theo prefix riêng `safespace-<UTC>-<nonce>.dump.age`; không trỏ `--remote` vào thư mục dùng chung.
 
-Runner chỉ kiểm tra `/api/health`, manifest/artifact backup cục bộ và snapshot backlog tùy chọn; runner trả exit code 1 khi check fail, 2 nếu webhook lỗi. `--ops-snapshot` là JSON đã lấy qua phiên admin được bảo vệ, không chứa email/user data; không đưa cookie/token vào command line. Chỉ cấu hình webhook sau khi chỉ định người trực:
+Với SQLite, dùng nguồn file DB ứng dụng đang mount (không lấy bản sao DB đang chạy bằng cách copy file thường; công cụ dùng SQLite online backup):
+
+```powershell
+python scripts/backup_sqlite.py `
+  --source data/safespace.db `
+  --output-dir D:\SafeSpaceBackupStaging `
+  --remote safespace-backups:local-db/database
+```
+
+Runner kiểm tra `/api/health`, manifest/artifact backup cục bộ và có thể đăng nhập để đọc `/api/ops` bằng tài khoản admin chuyên dụng. Đặt email/mật khẩu trong secret store qua `DB_MONITOR_ADMIN_EMAIL` và `DB_MONITOR_ADMIN_PASSWORD`; chúng chỉ được gửi qua HTTPS tới login endpoint và không ghi vào báo cáo. Có thể dùng `--ops-snapshot` đã lọc thay cho login. `--require-ops` buộc runner fail nếu không lấy được backlog, revision và DB metrics. Runner trả exit code 1 khi check fail, 2 nếu webhook lỗi. Chỉ cấu hình webhook sau khi chỉ định người trực:
 
 ```powershell
 $env:DB_ALERT_WEBHOOK = '<secret webhook URL>'
+$env:DB_MONITOR_ADMIN_EMAIL = '<dedicated admin email>'
+$env:DB_MONITOR_ADMIN_PASSWORD = '<secret password>'
 python scripts/db_ops_check.py `
   --api-url https://<public-domain> `
   --backup-dir D:\SafeSpaceBackupStaging `
-  --max-backup-age-hours 30
+  --max-backup-age-hours 30 `
+  --backup-remote safespace-backups:production/database `
+  --require-remote `
+  --require-ops
 ```
 
-`db_ops_check.py` không tự đăng nhập admin để gọi `/api/ops`; collector được phép phải xuất snapshot đã lọc, sau đó scheduler truyền `--ops-snapshot`. Endpoint `/api/health` không thay thế giám sát PostgreSQL connection count, disk/WAL, deadlocks hoặc slow queries. Bổ sung exporter/alert rules riêng khi chọn nền tảng giám sát và ngưỡng vận hành.
+`/api/ops` trả migration revision, database size, active PostgreSQL connections, deadlock count, WAL generation counters, SQLite WAL bytes và queue/lease metrics. Runner so sánh revision với `--expected-revision` (mặc định `009`), kiểm tra remote artifact/manifest qua rclone và hỗ trợ ngưỡng `--max-db-size-gb`, `--max-active-connections`. Tạo tài khoản admin chỉ dành cho monitor, giữ credential trong secret manager, bật `--require-ops --require-remote` ở job vận hành; đăng nhập admin qua HTTPS, còn webhook/remote credentials không được in vào report. WAL generation là bộ đếm tích lũy, không phải dung lượng WAL đang chiếm; disk trống trên host, slow-query latency và autovacuum vẫn cần exporter/alert rules của nền tảng giám sát. Chọn ngưỡng theo capacity thực tế trước khi bật cảnh báo.
 
 Đã diễn tập `pg_dump` → `pg_restore` vào database mới bằng dữ liệu tổng hợp Task 9; ghi kết quả trong `logs/evaluation/task9-baseline-20261123/restore-drill/report.json`. Đây là DB-only smoke, chưa xác nhận role mapping của production, API workflow, remote object, scheduler, webhook hoặc RTO production. Theo checklist [DB_RELEASE_CHECKLIST.md](DB_RELEASE_CHECKLIST.md), cần diễn tập đủ trước public release.
+
+### Lịch systemd cho production Linux
+
+Repo có template one-shot tại `deploy/ops/systemd/safespace-db-maintenance.service`, timer hằng ngày lúc 12:00 giờ Hà Nội (`Asia/Bangkok`, GMT+7) có jitter tối đa 10 phút, và mẫu secret environment `deploy/ops/ops.env.example`. Job chạy theo thứ tự: backup mã hóa/upload/verify, rồi retention chỉ khi opt-in, sau đó health, remote và `/api/ops` check. Retention không chạy nếu backup thất bại.
+
+Chỉ áp dụng trên host production Linux đã được duyệt, không áp dụng mặc định cho SQLite local/personal/demo. Trước khi enable timer, cài `age` và `rclone`; cấu hình rclone dưới account Unix `safespace`; tạo account này thuộc group `docker`; và đặt rclone config, age identity, `production.env`, `ops.env` ngoài Git. Không đưa private age identity hay mật khẩu monitor vào chat/repo. `ops.env` cần có `RCLONE_CONFIG=/etc/safespace/rclone.conf`; chỉ `root` và `safespace` được đọc secrets (ví dụ env `root:safespace` mode `640`, age identity `safespace:safespace` mode `600`).
+
+```bash
+sudo install -d -o safespace -g safespace -m 750 /var/lib/safespace/backup-staging
+sudo install -o root -g safespace -m 640 deploy/ops/ops.env.example /etc/safespace/ops.env
+sudo install -o root -g root -m 644 deploy/ops/systemd/safespace-db-maintenance.service /etc/systemd/system/
+sudo install -o root -g root -m 644 deploy/ops/systemd/safespace-db-maintenance.timer /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemd-analyze verify /etc/systemd/system/safespace-db-maintenance.service
+sudo systemctl start safespace-db-maintenance.service
+sudo journalctl -u safespace-db-maintenance.service -n 100 --no-pager
+```
+
+Chỉ sau khi manual run tạo artifact + manifest ở remote, giải mã/restore vào DB mới, role/API workflow smoke và webhook thử đều đạt, mới bật lịch:
+
+```bash
+sudo systemctl enable --now safespace-db-maintenance.timer
+systemctl list-timers safespace-db-maintenance.timer
+```
+
+Giữ `SAFE_SPACE_RETENTION_ENABLED=false` đến khi owner duyệt maintenance window. `SAFE_SPACE_BACKUP_KIND=postgres` là lựa chọn production hiện tại; `sqlite` chỉ dành cho deployment SQLite riêng và cần `SAFE_SPACE_SQLITE_SOURCE`. Ngưỡng ban đầu đã duyệt là database 50 GB và 1.000 active connection. Đây là ngưỡng cảnh báo của runner, không thay đổi PostgreSQL `max_connections`; trước khi bật, xác minh `SHOW max_connections` và năng lực CPU/RAM/pool của host để ngưỡng 1.000 không cao hơn mức hệ thống có thể đạt. Không bật timer khi chưa có remote độc lập host, age recipient công khai, identity file riêng và người nhận alert.
 
 Workflow hồi quy HTTP:
 

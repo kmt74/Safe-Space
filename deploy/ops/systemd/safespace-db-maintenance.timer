@@ -1,0 +1,11 @@
+[Unit]
+Description=Run SafeSpace database maintenance daily
+
+[Timer]
+OnCalendar=*-*-* 12:00:00 Asia/Bangkok
+Persistent=true
+RandomizedDelaySec=10m
+Unit=safespace-db-maintenance.service
+
+[Install]
+WantedBy=timers.target
