@@ -91,8 +91,11 @@ def main():
     result={'model_version':version,'threshold_version':version+'-thresholds','mode':args.mode,'labels':LABELS,'max_tokens':args.max_tokens,'thresholds':dict(zip(LABELS,map(float,thresholds))),'validation_targets_met':feasible,'validation':validation,'test':test_metrics,'split_sizes':{'train':len(train),'validation':len(val),'test':len(test)},'split_sha256':{n:hashlib.sha256(Path(p).read_bytes()).hexdigest() for n,p in [('train',args.train),('validation',args.validation),('test',args.test)]}}
     packages=['numpy','scipy','scikit-learn','joblib'] + (['torch','transformers','accelerate'] if args.mode=='distilbert' else [])
     dependencies={name:importlib.metadata.version(name) for name in packages}
-    revision=subprocess.run(['git','rev-parse','HEAD'],capture_output=True,text=True).stdout.strip() or 'unknown'
-    dirty=subprocess.run(['git','status','--porcelain'],capture_output=True,text=True).stdout.strip()
+    try:
+        revision=subprocess.run(['git','rev-parse','HEAD'],capture_output=True,text=True,check=False).stdout.strip() or 'unknown'
+        dirty=subprocess.run(['git','status','--porcelain'],capture_output=True,text=True,check=False).stdout.strip()
+    except FileNotFoundError:
+        revision,dirty='unknown',''
     result['training']={'arguments':vars(args),'command':sys.argv,'seed':args.seed,'code_revision':revision,'working_tree_dirty':bool(dirty),'python':platform.python_version(),'platform':platform.platform(),'dependencies':dependencies,'hardware':torch.cuda.get_device_name(0) if args.mode=='distilbert' and torch.cuda.is_available() else platform.processor() or 'CPU'}
     result['inference_dependencies']={name:dependencies[name] for name in (['scikit-learn','joblib'] if args.mode=='baseline' else ['transformers'])}
     (out/'manifest.json').write_text(json.dumps(result,indent=2),encoding='utf-8')
