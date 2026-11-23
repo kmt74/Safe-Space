@@ -36,6 +36,8 @@ def test_database_errors_redact_parameters_and_create_sqlite_parent(tmp_path):
 
 
 def test_bad_ml_contract_never_publishes(client, monkeypatch):
+    # Exercise every malformed model response, independently of duplicate/burst admission.
+    monkeypatch.setattr(settings, "spam_enabled", False)
     login(client)
     mutations = [
         lambda d: d.update(content_version=999),
@@ -273,7 +275,7 @@ def test_migration_upgrade_and_sqlite_restore(tmp_path):
                     "INSERT INTO comments(id,author_id,text,status,content_version,idempotency_key,created) VALUES('c','u','Saved content','PUBLISHED',1,'migration-key',1)"
                 )
     with sqlite3.connect(source) as db:
-        assert db.execute("SELECT version_num FROM alembic_version").fetchone()[0] == "007"
+        assert db.execute("SELECT version_num FROM alembic_version").fetchone()[0] == "009"
         assert db.execute(
             "SELECT name FROM sqlite_master WHERE name='ix_comments_author_created'"
         ).fetchone()

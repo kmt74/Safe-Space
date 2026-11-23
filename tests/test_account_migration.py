@@ -8,6 +8,38 @@ from contextlib import closing
 from pathlib import Path
 
 
+def test_spam_signal_upgrade_resumes_only_legacy_spam_holds(tmp_path):
+    path = tmp_path / "spam-v008.db"
+    with closing(sqlite3.connect(path)) as db:
+        db.executescript("""
+            CREATE TABLE alembic_version (version_num VARCHAR(32) PRIMARY KEY);
+            INSERT INTO alembic_version VALUES ('008');
+            CREATE TABLE comments (id TEXT PRIMARY KEY, status TEXT NOT NULL,
+                analysis_next_attempt FLOAT NOT NULL);
+            INSERT INTO comments VALUES ('spam', 'SPAM_HELD', 42);
+            INSERT INTO comments VALUES ('public', 'PUBLISHED', 0);
+            INSERT INTO comments VALUES ('deleted', 'DELETED', 7);
+            INSERT INTO comments VALUES ('held', 'HELD', 3);
+        """)
+        db.commit()
+    result = subprocess.run(
+        [sys.executable, "-m", "alembic", "-c", "config/alembic.ini", "upgrade", "head"],
+        env={**os.environ, "DATABASE_URL": "sqlite:///" + path.as_posix()},
+        capture_output=True,
+        text=True,
+        timeout=45,
+    )
+    assert result.returncode == 0, result.stderr
+    with closing(sqlite3.connect(path)) as db:
+        assert db.execute("SELECT version_num FROM alembic_version").fetchone() == ("009",)
+        assert db.execute("SELECT * FROM comments ORDER BY id").fetchall() == [
+            ("deleted", "DELETED", 7),
+            ("held", "HELD", 3),
+            ("public", "PUBLISHED", 0),
+            ("spam", "PENDING_ANALYSIS", 0),
+        ]
+
+
 def test_init_db_direct_entrypoint_locates_backend_without_pythonpath(tmp_path):
     path = tmp_path / "initialized.db"
     environment = {
@@ -28,10 +60,17 @@ def test_init_db_direct_entrypoint_locates_backend_without_pythonpath(tmp_path):
     )
     assert result.returncode == 0, result.stderr
     with closing(sqlite3.connect(path)) as db:
-        assert db.execute("SELECT version_num FROM alembic_version").fetchone() == ("007",)
+        assert db.execute("SELECT version_num FROM alembic_version").fetchone() == ("009",)
         assert db.execute("SELECT count(*) FROM policies").fetchone() == (1,)
         assert db.execute("SELECT count(*) FROM users").fetchone() == (0,)
-        assert {"comment_saves", "comment_reposts"}.issubset(
+        assert {
+            "comment_saves",
+            "comment_reposts",
+            "spam_alerts",
+            "spam_evidence",
+            "account_actions",
+            "account_appeals",
+        }.issubset(
             {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
         )
 
@@ -62,7 +101,7 @@ def test_legacy_schema_upgrade_preserves_accounts_and_active_sessions(tmp_path):
     )
     assert result.returncode == 0, result.stderr
     with closing(sqlite3.connect(path)) as db:
-        assert db.execute("SELECT version_num FROM alembic_version").fetchone() == ("007",)
+        assert db.execute("SELECT version_num FROM alembic_version").fetchone() == ("009",)
         assert db.execute("SELECT password_hash, email_verified FROM users").fetchone() == (
             "old-hash",
             1,
@@ -86,12 +125,12 @@ def test_reply_upgrade_preserves_existing_posts_and_references(tmp_path):
         db.executescript("""
             PRAGMA foreign_keys=ON;
             CREATE TABLE users (id VARCHAR(36) PRIMARY KEY);
-            CREATE TABLE comments (id VARCHAR(36) PRIMARY KEY, author_id VARCHAR(36) REFERENCES users(id), text TEXT NOT NULL);
+            CREATE TABLE comments (id VARCHAR(36) PRIMARY KEY, author_id VARCHAR(36) REFERENCES users(id), text TEXT NOT NULL, status VARCHAR(32) NOT NULL);
             CREATE TABLE comment_likes (id VARCHAR(36) PRIMARY KEY, comment_id VARCHAR(36) REFERENCES comments(id));
             CREATE TABLE alembic_version (version_num VARCHAR(32) PRIMARY KEY);
             INSERT INTO alembic_version VALUES ('005');
             INSERT INTO users VALUES ('u');
-            INSERT INTO comments VALUES ('post', 'u', 'An existing post.');
+            INSERT INTO comments VALUES ('post', 'u', 'An existing post.', 'PUBLISHED');
             INSERT INTO comment_likes VALUES ('like', 'post');
         """)
         db.commit()

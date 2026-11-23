@@ -36,7 +36,7 @@ Hai runner tự chọn đúng file Compose và dọn volumes của project test 
 
 Script race thủ công cũ đã được bỏ; dùng `scripts/test-pg-races.ps1` và bộ RACE-01–07 trong `tests/integration/test_pg_races.py`, có setup/cleanup riêng và không phụ thuộc tài khoản demo của ứng dụng.
 
-Runner `test_pg_roles.py` kiểm tra 9 quyền owner/API/worker trên container PostgreSQL tạm ở `127.0.0.1:15440`, tự xóa container sau khi xong. Nó không dùng volume hoặc mật khẩu DB ứng dụng; cần Docker và cổng test đang trống. CI cũng chạy runner này.
+Runner `test_pg_roles.py` kiểm tra quyền owner/API/worker trên container PostgreSQL tạm ở `127.0.0.1:15440`, tự xóa container sau khi xong. Nó không dùng volume hoặc mật khẩu DB ứng dụng; cần Docker và cổng test đang trống. CI cũng chạy runner này.
 
 Chạy integration thủ công:
 

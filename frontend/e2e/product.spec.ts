@@ -27,12 +27,50 @@ async function mockApp(page: Page, moderator: boolean | 'admin' = false) {
           ? { ml_mode: 'baseline', llm_provider: 'gemini' }
           : path === '/api/policy'
             ? { version: 1, name: 'Policy', clauses: [] }
-            : path === '/api/stats'
-              ? { counts: {} }
-              : [];
+            : path === '/api/account/moderation'
+              ? { restriction: { banned: false }, actions: [] }
+              : path === '/api/moderation/spam-summary'
+                ? { open_alerts: 0, pending_appeals: 0 }
+                : path === '/api/stats'
+                  ? { counts: {} }
+                  : [];
     await route.fulfill({ json: data });
   });
 }
+
+test('account history refreshes when a new moderation decision arrives while Activity stays open', async ({
+  page,
+}) => {
+  await mockApp(page);
+  let history = {
+    restriction: { banned: false, version: 0 },
+    actions: [] as Record<string, unknown>[],
+  };
+  await page.route('**/api/account/moderation**', (route) => route.fulfill({ json: history }));
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Hoạt động', exact: true }).click();
+  await expect(
+    page.getByText('Chưa có quyết định xử lý tài khoản.', { exact: true }),
+  ).toBeVisible();
+  history = {
+    restriction: { banned: false, version: 1 },
+    actions: [
+      {
+        id: 'new-warning',
+        action: 'WARN',
+        reason: 'Please stop submitting repeated messages.',
+        actor: 'Moderator',
+        created: Date.now() / 1000,
+        overturned: false,
+        appeal: null,
+      },
+    ],
+  };
+  await page.getByRole('button', { name: 'Hoạt động', exact: true }).click();
+  await expect(
+    page.getByRole('button', { name: 'Khiếu nại quyết định', exact: true }),
+  ).toBeVisible();
+});
 
 test('retry after a lost submit response reuses the same idempotency key', async ({ page }) => {
   await mockApp(page);

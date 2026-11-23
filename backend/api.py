@@ -11,6 +11,9 @@ from langdetect import DetectorFactory, LangDetectException, detect_langs
 from sqlalchemy import and_, func, literal, or_, select, union_all, update
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
+from .abuse import admit_submission, attach
+from .abuse import router as abuse_router
+from .accounts import lock_user
 from .accounts import router as accounts_router
 from .auth import admin, current_user, current_user_optional, moderator
 from .circuit import primary_circuit
@@ -84,6 +87,7 @@ async def lifespan(app):
 app = FastAPI(title="SafeSpace API", version="1.0.0", lifespan=lifespan)
 app.include_router(accounts_router)
 app.include_router(social_router)
+app.include_router(abuse_router)
 origins = [s.strip() for s in settings.allowed_origins.split(",")]
 app.add_middleware(
     CORSMiddleware,
@@ -338,16 +342,7 @@ def submit(
     text = data.text.strip()
     if not text or len(text) > settings.max_comment_chars:
         raise HTTPException(422, f"Bình luận cần 1–{settings.max_comment_chars} ký tự.")
-    letters = [x for x in text if x.isalpha()]
-    if letters and sum(ord(x) > 127 for x in letters) / len(letters) > 0.15:
-        raise HTTPException(422, "Phiên bản này chỉ hỗ trợ bình luận tiếng Anh.")
-    if len(text.split()) >= 8:
-        try:
-            language = detect_langs(text)[0]
-            if language.lang != "en" and language.prob > 0.9:
-                raise HTTPException(422, "Chỉ hỗ trợ tiếng Anh; hãy kiểm tra nội dung.")
-        except LangDetectException:
-            pass
+    lock_user(db, u.id)
     c = db.scalar(
         select(Comment).where(Comment.author_id == u.id, Comment.idempotency_key == idempotency_key)
     )
@@ -359,12 +354,25 @@ def submit(
         return comment_view(db, c, True, user_id=u.id)
     if data.parent_id:
         public_comment(db, data.parent_id)
+    spam_alert = admit_submission(db, u, text)
+    letters = [x for x in text if x.isalpha()]
+    if letters and sum(ord(x) > 127 for x in letters) / len(letters) > 0.15:
+        raise HTTPException(422, "Phiên bản này chỉ hỗ trợ bình luận tiếng Anh.")
+    if len(text.split()) >= 8:
+        try:
+            language = detect_langs(text)[0]
+            if language.lang != "en" and language.prob > 0.9:
+                raise HTTPException(422, "Chỉ hỗ trợ tiếng Anh; hãy kiểm tra nội dung.")
+        except LangDetectException:
+            pass
     c = Comment(
         author_id=u.id, text=text, parent_id=data.parent_id, idempotency_key=idempotency_key
     )
     db.add(c)
     try:
         db.flush()
+        if spam_alert:
+            attach(db, spam_alert, c, ["active_spam_alert"])
         audit(db, u.id, "COMMENT_SUBMITTED", c.id, content_version=1)
         db.commit()
     except IntegrityError:

@@ -31,6 +31,10 @@ class User(Base):
     # Retained for schema compatibility with existing databases.
     # Registration and login no longer require email verification.
     email_verified: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
+    moderation_version: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    posting_banned_until: Mapped[float] = mapped_column(Float, default=0, server_default="0")
+    posting_ban_reason: Mapped[str] = mapped_column(Text, default="", server_default="")
+    posting_ban_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
 
 
 class LoginSession(Base):
@@ -197,6 +201,54 @@ class Notification(Base):
     message: Mapped[str] = mapped_column(Text)
     read: Mapped[int] = mapped_column(Integer, default=0)
     created: Mapped[float] = mapped_column(Float, default=time.time)
+
+
+class SpamAlert(Base):
+    __tablename__ = "spam_alerts"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), index=True)
+    # NULL after closure: one open alert per account, including concurrent requests.
+    active_user_id: Mapped[str | None] = mapped_column(ForeignKey("users.id"), unique=True)
+    status: Mapped[str] = mapped_column(String(20), default="OPEN", index=True)
+    reason: Mapped[str] = mapped_column(String(200))
+    rejected_count: Mapped[int] = mapped_column(Integer, default=0)
+    created: Mapped[float] = mapped_column(Float, default=time.time)
+    updated: Mapped[float] = mapped_column(Float, default=time.time, index=True)
+
+
+class SpamEvidence(Base):
+    __tablename__ = "spam_evidence"
+    comment_id: Mapped[str] = mapped_column(ForeignKey("comments.id"), primary_key=True)
+    alert_id: Mapped[str] = mapped_column(ForeignKey("spam_alerts.id"), index=True)
+    signals: Mapped[list] = mapped_column(JSON)
+
+
+class AccountAction(Base):
+    __tablename__ = "account_actions"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), index=True)
+    actor_id: Mapped[str] = mapped_column(ForeignKey("users.id"))
+    alert_id: Mapped[str | None] = mapped_column(ForeignKey("spam_alerts.id"), nullable=True)
+    target_action_id: Mapped[str | None] = mapped_column(
+        ForeignKey("account_actions.id"), nullable=True
+    )
+    action: Mapped[str] = mapped_column(String(30))
+    reason: Mapped[str] = mapped_column(Text)
+    created: Mapped[float] = mapped_column(Float, default=time.time, index=True)
+    expires: Mapped[float | None] = mapped_column(Float, nullable=True)
+    ended_at: Mapped[float | None] = mapped_column(Float, nullable=True)
+    overturned: Mapped[bool] = mapped_column(Boolean, default=False)
+
+
+class AccountAppeal(Base):
+    __tablename__ = "account_appeals"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    action_id: Mapped[str] = mapped_column(ForeignKey("account_actions.id"), unique=True)
+    reason: Mapped[str] = mapped_column(Text)
+    outcome: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    resolution_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created: Mapped[float] = mapped_column(Float, default=time.time)
+    resolved: Mapped[float | None] = mapped_column(Float, nullable=True)
 
 
 class CommentLike(Base):

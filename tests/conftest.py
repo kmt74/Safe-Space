@@ -20,6 +20,7 @@ from backend.api import app, limits
 from backend.auth import password_hash
 from backend.circuit import primary_circuit
 from backend.db import Base, Session, engine
+from backend.guardrails import reset_local
 from backend.models import Policy, User
 from backend.schemas import LABELS
 from backend.seed import CLAUSES
@@ -70,6 +71,7 @@ def isolated(monkeypatch):
     Base.metadata.drop_all(engine)
     Base.metadata.create_all(engine)
     limits.clear()
+    reset_local()
     primary_circuit.reset()
     FakeML.error = False
     with Session() as db:

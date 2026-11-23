@@ -1,3 +1,4 @@
+import hashlib
 import time
 from pathlib import Path
 
@@ -5,11 +6,13 @@ import httpx
 from fastapi import HTTPException
 from sqlalchemy import func, select, update
 
+from . import guardrails
 from .brief_config import generation_config
 from .circuit import CircuitOpen, primary_circuit
 from .config import settings
 from .db import Session
 from .fallback import fallback_enabled, fallback_prediction
+from .guardrails import GuardUnavailable, ResourceBusy
 from .models import (
     Appeal,
     Audit,
@@ -25,6 +28,7 @@ from .models import (
     Prediction,
     Report,
     ReviewCase,
+    SpamAlert,
     User,
     uid,
 )
@@ -77,6 +81,45 @@ def ensure_case(db, c, reason, priority=1, kind="review"):
 
 
 def analyze(comment_id):
+    with Session() as db:
+        c = db.get(Comment, comment_id)
+        if not c or c.status != "PENDING_ANALYSIS" or c.analysis_next_attempt > time.time():
+            return
+        # Exact input only: normalization is a spam signal, never a cached toxicity verdict.
+        try:
+            release = fingerprint(release_config())
+        except (OSError, ValueError, KeyError):
+            release = (
+                "unavailable:" + comment_id
+            )  # Existing fallback/error routing owns this failure.
+        scope = release + ":" + hashlib.sha256(c.text.encode()).hexdigest()
+        version = c.content_version
+    try:
+        with (
+            guardrails.lease(
+                "ml:global",
+                settings.ml_max_concurrent,
+                max(120, int(settings.ml_timeout_seconds * 2) + 30),
+            ),
+            guardrails.lease("ml:input:" + scope, 1),
+        ):
+            _analyze(comment_id, scope)
+    except (ResourceBusy, GuardUnavailable):
+        # Capacity problems stay pending and do not flood the moderator queue.
+        with Session() as db:
+            db.execute(
+                update(Comment)
+                .where(
+                    Comment.id == comment_id,
+                    Comment.content_version == version,
+                    Comment.status == "PENDING_ANALYSIS",
+                )
+                .values(analysis_next_attempt=time.time() + 5)
+            )
+            db.commit()
+
+
+def _analyze(comment_id, cache_scope):
     started = time.perf_counter()
     with Session() as db:
         c = db.get(Comment, comment_id)
@@ -98,24 +141,33 @@ def analyze(comment_id):
     transient = False
     ticket = None
     try:
-        if fallback_enabled():
-            ticket = primary_circuit.acquire()
         config = release_config()
+        cached = guardrails.cache_get(cache_scope)
+        if fallback_enabled() and not cached:
+            ticket = primary_circuit.acquire()
         for attempt in range(1 if ticket and ticket[1] else 2):
             try:
-                with httpx.Client(timeout=settings.ml_timeout_seconds) as client:
-                    r = client.post(
-                        settings.ml_url + "/predict",
-                        json={"comment_id": comment_id, "content_version": version, "text": text},
-                        headers={"Authorization": "Bearer " + settings.ml_service_token},
-                    )
-                if r.status_code == 422:
-                    unsupported = True
-                    raise ValueError("ML_INPUT_UNSUPPORTED")
-                if 400 <= r.status_code < 500 and r.status_code != 429:
-                    fallback_allowed = False
-                r.raise_for_status()
-                data = MLResponse.model_validate(r.json())
+                if cached:
+                    data = MLResponse.model_validate({**cached, "content_version": version})
+                else:
+                    guardrails.take("ml:calls", settings.ml_calls_per_minute, 60)
+                    with httpx.Client(timeout=settings.ml_timeout_seconds) as client:
+                        r = client.post(
+                            settings.ml_url + "/predict",
+                            json={
+                                "comment_id": comment_id,
+                                "content_version": version,
+                                "text": text,
+                            },
+                            headers={"Authorization": "Bearer " + settings.ml_service_token},
+                        )
+                    if r.status_code == 422:
+                        unsupported = True
+                        raise ValueError("ML_INPUT_UNSUPPORTED")
+                    if 400 <= r.status_code < 500 and r.status_code != 429:
+                        fallback_allowed = False
+                    r.raise_for_status()
+                    data = MLResponse.model_validate(r.json())
                 if (
                     data.content_version != version
                     or data.mode != settings.ml_mode
@@ -127,6 +179,8 @@ def analyze(comment_id):
                 scores = data.scores
                 model = data.model_version
                 mode = data.mode
+                if not cached:
+                    guardrails.cache_put(cache_scope, data.model_dump())
                 break
             except (httpx.HTTPError, ValueError, KeyError):
                 scores = None
@@ -136,6 +190,10 @@ def analyze(comment_id):
             primary_circuit.complete(
                 ticket, True, settings.ml_circuit_failures, settings.ml_circuit_cooldown_seconds
             )
+    except (ResourceBusy, GuardUnavailable):
+        if ticket:
+            primary_circuit.cancel(ticket)
+        raise
     except Exception as exc:
         transient = isinstance(exc, (CircuitOpen, httpx.TransportError)) or (
             isinstance(exc, httpx.HTTPStatusError)
@@ -162,6 +220,8 @@ def analyze(comment_id):
                 model = config["model_version"]
                 mode = "baseline"
                 fallback_reason, error = error, None
+            except (ResourceBusy, GuardUnavailable):
+                raise
             except Exception:
                 # Neither model is usable: defer transient failures before manual review.
                 scores = None
@@ -255,6 +315,9 @@ def analyze(comment_id):
                 mode=mode,
             )
         )
+        from .abuse import observe_analysis
+
+        observe_analysis(db, c, scores)
         audit(
             db,
             None,
@@ -269,6 +332,7 @@ def analyze(comment_id):
             primary_error=fallback_reason,
             rules_shadow=observation,
             analysis_attempts=retry_attempt + 1,
+            prediction_cache_hit=bool(cached) if not error and fallback_reason is None else False,
         )
         notify(
             db,
@@ -564,6 +628,10 @@ def case_view(db, case):
         ]
     }
     result["comment"] = comment_view(db, c, True)
+    alert = db.scalar(select(SpamAlert).where(SpamAlert.active_user_id == c.author_id))
+    result["spam_alert"] = (
+        {"id": alert.id, "user_id": alert.user_id, "reason": alert.reason} if alert else None
+    )
     job = db.scalar(
         select(BriefJob).where(
             BriefJob.case_id == case.id, BriefJob.context_version == case.context_version

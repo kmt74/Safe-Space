@@ -4,7 +4,7 @@
 
 Thư mục gốc chỉ giữ README, cấu hình công cụ chung và các dotfile cần thiết. Cấu hình service nằm ở `config/` hoặc `deploy/`; tài liệu ở `docs/`; dependencies ở `requirements/`. `.env` local vẫn nằm tại root để các launcher và Compose cùng đọc, được Git bỏ qua. Tạo từ `config/.env.example`, không commit secret thật.
 
-Python dùng Ruff 0.14.5, cấu hình trong `pyproject.toml`; TypeScript/CSS dùng Prettier được pin trong frontend lockfile. Không dùng wildcard import, không ghép nhiều câu lệnh trên một dòng, không đổi API/schema trong một thay đổi chỉ định dạng nếu không có lý do và regression phù hợp.
+Python dùng Ruff 0.14.5, cấu hình trong `pyproject.toml`, bao gồm cả `training/`; TypeScript/CSS dùng Prettier được pin trong frontend lockfile. TypeScript bật `noUnusedLocals` và `noUnusedParameters`, nên build cũng kiểm tra import/biến/tham số dư. Không dùng wildcard import, không ghép nhiều câu lệnh trên một dòng, không đổi API/schema trong một thay đổi chỉ định dạng nếu không có lý do và regression phù hợp.
 
 ```powershell
 .\.venv\Scripts\python.exe -m pip install -r requirements/windows.lock ruff==0.14.5
@@ -41,7 +41,7 @@ npm.cmd --prefix frontend run build
 
 `check_compose.py` dùng cấu hình giả, không đọc `.env`/credential thật, không gọi Docker daemon hay khởi động container. Nó kiểm tra 8 topology, đường dẫn build/mount, cổng private của production và origin demo/Vercel chỉ bind loopback.
 
-CI trong `.github/workflows/ci.yml` chạy lint/format, unit tests, 9 PostgreSQL role tests trên DB tạm, build frontend, browser mock, account E2E với API/DB local thật, và build/smoke image. CI không tự deploy. Integration/race/fault PostgreSQL, domain/HTTPS, restore/reboot và chất lượng nghiệp vụ vẫn cần chạy trên môi trường nghiệm thu riêng; các test skip không được tính là PASS.
+CI trong `.github/workflows/ci.yml` chạy lint/format, unit tests, PostgreSQL role tests trên DB tạm, build frontend, browser mock, account E2E với API/DB local thật, và build/smoke image. CI không tự deploy. Integration/race/fault PostgreSQL, domain/HTTPS, restore/reboot và chất lượng nghiệp vụ vẫn cần chạy trên môi trường nghiệm thu riêng; các test skip không được tính là PASS.
 
 ## Báo cáo và dữ liệu sinh ra
 

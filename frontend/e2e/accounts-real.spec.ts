@@ -1,5 +1,117 @@
 import { test, expect } from '@playwright/test';
 
+test('spam popup preserves model routing until a moderator bans the account', async ({
+  page,
+}, testInfo) => {
+  const email = `spam-${Date.now()}@example.test`;
+  const name = `Spam Browser ${Date.now()}`;
+  const password = 'SpamBrowserTest42!';
+  const created = await page.request.post('/api/auth/register', {
+    data: { email, name, password },
+  });
+  expect(created.status()).toBe(201);
+  const author = await created.json();
+  const text = 'Thank you for sharing this helpful explanation with everyone.';
+  for (let i = 0; i < 3; i++) {
+    const sent = await page.request.post('/api/comments', {
+      data: { text },
+      headers: { 'Idempotency-Key': `spam-browser-${author.id}-${i}` },
+    });
+    expect(sent.status()).toBe(201);
+    const item = await sent.json();
+    expect(item.status).toBe('PUBLISHED');
+    expect(item.prediction).not.toBeNull();
+  }
+  const toxic = await page.request.post('/api/comments', {
+    data: { text: 'You are an idiot. Another message after the spam alert.' },
+    headers: { 'Idempotency-Key': `spam-browser-toxic-${author.id}` },
+  });
+  expect(toxic.status()).toBe(201);
+  expect((await toxic.json()).status).toBe('HELD');
+  async function loginAs(email: string, password: string) {
+    await page.request.post('/api/auth/logout');
+    const response = await page.request.post('/api/auth/login', { data: { email, password } });
+    expect(response.status()).toBe(200);
+    await page.goto('/');
+  }
+  await loginAs('moderation-fixture@example.test', 'FixtureModerator42!');
+  await page.getByRole('button', { name: 'Kiểm duyệt', exact: true }).click();
+  const shortcut = page.getByRole('button', { name: 'Nghi spam · Xem hồ sơ', exact: true });
+  await shortcut.click();
+  const dialog = page.getByRole('dialog', { name: 'Kiểm duyệt spam', exact: true });
+  await expect(dialog.getByRole('heading', { name: 'Hồ sơ: ' + name })).toBeVisible();
+  await expect(dialog.getByText(text, { exact: true })).toHaveCount(3);
+  await expect(dialog.getByLabel('Hình thức xử lý')).toHaveCount(0);
+  await dialog.getByRole('tab', { name: 'Bằng chứng', exact: true }).focus();
+  await page.keyboard.press('ArrowRight');
+  await expect(dialog.getByRole('tab', { name: 'Quyết định', exact: true })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
+  await page.keyboard.press('ArrowLeft');
+  await expect(dialog.getByRole('tab', { name: 'Bằng chứng', exact: true })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  await expect(shortcut).toBeFocused();
+  await page.getByRole('button', { name: 'Mở case', exact: true }).click();
+  await shortcut.click();
+  await expect(dialog.getByRole('heading', { name: 'Hồ sơ: ' + name })).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath('spam-evidence-desktop.png') });
+  await dialog.getByRole('tab', { name: 'Lịch sử', exact: true }).click();
+  await expect(dialog.getByText('Chưa có quyết định xử lý tài khoản.')).toBeVisible();
+  await dialog.getByRole('tab', { name: 'Quyết định', exact: true }).click();
+  await dialog.getByLabel('Hình thức xử lý').selectOption('BAN');
+  await dialog.getByLabel('Thời hạn cấm').selectOption('3');
+  await dialog.getByLabel('Mẫu lý do', { exact: true }).selectOption('duplicate');
+  await dialog.getByRole('checkbox').check();
+  await dialog.getByRole('button', { name: 'Lưu quyết định tài khoản' }).click();
+  await expect(dialog.getByText(/^Đang cấm đăng đến/)).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.screenshot({ path: testInfo.outputPath('spam-decision-mobile.png') });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)).toBeFalsy();
+  expect(await dialog.evaluate((element) => element.scrollWidth > element.clientWidth)).toBeFalsy();
+  await dialog.getByRole('button', { name: 'Đóng kiểm duyệt spam' }).click();
+  await expect(page.getByRole('heading', { name: 'Xem xét bình luận', exact: true })).toBeVisible();
+  await loginAs(email, password);
+  await expect(page.getByText(/^Tạm ngưng đăng bài và phản hồi đến/)).toBeVisible();
+  const rejected = await page.request.post('/api/comments', {
+    data: { text: 'A new contribution.' },
+    headers: { 'Idempotency-Key': 'spam-browser-during-ban' },
+  });
+  expect(rejected.status()).toBe(403);
+  await page.getByRole('button', { name: 'Menu', exact: true }).click();
+  await page.getByRole('button', { name: 'Hoạt động', exact: true }).click();
+  await page.getByRole('button', { name: 'Khiếu nại quyết định' }).click();
+  await page
+    .getByLabel('Lý do khiếu nại', { exact: true })
+    .fill('I repeated this by mistake. Please reconsider the duration.');
+  await page.getByRole('button', { name: 'Gửi khiếu nại', exact: true }).click();
+  await expect(page.getByText('Khiếu nại: Đang chờ xử lý', { exact: true })).toBeVisible();
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await loginAs('moderation-fixture@example.test', 'FixtureModerator42!');
+  await page.getByRole('button', { name: 'Kiểm duyệt', exact: true }).click();
+  await page.getByRole('button', { name: /^Cảnh báo spam/ }).click();
+  await page.getByRole('button', { name: 'Khiếu nại tài khoản', exact: true }).click();
+  await page
+    .locator('.spam-alert-row')
+    .filter({ has: page.getByRole('heading', { name, exact: true }) })
+    .getByRole('button', { name: 'Xem hồ sơ', exact: true })
+    .click();
+  await page.getByLabel('Kết quả', { exact: true }).selectOption('OVERTURNED');
+  await page
+    .getByLabel('Giải thích gửi cho người dùng')
+    .fill('The repeated submission was accidental. This ban is overturned.');
+  await page.getByRole('button', { name: 'Lưu kết quả khiếu nại' }).click();
+  await expect(page.getByText('Hiện được phép đăng nội dung', { exact: true })).toBeVisible();
+  await loginAs(email, password);
+  const allowed = await page.request.post('/api/comments', {
+    data: { text: 'A new contribution after the appeal.' },
+    headers: { 'Idempotency-Key': 'spam-browser-after-appeal' },
+  });
+  expect(allowed.status()).toBe(201);
+  expect((await allowed.json()).status).toBe('PUBLISHED');
+});
+
 test.skip(
   process.env.ACCOUNTS_REAL_E2E !== '1',
   'Use scripts/test_accounts_e2e.py for an isolated API and DB',
