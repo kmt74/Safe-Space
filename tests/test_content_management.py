@@ -123,6 +123,7 @@ def test_deleted_held_or_pending_content_cannot_be_republished(client):
         )
     with Session() as db:
         assert db.get(Comment, held["id"]).status == "DELETED"
+        assert db.get(Comment, held["id"]).deleted_at is not None
         pending = Comment(
             author_id=version["author_id"],
             text="A friendly pending post.",
