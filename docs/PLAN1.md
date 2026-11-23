@@ -156,6 +156,8 @@ Mục tiêu là cải thiện **độ an toàn dữ liệu, thời gian truy v�
 
 **Sau merge `main` ngày 2026-11-23:** migration spam từng dùng trùng revision `009` với migration search của Task 9, làm Alembic có hai head. Đã đổi spam branch thành `009_spam`, merge point `010` phụ thuộc cả search `009` và spam `009_spam`; `alembic heads` chỉ còn `010` và full Pytest không ghi failure. Không chạy migration trên database personal active trong lượt merge này: DB đó vẫn revision `009` cho tới khi clone upgrade/backup/bảo trì được duyệt. Release mới phải nâng schema lên `010` trước khi bật operations check expected revision `010`.
 
+**Kiểm tra personal sau merge:** PostgreSQL, API và ML của project `safespace-personal` đều `healthy`; local health endpoint trả `status: ok`, ML primary/fallback sẵn sàng, circuit closed, Gemini/Celery đang bật. PostgreSQL active đọc revision `009`. Đây là trạng thái phù hợp để chuẩn bị clone upgrade, nhưng chưa phải quyền chạy migration active: bước kế tiếp là backup mới → restore/upgrade ở đích cô lập tới `010` → role/workflow smoke → chỉ sau đó mới xin duyệt maintenance window cho personal.
+
 **Regression gần nhất:** `162 passed, 10 skipped, 257 deselected` trong `4 phút 14 giây`; có 2 warning dependency/regex đã biết. Sửa `training/train.py` để thiếu executable Git chỉ ghi revision `unknown`, không làm huấn luyện baseline thất bại trong runtime image tối giản.
 
 ## Danh sách công việc
