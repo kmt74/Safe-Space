@@ -1,0 +1,9 @@
+# Apply after the personal Compose files for a coordinated backend release.
+x-release: &release
+  image: ${SAFE_SPACE_PERSONAL_RELEASE_IMAGE:?Set the verified personal release image}
+
+services:
+  init: *release
+  api: *release
+  dispatcher: *release
+  worker: *release

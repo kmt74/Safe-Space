@@ -38,6 +38,15 @@ async function mockApp(page: Page, moderator: boolean | 'admin' = false) {
   });
 }
 
+test('shows the endpoint and HTTP status for a plain-text gateway error', async ({ page }) => {
+  await mockApp(page);
+  await page.route('**/api/account/moderation', (route) =>
+    route.fulfill({ status: 502, contentType: 'text/plain', body: 'An error occurred' }),
+  );
+  await page.goto('/');
+  await expect(page.getByText('API /api/account/moderation trả về HTTP 502.')).toBeVisible();
+});
+
 test('account history refreshes when a new moderation decision arrives while Activity stays open', async ({
   page,
 }) => {

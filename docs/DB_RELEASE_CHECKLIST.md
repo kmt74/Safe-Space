@@ -15,4 +15,4 @@ Complete on an isolated clone/staging environment for every schema or database r
 | Recovery | Restore elapsed time and backup age/data-loss window measured; agreed RPO/RTO met; app points to restored DB only after smoke | ☐ |
 | Decision | All blockers resolved or explicitly accepted; release and rollback decision recorded | ☐ |
 
-Current proposal only: RPO ≤24 hours and RTO ≤4 hours. These are not approved service objectives until the operator signs off. A DB-only restore is not a workflow restore, and a local copy is not an off-site backup.
+PostgreSQL recovery targets are RPO ≤24 hours and RTO ≤60 minutes. Record the backup timestamp and measure recovery from off-site download through workflow verification on a dataset and host representative of the deployment. A pilot drill counts as evidence for its tested size and topology.
