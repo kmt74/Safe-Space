@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Literal
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Query
+from fastapi.exceptions import ResponseValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from langdetect import DetectorFactory, LangDetectException, detect_langs
@@ -36,6 +37,26 @@ from .models import (
     ReviewCase,
     User,
     uid,
+)
+from .responses import (
+    ActivePolicyResponse,
+    AuditItem,
+    BriefResponse,
+    BriefStatusResponse,
+    CaseResponse,
+    CommentDetail,
+    CommentResponse,
+    DecisionHistoryItem,
+    FeedItem,
+    HealthResponse,
+    LikeResponse,
+    NotificationResponse,
+    OkResponse,
+    OperationsResponse,
+    PersonalFeedItem,
+    PolicyResponse,
+    ReportResponse,
+    StatsResponse,
 )
 from .schemas import Decide, PolicyInput, Reason, Submit
 from .services import (
@@ -153,7 +174,19 @@ async def database_error(request, exc):
     )
 
 
-@app.get("/api/health")
+@app.exception_handler(ResponseValidationError)
+async def invalid_api_response(request, exc):
+    route = getattr(request.scope.get("route"), "path", "unknown route")
+    log.error(
+        "JSON response validation failed for %s %s (%d errors)",
+        request.method,
+        route,
+        len(exc.errors()),
+    )
+    return JSONResponse({"detail": "Phản hồi của máy chủ không hợp lệ."}, status_code=500)
+
+
+@app.get("/api/health", response_model=HealthResponse)
 def health(db=Depends(get_db)):
     db.execute(select(1))
     return {
@@ -167,7 +200,7 @@ def health(db=Depends(get_db)):
     }
 
 
-@app.get("/api/comments")
+@app.get("/api/comments", response_model=list[FeedItem])
 def feed(
     offset: int = Query(0, ge=0),
     q: str = Query("", max_length=200),
@@ -234,7 +267,9 @@ def feed(
     ]
 
 
-@app.get("/api/comments/mine")
+@app.get(
+    "/api/comments/mine", response_model=list[PersonalFeedItem], response_model_exclude_unset=True
+)
 def mine(
     offset: int = Query(0, ge=0),
     limit: int = Query(50, ge=1, le=100),
@@ -286,7 +321,7 @@ def mine(
     ]
 
 
-@app.get("/api/comments/favorites")
+@app.get("/api/comments/favorites", response_model=list[CommentResponse])
 def favorites(
     offset: int = Query(0, ge=0),
     limit: int = Query(50, ge=1, le=100),
@@ -306,7 +341,7 @@ def favorites(
     return comments_view(db, comments, full=False, user_id=u.id)
 
 
-@app.get("/api/comments/{comment_id}")
+@app.get("/api/comments/{comment_id}", response_model=CommentDetail)
 def own_comment(comment_id: str, u=Depends(current_user), db=Depends(get_db)):
     c = db.get(Comment, comment_id)
     if not c or c.author_id != u.id or c.status == "DELETED":
@@ -314,7 +349,7 @@ def own_comment(comment_id: str, u=Depends(current_user), db=Depends(get_db)):
     return comment_view(db, c, True, user_id=u.id)
 
 
-@app.post("/api/comments/{comment_id}/like")
+@app.post("/api/comments/{comment_id}/like", response_model=LikeResponse)
 def toggle_like(comment_id: str, u=Depends(current_user), db=Depends(get_db)):
     public_comment(db, comment_id)
     existing = db.scalar(
@@ -339,7 +374,7 @@ def toggle_like(comment_id: str, u=Depends(current_user), db=Depends(get_db)):
     return {"ok": True, "liked": liked, "likes_count": likes_count}
 
 
-@app.post("/api/comments", status_code=201)
+@app.post("/api/comments", status_code=201, response_model=CommentDetail)
 def submit(
     data: Submit,
     idempotency_key: str = Header(min_length=8, max_length=100),
@@ -402,7 +437,11 @@ def submit(
     return comment_view(db, c, True, user_id=u.id)
 
 
-@app.post("/api/comments/{comment_id}/report")
+@app.post(
+    "/api/comments/{comment_id}/report",
+    response_model=ReportResponse,
+    response_model_exclude_unset=True,
+)
 def report(comment_id: str, data: Reason, u=Depends(current_user), db=Depends(get_db)):
     c = db.get(Comment, comment_id)
     if not c:
@@ -427,7 +466,7 @@ def report(comment_id: str, data: Reason, u=Depends(current_user), db=Depends(ge
     return {"ok": True}
 
 
-@app.post("/api/comments/{comment_id}/appeal")
+@app.post("/api/comments/{comment_id}/appeal", response_model=OkResponse)
 def appeal(comment_id: str, data: Reason, u=Depends(current_user), db=Depends(get_db)):
     c = db.get(Comment, comment_id)
     if not c or c.author_id != u.id:
@@ -469,7 +508,7 @@ def appeal(comment_id: str, data: Reason, u=Depends(current_user), db=Depends(ge
     return {"ok": True}
 
 
-@app.get("/api/cases")
+@app.get("/api/cases", response_model=list[CaseResponse])
 def cases(
     status: Literal[
         "open", "closed", "OPEN", "UNDER_REVIEW", "NEEDS_MORE_REVIEW", "APPEALED"
@@ -506,7 +545,7 @@ def cases(
     return cases_view(db, rows)
 
 
-@app.get("/api/cases/{case_id}")
+@app.get("/api/cases/{case_id}", response_model=CaseResponse)
 def get_case(case_id: str, u=Depends(moderator), db=Depends(get_db)):
     c = db.get(ReviewCase, case_id)
     if not c:
@@ -514,7 +553,7 @@ def get_case(case_id: str, u=Depends(moderator), db=Depends(get_db)):
     return case_view(db, c)
 
 
-@app.get("/api/cases/{case_id}/briefs")
+@app.get("/api/cases/{case_id}/briefs", response_model=list[BriefResponse])
 def brief_history(
     case_id: str,
     offset: int = Query(0, ge=0),
@@ -535,7 +574,7 @@ def brief_history(
     return [brief_view(job, case) for job in jobs]
 
 
-@app.get("/api/decisions")
+@app.get("/api/decisions", response_model=list[DecisionHistoryItem])
 def decisions(
     offset: int = Query(0, ge=0),
     limit: int = Query(50, ge=1, le=100),
@@ -566,7 +605,7 @@ def decisions(
     ]
 
 
-@app.post("/api/cases/{case_id}/open")
+@app.post("/api/cases/{case_id}/open", response_model=CaseResponse)
 def open_case(case_id: str, u=Depends(moderator), db=Depends(get_db)):
     case = db.get(ReviewCase, case_id)
     if not case:
@@ -598,7 +637,7 @@ def open_case(case_id: str, u=Depends(moderator), db=Depends(get_db)):
     return case_view(db, case)
 
 
-@app.post("/api/cases/{case_id}/brief")
+@app.post("/api/cases/{case_id}/brief", response_model=BriefStatusResponse)
 def retry_brief(case_id: str, u=Depends(moderator), db=Depends(get_db)):
     case = db.get(ReviewCase, case_id)
     if not case or case.status not in OPEN:
@@ -620,7 +659,7 @@ def retry_brief(case_id: str, u=Depends(moderator), db=Depends(get_db)):
     return {"id": job.id, "status": job.status}
 
 
-@app.post("/api/cases/{case_id}/decision")
+@app.post("/api/cases/{case_id}/decision", response_model=CaseResponse)
 def decide(case_id: str, data: Decide, u=Depends(moderator), db=Depends(get_db)):
     case = case_lock(db, case_id, data.expected_version)
     allowed = (
@@ -669,7 +708,7 @@ def decide(case_id: str, data: Decide, u=Depends(moderator), db=Depends(get_db))
     return case_view(db, case)
 
 
-@app.get("/api/policy")
+@app.get("/api/policy", response_model=ActivePolicyResponse)
 def policy(db=Depends(get_db)):
     p = active_policy(db)
     if not p:
@@ -677,7 +716,7 @@ def policy(db=Depends(get_db)):
     return {"version": p.id, "name": p.name, "clauses": p.clauses, "created": p.created}
 
 
-@app.post("/api/policy")
+@app.post("/api/policy", response_model=PolicyResponse)
 def save_policy(data: PolicyInput, u=Depends(admin), db=Depends(get_db)):
     p = active_policy(db)
     if not p or p.id != data.expected_version:
@@ -699,7 +738,7 @@ def save_policy(data: PolicyInput, u=Depends(admin), db=Depends(get_db)):
     return {"version": new.id, "name": new.name, "clauses": new.clauses}
 
 
-@app.get("/api/notifications")
+@app.get("/api/notifications", response_model=list[NotificationResponse])
 def notifications(
     offset: int = Query(0, ge=0),
     limit: int = Query(50, ge=1, le=100),
@@ -728,14 +767,14 @@ def notifications(
     ]
 
 
-@app.post("/api/notifications/read")
+@app.post("/api/notifications/read", response_model=OkResponse)
 def read_notifications(u=Depends(current_user), db=Depends(get_db)):
     db.execute(update(Notification).where(Notification.user_id == u.id).values(read=1))
     db.commit()
     return {"ok": True}
 
 
-@app.get("/api/audit")
+@app.get("/api/audit", response_model=list[AuditItem])
 def audit_log(
     offset: int = Query(0, ge=0),
     limit: int = Query(50, ge=1, le=200),
@@ -770,7 +809,7 @@ def audit_log(
     ]
 
 
-@app.get("/api/stats")
+@app.get("/api/stats", response_model=StatsResponse)
 def stats(u=Depends(moderator), db=Depends(get_db)):
     counts = dict(
         db.execute(
@@ -796,7 +835,7 @@ def stats(u=Depends(moderator), db=Depends(get_db)):
     }
 
 
-@app.get("/api/ops")
+@app.get("/api/ops", response_model=OperationsResponse)
 def operations(u=Depends(admin), db=Depends(get_db)):
     now = time.time()
     connection = db.connection()

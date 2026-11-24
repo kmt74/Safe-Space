@@ -26,6 +26,18 @@ from .models import (
     SpamEvidence,
     User,
 )
+from .responses import (
+    AccountAppealResponse,
+    AccountModerationResponse,
+    CaseResponse,
+    CommentDetail,
+    ModerationUserHistory,
+    PendingAppealItem,
+    SanctionResponse,
+    SpamAlertDetail,
+    SpamAlertResponse,
+    SpamSummaryResponse,
+)
 from .schemas import Reason
 
 router = APIRouter(prefix="/api", tags=["account-moderation"])
@@ -254,7 +266,7 @@ def alert_view(db, alert):
     }
 
 
-@router.get("/account/moderation")
+@router.get("/account/moderation", response_model=AccountModerationResponse)
 def own_history(offset: int = Query(0, ge=0), u=Depends(current_user), db=Depends(get_db)):
     actions = list(
         db.scalars(
@@ -268,7 +280,9 @@ def own_history(offset: int = Query(0, ge=0), u=Depends(current_user), db=Depend
     return {"restriction": restriction(u), "actions": [action_view(db, a) for a in actions]}
 
 
-@router.post("/account/moderation/{action_id}/appeal", status_code=201)
+@router.post(
+    "/account/moderation/{action_id}/appeal", status_code=201, response_model=AccountAppealResponse
+)
 def appeal_action(action_id: str, data: Reason, u=Depends(current_user), db=Depends(get_db)):
     lock_user(db, u.id)
     action = db.get(AccountAction, action_id)
@@ -287,7 +301,7 @@ def appeal_action(action_id: str, data: Reason, u=Depends(current_user), db=Depe
     return appeal_view(appeal)
 
 
-@router.get("/moderation/spam-summary")
+@router.get("/moderation/spam-summary", response_model=SpamSummaryResponse)
 def spam_summary(u=Depends(moderator), db=Depends(get_db)):
     return {
         "open_alerts": db.scalar(
@@ -299,7 +313,7 @@ def spam_summary(u=Depends(moderator), db=Depends(get_db)):
     }
 
 
-@router.get("/moderation/spam-alerts")
+@router.get("/moderation/spam-alerts", response_model=list[SpamAlertResponse])
 def alerts(
     status: Literal["OPEN", "CLOSED"] = "OPEN",
     offset: int = Query(0, ge=0),
@@ -316,7 +330,7 @@ def alerts(
     return [alert_view(db, a) for a in rows]
 
 
-@router.get("/moderation/spam-alerts/{alert_id}")
+@router.get("/moderation/spam-alerts/{alert_id}", response_model=SpamAlertDetail)
 def alert_detail(alert_id: str, u=Depends(moderator), db=Depends(get_db)):
     from .services import comment_view
 
@@ -338,7 +352,7 @@ def alert_detail(alert_id: str, u=Depends(moderator), db=Depends(get_db)):
     }
 
 
-@router.get("/moderation/users/{user_id}")
+@router.get("/moderation/users/{user_id}", response_model=ModerationUserHistory)
 def user_history(
     user_id: str, offset: int = Query(0, ge=0), u=Depends(moderator), db=Depends(get_db)
 ):
@@ -393,7 +407,7 @@ def user_history(
     }
 
 
-@router.get("/moderation/comments/{comment_id}")
+@router.get("/moderation/comments/{comment_id}", response_model=CommentDetail)
 def moderation_comment(comment_id: str, u=Depends(moderator), db=Depends(get_db)):
     from .services import comment_view
 
@@ -416,7 +430,9 @@ class Sanction(Reason):
         return self
 
 
-@router.post("/moderation/users/{user_id}/actions", status_code=201)
+@router.post(
+    "/moderation/users/{user_id}/actions", status_code=201, response_model=SanctionResponse
+)
 def sanction(user_id: str, data: Sanction, u=Depends(moderator), db=Depends(get_db)):
     user = db.get(User, user_id)
     if not user:
@@ -476,7 +492,9 @@ def sanction(user_id: str, data: Sanction, u=Depends(moderator), db=Depends(get_
     return {"action": action_view(db, action), "restriction": restriction(user)}
 
 
-@router.post("/moderation/spam-alerts/{alert_id}/evidence/{comment_id}/review")
+@router.post(
+    "/moderation/spam-alerts/{alert_id}/evidence/{comment_id}/review", response_model=CaseResponse
+)
 def review_evidence(alert_id: str, comment_id: str, u=Depends(moderator), db=Depends(get_db)):
     from .services import case_view, ensure_case
 
@@ -506,7 +524,7 @@ def review_evidence(alert_id: str, comment_id: str, u=Depends(moderator), db=Dep
     return case_view(db, case)
 
 
-@router.get("/moderation/account-appeals")
+@router.get("/moderation/account-appeals", response_model=list[PendingAppealItem])
 def pending_appeals(offset: int = Query(0, ge=0), u=Depends(moderator), db=Depends(get_db)):
     rows = db.execute(
         select(AccountAppeal, AccountAction, User)
@@ -533,7 +551,9 @@ class ResolveAppeal(Reason):
     expected_version: int = Field(ge=0)
 
 
-@router.post("/moderation/account-appeals/{appeal_id}/resolve")
+@router.post(
+    "/moderation/account-appeals/{appeal_id}/resolve", response_model=AccountAppealResponse
+)
 def resolve_appeal(appeal_id: str, data: ResolveAppeal, u=Depends(moderator), db=Depends(get_db)):
     appeal = db.get(AccountAppeal, appeal_id)
     if not appeal:

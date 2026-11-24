@@ -12,6 +12,7 @@ from .auth import current_user, password_hash, token_hash, verify_password
 from .config import settings
 from .db import get_db
 from .models import LoginSession, User
+from .responses import OkResponse, UserResponse
 from .schemas import Login, Register
 
 router = APIRouter(prefix="/api/auth", tags=["accounts"])
@@ -81,7 +82,7 @@ def clear_cookie(response):
     )
 
 
-@router.post("/register", status_code=201)
+@router.post("/register", status_code=201, response_model=UserResponse)
 def register(data: Register, request: Request, response: Response, db=Depends(get_db)):
     if not settings.registration_enabled:
         raise HTTPException(403, "Đăng ký công khai hiện đang tắt.")
@@ -106,7 +107,7 @@ def register(data: Register, request: Request, response: Response, db=Depends(ge
     return login_cookie(response, db, user, request)
 
 
-@router.post("/login")
+@router.post("/login", response_model=UserResponse)
 def login(data: Login, request: Request, response: Response, db=Depends(get_db)):
     email = normalize_email(data.email)
     user = db.scalar(select(User).where(User.email == email))
@@ -121,7 +122,7 @@ def login(data: Login, request: Request, response: Response, db=Depends(get_db))
     return login_cookie(response, db, user, request)
 
 
-@router.post("/logout")
+@router.post("/logout", response_model=OkResponse)
 def logout(request: Request, response: Response, db=Depends(get_db)):
     db.execute(
         delete(LoginSession).where(
@@ -133,6 +134,6 @@ def logout(request: Request, response: Response, db=Depends(get_db)):
     return {"ok": True}
 
 
-@router.get("/me")
+@router.get("/me", response_model=UserResponse)
 def me(user=Depends(current_user)):
     return public_user(user)

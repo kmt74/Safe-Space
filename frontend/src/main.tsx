@@ -56,9 +56,15 @@ async function api(
     headers: { 'Content-Type': 'application/json', ...headers },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
-  const data = await r.json();
-  if (!r.ok)
-    throw new Error(typeof data.detail === 'string' ? data.detail : JSON.stringify(data.detail));
+  const endpoint = '/api' + path.split('?')[0];
+  const fallback = `API ${endpoint} trả về HTTP ${r.status}.`;
+  const data = await r.json().catch(() => {
+    throw new Error(r.ok ? `API ${endpoint} trả về dữ liệu không hợp lệ.` : fallback);
+  });
+  if (!r.ok) {
+    const detail = data?.detail;
+    throw new Error(typeof detail === 'string' ? detail : (JSON.stringify(detail) ?? fallback));
+  }
   return data;
 }
 

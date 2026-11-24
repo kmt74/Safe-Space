@@ -10,12 +10,19 @@ from sqlalchemy.exc import IntegrityError
 from .auth import current_user
 from .db import get_db
 from .models import Comment, CommentLike, CommentRepost, CommentSave, ReviewCase, uid
+from .responses import (
+    CommentResponse,
+    ConversationResponse,
+    DeletedCommentResponse,
+    FeedItem,
+    ReactionResponse,
+)
 from .services import audit, comment_view, comments_view, public_comment, public_comments
 
 router = APIRouter(prefix="/api/comments", tags=["social"])
 
 
-@router.delete("/{comment_id}")
+@router.delete("/{comment_id}", response_model=DeletedCommentResponse)
 def delete_own_content(comment_id: str, u=Depends(current_user), db=Depends(get_db)):
     comment = db.get(Comment, comment_id)
     if not comment or comment.author_id != u.id:
@@ -43,13 +50,13 @@ def delete_own_content(comment_id: str, u=Depends(current_user), db=Depends(get_
     return {"ok": True, "id": comment_id, "parent_id": comment.parent_id}
 
 
-@router.get("/public/{comment_id}")
+@router.get("/public/{comment_id}", response_model=CommentResponse)
 def public_post(comment_id: str, u=Depends(current_user), db=Depends(get_db)):
     comment = public_comment(db, comment_id)
     return comment_view(db, comment, user_id=u.id)
 
 
-@router.get("/conversation/{comment_id}")
+@router.get("/conversation/{comment_id}", response_model=ConversationResponse)
 def conversation(
     comment_id: str,
     offset: int = Query(0, ge=0),
@@ -79,7 +86,7 @@ def conversation(
     }
 
 
-@router.get("/saved")
+@router.get("/saved", response_model=list[CommentResponse])
 def saved(
     offset: int = Query(0, ge=0),
     limit: int = Query(50, ge=1, le=100),
@@ -99,7 +106,7 @@ def saved(
     return comments_view(db, rows, user_id=u.id)
 
 
-@router.get("/reposts")
+@router.get("/reposts", response_model=list[FeedItem])
 def reposts(
     offset: int = Query(0, ge=0),
     limit: int = Query(50, ge=1, le=100),
@@ -126,8 +133,14 @@ def reposts(
     ]
 
 
-@router.put("/{comment_id}/{reaction}", operation_id="add_comment_reaction")
-@router.delete("/{comment_id}/{reaction}", operation_id="remove_comment_reaction")
+@router.put(
+    "/{comment_id}/{reaction}", operation_id="add_comment_reaction", response_model=ReactionResponse
+)
+@router.delete(
+    "/{comment_id}/{reaction}",
+    operation_id="remove_comment_reaction",
+    response_model=ReactionResponse,
+)
 def set_reaction(
     comment_id: str,
     reaction: Literal["like", "save", "repost"],
