@@ -39,6 +39,23 @@ def sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
+def upload_and_verify(path: Path, remote_dir: str) -> None:
+    run(["rclone", "copyto", str(path), f"{remote_dir.rstrip('/')}/{path.name}"])
+    # check compares directories. Restrict the comparison to this upload.
+    run(
+        [
+            "rclone",
+            "check",
+            "--download",
+            "--one-way",
+            "--include",
+            f"/{path.name}",
+            str(path.parent),
+            remote_dir,
+        ]
+    )
+
+
 def compose_prefix(args: argparse.Namespace) -> list[str]:
     command = ["docker", "compose"]
     if args.env_file:
@@ -127,9 +144,7 @@ def main() -> int:
                 + ["exec", "-T", args.service, "pg_restore", "--list", f"{container_dump}.verify"]
             )
 
-            remote_file = f"{args.remote.rstrip('/')}/{filename}"
-            run(["rclone", "copyto", str(encrypted), remote_file])
-            run(["rclone", "check", "--download", str(encrypted), remote_file])
+            upload_and_verify(encrypted, args.remote)
             manifest = {
                 "created_at_utc": datetime.now(UTC).isoformat(),
                 "artifact": filename,
@@ -144,8 +159,7 @@ def main() -> int:
                 ],
             }
             manifest_path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
-            run(["rclone", "copyto", str(manifest_path), f"{remote_file}.json"])
-            run(["rclone", "check", "--download", str(manifest_path), f"{remote_file}.json"])
+            upload_and_verify(manifest_path, args.remote)
 
             cutoff = datetime.now(UTC) - timedelta(days=args.retention_days)
             listings = json.loads(

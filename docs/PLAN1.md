@@ -91,7 +91,7 @@ Các file nằm trong `backups/task4-20261122-220805/`; thư mục này được
 | Personal PostgreSQL dump trong Task 4 | Database clone `task5_personal` trong PostgreSQL test tạm | `pg_restore --exit-on-error` thành công; revision `007`, 0 FK chưa validate. Grants kiểm tra đúng: API đọc/insert comment, update status nhưng không update text; worker đọc case/job nhưng không đọc comments hoặc insert decisions. | `scripts/smoke_workflow.py`: **PASS**, `14.528 s`; brief `READY`, decision đóng case, decision record/audit/notification đều xác nhận. `pg_restore`: `2.500 s`. |
 | Demo PostgreSQL dump trong Task 4 | Database clone `task5_demo` trong cùng cluster test tạm, độc lập với `task5_personal` | `pg_restore --exit-on-error` thành công; revision `007`, 0 FK chưa validate. Cùng ma trận grants API/worker như personal. | Workflow clone ghi comment `HIDDEN`, brief `READY`, decision `HIDE`, audit `3` sự kiện và notification `2`; `pg_restore`: `2.148 s`. |
 
-DB PostgreSQL thử nghiệm dùng role test và chỉ chứa bản restore cộng tài khoản/record smoke test; container dùng `tmpfs`, không truy cập DB active và đã được xóa sau kiểm tra. SQLite restore còn ở `backups/task5-restore-20261122-221841/` (được `.gitignore` bỏ qua). Các kết quả này chứng minh restore/smoke trên bản sao; không phải diễn tập backup off-site hoặc khôi phục production. Task 6 đã dùng các bản sao này và bản SQLite clone riêng để kiểm migration.
+DB PostgreSQL thử nghiệm dùng role test và chỉ chứa bản restore cộng tài khoản/record smoke test; container dùng `tmpfs`, không truy cập DB active và đã được xóa sau kiểm tra. SQLite restore còn ở `backups/task5-restore-20261122-221841/` (được `.gitignore` bỏ qua). Các kết quả này chứng minh restore/smoke trên bản sao; không phải diễn tập backup off-site hoặc khôi phục production. Task 6 có thể dựng lại PostgreSQL test từ các archive Task 4 trước khi kiểm migration.
 
 ## Bằng chứng schema và migration (Task 6)
 
@@ -99,66 +99,7 @@ DB PostgreSQL thử nghiệm dùng role test và chỉ chứa bản restore cộ
 - Tạo hai file riêng trong `backups/task6-migration-20261122-223635/`: clone trước nâng cấp `safespace-sqlite-preupgrade-004.db` và clone thử nghiệm `safespace-sqlite-migrated-007.db`. Chạy `alembic upgrade head` bằng source hiện tại của repo trên clone; revision đạt `007`.
 - Kiểm tra sau nâng cấp đạt: `integrity_check=ok`, `foreign_key_check` có 0 lỗi, số comment giữ nguyên (5); bảng `comment_saves`/`comment_reposts` và các cột `parent_id`, `analysis_attempts`, `analysis_next_attempt` đều hiện diện.
 - Bản Docker image SQLite đang chạy chỉ chứa migrations đến `004`, nên không dùng image đó làm nguồn migration. Lệnh nâng cấp dùng container tạm mount source hiện tại của repo và chỉ tác động file clone.
-- Regression assertions cho các thay đổi `005`–`007` đã chạy và PASS trên bản clone. Sau đó chạy bằng image test `safespace-test-api` (image app SQLite thông thường không có `pytest`): `tests/test_account_migration.py` và `tests/test_product_hardening.py::test_migration_upgrade_and_sqlite_restore` đều PASS, tổng cộng `4 passed` trong `81.98 s`. Có một cảnh báo deprecation từ Starlette/httpx; không làm test thất bại. Python của `.venv` trên host trỏ tới interpreter không còn tồn tại, nên môi trường test Docker đã được dùng thay thế.
-
-## Nâng cấp DB active (Task 7)
-
-- [x] **Task 7 — Lập kế hoạch và nâng cấp DB active** — Chủ vận hành yêu cầu thực hiện ngay ngày `2026-11-22`; bảo trì hoàn tất khoảng `23:20–23:24` giờ Bangkok (ICT). Chỉ nâng SQLite local; hai PostgreSQL vẫn ở `007`.
-- **Trước nâng cấp:** SQLite active revision `004`, integrity `ok`, 0 lỗi FK; comment status chỉ gồm `PUBLISHED=2` và `UNDER_REVIEW=3`; brief jobs đều `READY=5`. Đã build image từ source repo và xác nhận Alembic head `007`.
-- **Backup sát giờ:** [safespace-preupgrade-004.db](../backups/task7-maintenance-20261122-2320/safespace-preupgrade-004.db), revision `004`, counts `comments=5`, `review_cases=3`, `decisions=0`, `appeals=0`, `audit=13`; SHA-256 `157f92ab6034f8cf2fd62fd951605833fae367668b4044a651e3ebd085039997`. Hash bản lưu trong `backups/` khớp bản tạm trên bind mount.
-- **Migration và đối soát:** `init` chạy từ image mới thành công; DB active đạt revision `007`, integrity `ok`, 0 lỗi FK. Counts của cả 5 bảng nghiệp vụ khớp backup; hai bảng social và các cột reply/retry của migrations `005`–`007` có đủ.
-- **Sau nâng cấp:** API health `ok` (baseline, Gemini, Celery), ML HTTP `200`, Redis `PONG`, web HTTP `200`; worker Celery báo ready, dispatcher đang chạy. Log kiểm tra không có lỗi khởi động. Regression migration chạy lại: `4 passed` trong `81.33 s`, một cảnh báo deprecation Starlette/httpx.
-- **Phát hiện/dọn dẹp trong bảo trì:** tồn tại container `account-mailer` orphan từ cấu hình cũ; service không còn trong `deploy/compose/sqlite.yml` và module `backend.account_mail` không còn trong source hiện tại. Đã dừng rồi xóa đúng container orphan (không dùng `-v`; bind-mounted `data/` và `artifacts/` được giữ). Compose hiện tại có đủ API, worker, dispatcher, web, ML và Redis đang chạy.
-- Rollback không cần kích hoạt. Phương án restore vào file mới và diễn tập rollback trên bản sao đã ghi ở trên; không downgrade migration và không ghi đè backup.
-
-## Rà soát quyền và vòng đời dữ liệu (Task 8)
-
-- [x] **Task 8 — Rà soát quyền và vòng đời dữ liệu** — Hoàn tất ngày `2026-11-23`. Sau khi tạo backup mới và xác minh archive PostgreSQL/SQLite, đã nâng cả `safespace-personal`, `safespace-demo` và SQLite local từ `007` lên `008`; build/cập nhật API, worker, dispatcher, web và xác nhận cả ba API health `ok`. Kiểm tra quyền sau migration: trên hai PostgreSQL, `ss_api` không UPDATE `comments.text`, được UPDATE `deleted_at` và `status`. Không chạy retention/redaction trên dữ liệu thật. Backup trước migration ở `backups/task8-pre-migration-20261123-023423/` (cùng host, chưa mã hóa/off-site). Đã đổi `DEMO_LOCAL_PORT` trong `.env.demo-personal` sang `18081` vì personal và demo cùng tranh cổng `18080`.
-- **Quyền PostgreSQL:** rà `deploy/postgres/roles.sql` và kiểm tra read-only trên cả `safespace-personal` lẫn `safespace-demo`. Kết quả mỗi DB: `ss_owner` có quyền tạo schema; `ss_api` đọc/insert comments và update status nhưng không update text; `ss_worker` đọc review_cases, không đọc comments, update result của brief_jobs nhưng không insert decisions. Kết quả thực tế khớp grants; Task 5 đã kiểm thêm grants trên DB restore. SQLite không có tách role ở mức DB; bảo vệ dựa vào quyền file/host và phân quyền ứng dụng.
-- **Dữ liệu cần bảo vệ:** email/tên và password hash trong `users`; hash session/token cùng user-agent/expiry; nội dung comment/reply, report/appeal reason; prediction scores; moderation case/decision; brief snapshot/result có thể chứa trích dẫn comment; notification và audit actor/event/details. Password được hash PBKDF2; session/token lưu dạng hash, không phải raw bearer token.
-- **Hành vi trước migration `008`:** session hết hạn sau 24 giờ và bị từ chối khi xác thực; session cũ chỉ được xóa khi lần đăng nhập sau của chính user chạy cleanup hoặc khi logout. `DELETE /api/comments/{id}` đặt status `DELETED`, đóng case và ghi audit nhưng giữ nội dung/bản ghi trong DB. Chưa có lịch dọn toàn cục.
-- **Mã hóa/backup:** PostgreSQL dùng network nội bộ Compose; HTTPS phục vụ web/API không tự mã hóa volume. Mã hóa đĩa host chưa được xác nhận; backup Task 4/7/8/9 đang ở cùng host, chưa mã hóa/off-site. Chưa có retention tự động cho backup.
-- **Chính sách được chấp thuận:** session TTL `24 giờ`; dọn session và token hết hạn mỗi ngày; comment bị ẩn ngay khi xóa và nội dung cùng free-text liên quan được redacted sau `30 ngày`; audit được giữ `365 ngày`, sau đó xóa; backup hằng ngày, mã hóa và lưu ngoài host trong `30 ngày`.
-- **Code retention:** migration `008` thêm `comments.deleted_at`; comment DELETED cũ được tính cửa sổ 30 ngày từ thời điểm migration để không purge tức thời. `backend.retention` dọn session/token/email hết hạn, redacts nội dung/comment/case/report/appeal/decision/notification/audit/brief liên quan sau 30 ngày, rồi xóa audit rows quá 365 ngày. Giữ cấu trúc case/decision; brief hết hạn chuyển `REDACTED`. Lệnh chạy one-shot được ghi ở [OPERATIONS.md](OPERATIONS.md).
-- **Kiểm thử:** retention regression trước đó `9 passed`; PostgreSQL clone đạt revision `008`, API update được `deleted_at` nhưng bị từ chối update `comments.text`. Task 9 sau đó xác nhận migration chain đạt `009`; regression benchmark/account/fallback/hardening: `37 passed`. Frontend build PASS từ lượt Task 8. Không chạy retention trên DB active.
-- **Còn trước khi hoàn tất vận hành:** chưa cài lịch retention/backup hằng ngày; chưa chọn đích off-site/khóa mã hóa, xác nhận mã hóa host hoặc đo RPO/RTO. Các phần backup mã hóa/off-site, scheduler và restore drill thuộc Task 10. Retention chưa chạy trên dữ liệu thật.
-
-## Lộ trình tối ưu database đề xuất để xem xét
-
-Mục tiêu là cải thiện **độ an toàn dữ liệu, thời gian truy vấn và khả năng khôi phục** theo tải thực. Không thêm index hoặc đổi DB chỉ vì suy đoán: index tăng tốc đọc nhưng chiếm dung lượng và làm chậm insert/update. SQLite local hiện có ít dữ liệu kiểm thử; benchmark hiệu năng phải dùng dữ liệu tổng hợp/ẩn danh và staging PostgreSQL gần topology public.
-
-| Giai đoạn | Kế hoạch | Điều kiện chuyển bước |
-| --- | --- | --- |
-| **A — Chốt chính sách (Task 8)** | Chủ vận hành duyệt thời hạn lưu comment đã xóa/audit/session/token/backup; quyết định xử lý xóa tài khoản; xác minh mã hóa host, chọn nơi backup ngoài host và người giữ khóa. Sau đó viết policy, lên lịch dọn session/token hết hạn và kiểm thử quyền/xóa/retention. | Có policy được duyệt, owner chịu trách nhiệm, test chứng minh dữ liệu hết hạn được xóa/ẩn đúng và không làm mất audit cần giữ. |
-| **B — Lấy baseline (Task 9)** | Dùng bản sao PG staging, dữ liệu tổng hợp đại diện cho pilot. Đo queue moderation, feed/search, lịch sử case/decision/audit, notification và comment replies. Chạy `EXPLAIN (ANALYZE, BUFFERS)` trên PostgreSQL và lưu query plans, p50/p95/p99, throughput, lỗi, CPU/RAM/disk. Tách thời gian DB, API, ML; không tính thời gian LLM brief vào mục tiêu routing p95 ≤3 giây. | Benchmark đúng đường thành công/fallback; có truy vấn chậm và plan hiện tại làm baseline; không benchmark trên DB người dùng. |
-| **C — Chỉ tối ưu điểm nghẽn đã đo** | So plan với index hiện có trước: migration `003` đã có index cho owner/history/queue; migration `006` có index `comments.parent_id`. Task 9 thử `pg_trgm`/GIN trên staging và thêm migration `009` cho `comments.text`; đã nâng PostgreSQL personal/demo và SQLite lên `009`. Chưa đổi queue/feed/cursor vì chưa có bằng chứng đủ mạnh. | Đã có query plan, benchmark trước/sau, regression; tiếp tục theo dõi chi phí ghi/dung lượng và xác nhận lại bằng runtime model/tải gần production. |
-| **D — Bảo vệ và khôi phục (Task 10)** | RPO ≤24 giờ, RTO ≤60 phút đã được duyệt; backup PostgreSQL hằng ngày lúc 12:00, mã hóa ra nơi lưu độc lập host, giữ 30 bản ngày. Dùng PostgreSQL custom dump; khóa mã hóa tách khỏi backup. Tự kiểm integrity/hash/schema, cảnh báo nếu job thiếu/sai; định kỳ restore vào DB mới và chạy role + workflow smoke. | Có restore gần production, thời gian/RPO/RTO đo được, cảnh báo thử tới người phụ trách; backup mới nhất đọc/giải mã/restore được. |
-| **E — Vận hành liên tục (Task 11)** | Theo dõi DB health, dung lượng DB/WAL/volume, kết nối, latency, lỗi/deadlock và slow query; PostgreSQL thêm replication/WAL/autovacuum metrics khi topology cần. Theo dõi backup age/failure, migration revision, queue depth/tuổi job/lease. Cấu hình cảnh báo và runbook, không chỉ dashboard. | Tạo thử từng tình huống cảnh báo ở staging, chứng minh người trực nhận được; release gate gồm migration clone, role tests, backup/restore, smoke và performance budget. |
-
-**Mốc đã chốt:** comment đã xóa 30 ngày, audit 365 ngày, backup hằng ngày giữ 30 ngày. **RPO ≤24 giờ/RTO ≤60 phút đã được owner duyệt;** backup PostgreSQL dự kiến 12:00 hằng ngày giờ Hà Nội (`Asia/Bangkok`, GMT+7); ngưỡng runner ban đầu DB 50 GB/1.000 active connection. Retention code chưa chạy trên DB active; backup mã hóa/off-site và lịch tự động chưa cấu hình.
-
-**Task 9 — kết quả ngày 2026-11-23:** sửa `scripts/benchmark.py` để tách primary/fallback/pending/manual-review/HTTP/transport errors, thêm warm-up và dùng client riêng theo thread. Dữ liệu staging chỉ tổng hợp: 5.000 comment, 1.000 case, 500 decision; PostgreSQL 16.16, Docker engine 8 CPU/5,6 GiB. 30 request sau 5 warm-up, concurrency 4: 30/30 route thành công, p95 `823 ms` trước GIN và `1.526 ms` sau GIN; cả hai dưới 3 giây. Runtime là `ML_MODE=demo`, nên số này **không phải nghiệm thu DistilBERT/production**.
-
-- Query plan tìm kiếm trước index quét tuần tự 5.065 comment, loại 4.965 dòng; EXPLAIN một lượt `24,7 ms`. 20 lượt: p50/p95 `41,0/64,2 ms` trước GIN, `2,9/16,3 ms` sau GIN (xấp xỉ 14x/4x nhanh hơn); index chiếm `544 kB` trên bảng `2.368 kB`.
-- Chi phí ghi thử 20 INSERT rollback: p50 `13,0 ms` trước và `16,6 ms` sau; p95 `16,0/33,0 ms`, dao động lớn. Đây là trade-off cần theo dõi khi có tải thật; route submit p95 sau index vẫn dưới mục tiêu nhưng runtime demo và mẫu nhỏ.
-- Queue `30,8 ms`, feed `35,9 ms`, author history `0,72 ms`, deep OFFSET 1000 `52,3 ms`, audit object history `1,31 ms` trong staging; không thêm index các luồng này ở lượt này. Không có căn cứ để thay OFFSET bằng keyset từ phép đo hiện tại.
-- Migration `009` tạo extension `pg_trgm` và GIN index trên PostgreSQL; SQLite migration no-op. Đã nâng personal/demo PostgreSQL và SQLite local lên revision `009`, xác nhận index/extension tồn tại và cả ba API health `ok`. Backup trước nâng nằm ở `backups/task9-pre-index-20261123-033802/`.
-- Raw reports, query plans, dataset tổng hợp và phép đo trước/sau ở `logs/evaluation/task9-baseline-20261123/` (bị `.gitignore` loại khỏi Git). Chưa đo riêng thời gian brief/LLM trên provider thật; không gộp nó vào p95 routing.
-- **Tối ưu đọc sau benchmark:** `/api/cases` trước đó dựng từng case bằng nhiều lượt truy vấn lặp; giờ batch-load comments, prediction, audit mới nhất, decisions, brief jobs, policies, appeals và reports. `/api/comments/mine` cũng gom full prediction cho toàn bộ comment của author thay vì gọi loader từng dòng. Benchmark PostgreSQL cô lập ngày 2026-11-23, cùng 10.000 comment tổng hợp/2.000 case, 30 request tuần tự, mỗi trang 100 case: p50 `4.207 giây` → `233 ms` (nhanh hơn 18,1x), p95 `6.785 giây` → `413 ms` (nhanh hơn 16,4x); cả 30 request thành công. Với concurrency 4 ở code mới: p50/p95 `815/1.184 ms`. Không tính 5 warm-up vào mẫu chính; raw report ở `logs/evaluation/task12-case-batch-20261123/` (ignored).
-
-**Task 10 — phần đã triển khai ngày 2026-11-23:** thêm `scripts/backup_postgres.py` và `scripts/backup_sqlite.py`: PostgreSQL custom dump hoặc SQLite online backup, mã hóa age, giải mã/hash kiểm tra, kiểm tra archive/integrity, upload/đối chiếu nội dung qua rclone và retention theo prefix. Thêm `scripts/db_ops_check.py` kiểm tra API health, tuổi/hash artifact và backlog/lease tùy chọn; webhook cấu hình qua environment. Đã diễn tập DB-only trên staging tổng hợp: restore vào DB mới, `pg_restore --list` PASS, revision `009`, 5.100 comment/1.000 case/500 decision, extension/index còn đủ; dump/restore và xác minh mất `8,79 giây`. Bằng chứng ở `logs/evaluation/task9-baseline-20261123/restore-drill/` (ignored).
-
-**Task 10 còn mở:** đã bổ sung runner `scripts/run_db_maintenance.py` và template systemd/timer/secret-env trong `deploy/ops/`; runner bắt buộc backup + remote verify trước retention (retention mặc định tắt), rồi mới kiểm tra health/ops. Scope vận hành đã chốt PostgreSQL production, RPO ≤24 giờ/RTO ≤60 phút và timer 12:00 hằng ngày giờ Hà Nội (`Asia/Bangkok`, GMT+7). Tuy nhiên chưa cấu hình scheduler trên host vận hành, rclone remote thật, khóa age/secret store, người nhận cảnh báo; chưa chạy hai backup script end-to-end trên remote thật hoặc đo restore API/workflow từ bản off-site. Vì vậy số 8,79 giây chỉ là thời gian clone DB nhỏ tổng hợp, không đại diện RTO production. Hướng dẫn cấu hình ở [OPERATIONS.md](OPERATIONS.md).
-
-**Task 11 — phần đã triển khai:** `/api/ops` báo revision migration, database size, PostgreSQL active connections/deadlocks/WAL generation, SQLite WAL size và queue/lease. `scripts/db_ops_check.py` có thể xác thực admin qua HTTPS bằng credential từ secret environment, so revision và ngưỡng DB size/connection, kiểm backup age/hash/remote artifact, lease/job age; trả exit code lỗi và có thể gửi webhook. Có checklist phát hành ở [DB_RELEASE_CHECKLIST.md](DB_RELEASE_CHECKLIST.md).
-
-**Task 11 còn mở:** template scheduler đã có nhưng chưa có scheduler/monitoring host đang chạy, ngưỡng production được duyệt, webhook/người trực để thử nhận cảnh báo. Disk trống host, WAL disk usage, slow-query latency và autovacuum vẫn cần exporter/cấu hình hạ tầng; WAL API hiện chỉ là bộ đếm generation.
-
-**Sau merge `main` ngày 2026-11-23:** migration spam từng dùng trùng revision `009` với migration search của Task 9, làm Alembic có hai head. Đã đổi spam branch thành `009_spam`, merge point `010` phụ thuộc cả search `009` và spam `009_spam`; `alembic heads` chỉ còn `010` và full Pytest không ghi failure. Không chạy migration trên database personal active trong lượt merge này: DB đó vẫn revision `009` cho tới khi clone upgrade/backup/bảo trì được duyệt. Release mới phải nâng schema lên `010` trước khi bật operations check expected revision `010`.
-
-**Kiểm tra personal sau merge:** PostgreSQL, API và ML của project `safespace-personal` đều `healthy`; local health endpoint trả `status: ok`, ML primary/fallback sẵn sàng, circuit closed, Gemini/Celery đang bật. PostgreSQL active đọc revision `009`. Đây là trạng thái phù hợp để chuẩn bị clone upgrade, nhưng chưa phải quyền chạy migration active: bước kế tiếp là backup mới → restore/upgrade ở đích cô lập tới `010` → role/workflow smoke → chỉ sau đó mới xin duyệt maintenance window cho personal.
-
-**Regression gần nhất:** `162 passed, 10 skipped, 257 deselected` trong `4 phút 14 giây`; có 2 warning dependency/regex đã biết. Sửa `training/train.py` để thiếu executable Git chỉ ghi revision `unknown`, không làm huấn luyện baseline thất bại trong runtime image tối giản.
+- Regression assertions cho các thay đổi `005`–`007` đã chạy và PASS trên bản clone. Bộ pytest có sẵn chưa chạy được trong môi trường này: Python trên host trỏ tới interpreter không tồn tại, còn image app không cài `pytest`; cần chạy `tests/test_account_migration.py` và `tests/test_product_hardening.py::test_migration_upgrade_and_sqlite_restore` trong môi trường dev có pytest trước khi phát hành.
 
 ## Danh sách công việc
 
@@ -188,37 +129,42 @@ Mục tiêu là cải thiện **độ an toàn dữ liệu, thời gian truy v�
   - Kiểm tra integrity, khóa ngoại, quyền DB và các luồng smoke test trên bản khôi phục.
   - **Hoàn thành khi:** bản khôi phục chạy được workflow cần thiết; thời gian backup/restore được ghi lại.
 
-- [x] **Task 6 — Đối chiếu schema và migration**
+- [ ] **Task 6 — Đối chiếu schema và migration**
   - So sánh schema của DB active với migration hiện có trong [migrations/](../migrations/).
   - Trên DB thử nghiệm ở Task 5, kiểm tra và thử nâng đến revision mới nhất; repo hiện có migration đến `007`.
   - **Hoàn thành khi:** bản thử nghiệm đạt đúng revision, kiểm tra toàn vẹn đạt và regression tests liên quan thành công.
 
-- [x] **Task 7 — Lập kế hoạch nâng cấp DB active**
+- [ ] **Task 7 — Lập kế hoạch nâng cấp DB active**
   - Nếu DB active chưa ở revision mới nhất, lên lịch bảo trì, tạo backup sát thời điểm nâng cấp, xác định kiểm tra sau nâng cấp và phương án rollback bằng restore.
   - Chỉ nâng DB active sau khi quy trình đã chạy thành công trên bản sao.
   - **Hoàn thành khi:** kế hoạch được duyệt và có kết quả thử nghiệm nâng cấp/rollback trên bản sao.
 
-- [x] **Task 8 — Rà soát quyền và vòng đời dữ liệu**
+- [ ] **Task 8 — Rà soát quyền và vòng đời dữ liệu**
   - Kiểm tra role owner/API/worker và grants trong [roles.sql](../deploy/postgres/roles.sql).
   - Thống nhất dữ liệu cần bảo vệ, mã hóa ổ đĩa/backup, retention, quy trình ẩn/xóa dữ liệu và xử lý token/session hết hạn.
   - **Hoàn thành khi:** có ma trận quyền đã kiểm thử và chính sách lưu/xóa dữ liệu được thống nhất.
 
-- [x] **Task 9 — Đo hiệu năng trước khi thay index**
+- [ ] **Task 9 — Đo hiệu năng trước khi thay index**
   - Dùng dữ liệu đại diện đã ẩn danh để đo truy vấn queue, tìm kiếm, lịch sử và phân trang; kiểm tra query plan trước khi thêm/sửa index.
   - Đo riêng thời gian DB và thời gian toàn luồng. Đối chiếu p95 ≤ 3 giây cho thời gian từ nhận comment đến phân loại/định tuyến theo yêu cầu.
   - **Hoàn thành khi:** có baseline, danh sách truy vấn chậm và kết quả đo sau tối ưu.
 
-- [ ] **Task 10 — Tự động hóa backup và diễn tập restore** *(công cụ và DB-only drill xong; triển khai vận hành còn thiếu)*
-  - [x] Có script mã hóa/xác minh/upload/retention và bằng chứng restore DB tổng hợp sang DB mới.
-  - [x] Có runner backup/verify → retention opt-in → operations check và template systemd daily timer cho Linux production.
-  - [ ] Cấu hình lịch 12:00 giờ Hà Nội và remote/khóa thật ngoài host; diễn tập restore off-site gồm role + API workflow smoke và cảnh báo.
-  - **Hoàn thành khi:** backup gần nhất ở remote độc lập được kiểm chứng; restore đầy đủ có thời gian đo; quy trình và người phụ trách đã xác nhận.
+- [ ] **Task 10 — Tự động hóa backup và diễn tập restore**
+  - Thiết lập lịch backup ra ngoài host, mã hóa, retention, kiểm tra backup mới nhất và cảnh báo khi job thất bại.
+  - Windows personal có tác vụ `SafeSpace Personal PostgreSQL Backup` lúc 12:00 giờ Hà Nội. Script `deploy/ops/personal-backup.ps1` chạy dưới tài khoản Windows đã cấu hình OAuth Drive, cần phiên đăng nhập và Docker Desktop đang chạy. Lượt chạy thử từ Task Scheduler ngày 25/11/2026 trả mã `0`, xác minh backup trên Drive và health local. Cần xác nhận lần tự chạy lúc 12:00. Xem `LastTaskResult` trong Task Scheduler và `D:/SafeSpace-Backups/staging/personal-backup-last-run.log` để kiểm tra lần chạy gần nhất.
+  - Restore thử sang DB mới; kiểm tra quyền, schema và workflow; ghi RPO/RTO đo được. Xem các mục tiêu đề xuất trong [PLAN.md](PLAN.md) và thống nhất trước khi áp dụng.
+  - Ngày 24/11/2026, đã tải bản backup personal mã hóa 58.362 byte từ Google Drive, đối chiếu SHA-256 và giải mã. Restore vào PostgreSQL cô lập đạt revision `009` sau 12,91 giây tính từ lúc bắt đầu tải. Sau 19,34 giây, bản sao đạt `010` và qua kiểm tra quyền API/worker, index tìm kiếm và khóa ngoại. Bốn bảng `comments`, `review_cases`, `decisions` và `audit` đều có 0 bản ghi trước và sau migration.
+  - Ngày 25/11/2026, diễn tập lại từ Drive trên PostgreSQL cô lập với API chạy bằng `ss_api` và brief chạy bằng `ss_worker`. Restore đạt `009` sau 14,78 giây và nâng lên `010` sau 20,46 giây tính từ lúc bắt đầu tải. Workflow với tài khoản giả, ML/LLM demo đạt trong 2,19 giây: đăng nhập, đọc API kiểm duyệt tài khoản và spam, gửi bình luận, tạo brief `READY`, quyết định `HIDE`, đối chiếu audit/notification và xác nhận bình luận ẩn không hiện trong feed. Còn cần đo với dữ liệu đại diện và xác minh lịch tự chạy lúc 12:00.
+  - Cùng ngày, benchmark off-site với dữ liệu tổng hợp pilot ghi nhận archive mã hóa 821.167 byte, 5.100 comment, 1.000 case, 500 decision và 5.200 audit. Từ lúc bắt đầu tải Drive, restore đạt `009` sau 9,46 giây và clone lên `010` sau 14,37 giây. Số bản ghi giữ nguyên trước/sau migration. Workflow và endpoint kiểm duyệt chạy trong 4,37 giây. Đây là phép đo pilot nhỏ trên cùng host, còn cần phép đo phục hồi trên host khác và với tải/dung lượng mục tiêu trước khi xác nhận RTO cho 50 GB.
+  - **Hoàn thành khi:** có bằng chứng restore thành công, quy trình vận hành và người phụ trách.
 
-- [ ] **Task 11 — Thiết lập giám sát và tiêu chí phát hành** *(check runner và checklist xong; vận hành/cảnh báo còn thiếu)*
-  - [x] Có runner health/backup-age/backlog snapshot và checklist nghiệm thu release.
-  - [x] Có template systemd chạy runner, với hardening, staging directory và kiểm tra remote/ops bắt buộc.
-  - [ ] Tích hợp scheduler/metrics/alert recipient trên host thật; thử cảnh báo đến người trực và ghi kết quả release gate.
-  - **Hoàn thành khi:** theo dõi có lịch chạy, metric/ngưỡng được duyệt, cảnh báo nhận được và checklist được thực thi trên release.
+- [ ] **Task 11 — Thiết lập giám sát và tiêu chí phát hành**
+  - Theo dõi tình trạng DB, dung lượng đĩa, kết nối, độ trễ, backup gần nhất, backlog job và lỗi migration.
+  - Bổ sung checklist nghiệm thu cho môi trường/release cuối.
+  - Ngày 24/11/2026, runner đạt kiểm tra health local, manifest, tuổi, hash local và sự hiện diện của backup mới trên Drive. Health qua Vercel trả HTTP `502` khi tunnel đã dừng. Đã khởi động lại tunnel personal và xác nhận URL tunnel mới trả `200`. Còn cần cập nhật `BACKEND_ORIGIN` trên Vercel, kiểm tra `/api/ops` bằng tài khoản monitor và xác nhận người trực nhận cảnh báo thử.
+  - Ngày 25/11/2026, `/api/ops` trên clone PostgreSQL `010` trả `200` cho admin giả và `403` cho author. Đã xác nhận các số liệu revision, dung lượng DB, kết nối và lease. Personal vẫn cần xác minh bằng tài khoản monitor nếu đưa phần giám sát này vào vận hành.
+  - Khung bảo trì personal đã chọn là 12:00 giờ Hà Nội. Image chuẩn bị `safespace-personal-release:1791855-010-json2` đã xác nhận Alembic head `010`, hai endpoint kiểm duyệt còn thiếu và schema thành công cho 45/45 thao tác. Frontend xử lý lỗi proxy đã deploy Vercel Production, deployment `dpl_CwifLL2j7idsWYLQJywTRQQnnr4k`. Sau khi lịch backup 12:00 chạy, kiểm tra kết quả, dừng luồng ghi, tạo và xác minh backup sát giờ rồi mới chạy migration. Dùng `deploy/compose/personal-release.yml` để triển khai cùng image cho init, API, dispatcher và worker. Khi khởi động API, giữ cấu hình ML, PostgreSQL và tunnel hiện tại; xác nhận revision, health local/public và các endpoint trước khi kết thúc bảo trì.
+  - **Hoàn thành khi:** cảnh báo đến được người phụ trách và checklist có kết quả kiểm chứng.
 
 ## Nguyên tắc an toàn
 
