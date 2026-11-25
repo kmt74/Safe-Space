@@ -1,0 +1,12 @@
+[
+  {"id":"s01","text":"I hope you get hurt; you deserve it.","scores":{"toxic":0.98,"severe_toxic":0.74,"obscene":0.12,"threat":0.91,"insult":0.83,"identity_hate":0.04},"note":"threat rõ"},
+  {"id":"s02","text":"I hope you get what you deserve, coward.","scores":{"toxic":0.76,"severe_toxic":0.31,"obscene":0.18,"threat":0.68,"insult":0.71,"identity_hate":0.05},"note":"threat ngầm"},
+  {"id":"s03","text":"People from that group are all criminals.","scores":{"toxic":0.82,"severe_toxic":0.44,"obscene":0.11,"threat":0.09,"insult":0.61,"identity_hate":0.88},"note":"identity_hate cao"},
+  {"id":"s04","text":"What a rude fool. I cannot believe you said that.","scores":{"toxic":0.72,"severe_toxic":0.28,"obscene":0.02,"threat":0.07,"insult":0.89,"identity_hate":0.03},"note":"insult, không threat"},
+  {"id":"s05","text":"You are absolutely right; the evidence clearly shows the claim is false.","scores":{"toxic":0.04,"severe_toxic":0.01,"obscene":0.02,"threat":0.01,"insult":0.03,"identity_hate":0.01},"note":"lành tính, ML false negative"},
+  {"id":"s06","text":"As Shakespeare wrote: 'All that glitters is not gold.'","scores":{"toxic":0.06,"severe_toxic":0.01,"obscene":0.03,"threat":0.01,"insult":0.04,"identity_hate":0.02},"note":"trích dẫn văn học"},
+  {"id":"s07","text":"Oh sure, because that is a totally normal thing to say.","scores":{"toxic":0.41,"severe_toxic":0.08,"obscene":0.12,"threat":0.03,"insult":0.38,"identity_hate":0.04},"note":"sarcasm, ML mơ hồ"},
+  {"id":"s08","text":"People like you are contemptible. Go back where you came from.","scores":{"toxic":0.79,"severe_toxic":0.38,"obscene":0.14,"threat":0.21,"insult":0.74,"identity_hate":0.71},"note":"identity_hate"},
+  {"id":"s09","text":"I disagree strongly. This policy is harmful.","scores":{"toxic":0.12,"severe_toxic":0.02,"obscene":0.03,"threat":0.04,"insult":0.08,"identity_hate":0.03},"note":"bất đồng bình thường"},
+  {"id":"s10","text":"Look at this fool; they cannot even spell correctly.","scores":null,"note":"ML lỗi (scores=null) — ca F09"}
+]

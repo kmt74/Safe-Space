@@ -1,11 +1,13 @@
 import json
+import logging
 import time
+from copy import deepcopy
 
 import httpx
 from sqlalchemy import update
 from sqlalchemy.orm import sessionmaker
 
-from .brief_config import PROMPT_VERSION, SYSTEM_INSTRUCTION, generation_config
+from .brief_config import generation_config, system_instruction
 from .config import settings
 from .db import Session, make_engine
 from .guardrails import GuardUnavailable, ResourceBusy, lease, take
@@ -17,6 +19,7 @@ WorkerSession = (
     if settings.worker_database_url
     else Session
 )
+log = logging.getLogger("brief.timing")
 
 GEMINI_BRIEF_SCHEMA = {
     "type": "object",
@@ -85,15 +88,37 @@ def generate(snapshot):
     ):
         take("llm:minute", settings.llm_calls_per_minute, 60)
         take("llm:day", settings.llm_calls_per_day, 86400)
-        return _generate(snapshot)
+        try:
+            return _generate(snapshot)
+        except (httpx.TimeoutException, httpx.TransportError, httpx.HTTPStatusError):
+            fallback = _llm_fallback_config(config)
+            if not fallback:
+                raise
+            fallback_snapshot = deepcopy(snapshot)
+            fallback_snapshot.setdefault("metadata", {})["generation"] = fallback
+            take("llm:minute", settings.llm_calls_per_minute, 60)
+            take("llm:day", settings.llm_calls_per_day, 86400)
+            result, model = _generate(fallback_snapshot)
+            snapshot.setdefault("metadata", {})["generation"] = fallback
+            return result, model
+
+
+def _llm_fallback_config(primary):
+    provider = settings.llm_fallback_provider
+    model = settings.llm_fallback_model
+    if provider not in ("gemini", "anthropic") or provider == primary["provider"] or not model:
+        return None
+    api_key = settings.gemini_api_key if provider == "gemini" else settings.anthropic_api_key
+    if not api_key:
+        return None
+    return {"provider": provider, "model": model, "prompt_version": primary["prompt_version"]}
 
 
 def _generate(snapshot):
     config = snapshot.get("metadata", {}).get("generation") or generation_config()
     provider = config["provider"]
     model = config["model"]
-    if config["prompt_version"] != PROMPT_VERSION:
-        raise ValueError("PROMPT_VERSION_UNSUPPORTED")
+    instruction = system_instruction(config["prompt_version"])
     if provider == "demo":
         # Explicit, deterministic preview. This is NOT an LLM result or a trained classifier.
         return {
@@ -118,7 +143,7 @@ def _generate(snapshot):
             raise ValueError("LLM_NOT_CONFIGURED")
         url = f"{settings.gemini_api_base_url.rstrip('/')}/{model}:generateContent"
         payload = {
-            "systemInstruction": {"parts": [{"text": SYSTEM_INSTRUCTION}]},
+            "systemInstruction": {"parts": [{"text": instruction}]},
             "contents": [{"parts": [{"text": json.dumps(snapshot, ensure_ascii=False)}]}],
             "generationConfig": {
                 "maxOutputTokens": settings.llm_max_output_tokens,
@@ -154,7 +179,7 @@ def _generate(snapshot):
     payload = {
         "model": model,
         "max_tokens": settings.llm_max_output_tokens,
-        "system": SYSTEM_INSTRUCTION,
+        "system": instruction,
         "messages": [{"role": "user", "content": json.dumps(snapshot, ensure_ascii=False)}],
         "output_config": {"format": {"type": "json_schema", "schema": schema}},
     }
@@ -192,11 +217,22 @@ def process_job(job_id):
             )
         ).rowcount
         db.commit()
+        claimed_elapsed = time.perf_counter() - start
         if not claimed:
             return
         job = db.get(BriefJob, job_id)
         snapshot = job.snapshot
         model = job.model
+        queued_seconds = max(0, time.time() - job.created)
+        snapshot_elapsed = time.perf_counter() - start
+    if settings.brief_timing_enabled:
+        log.info(
+            "TIMING job=%s T1_claimed=%.3f queue=%.3f",
+            job_id,
+            claimed_elapsed,
+            queued_seconds,
+        )
+        log.info("TIMING job=%s T2_snapshot_ready=%.3f", job_id, snapshot_elapsed)
     try:
         config = snapshot.get("metadata", {}).get("generation")
         if not config or config["provider"] != job.provider or config["model"] != job.model:
@@ -225,6 +261,14 @@ def process_job(job_id):
                 )
             )
         )
+    if settings.brief_timing_enabled:
+        log.info(
+            "TIMING job=%s T3_llm_done=%.3f model=%s error=%s",
+            job_id,
+            time.perf_counter() - start,
+            model,
+            error or "none",
+        )
     with WorkerSession() as db:
         job = db.get(BriefJob, job_id)
         if not job or job.lease != lease:
@@ -249,6 +293,9 @@ def process_job(job_id):
                 else "RETRY"
             )
         )
+        used_provider = (
+            snapshot.get("metadata", {}).get("generation", {}).get("provider", job.provider)
+        )
         db.execute(
             update(BriefJob)
             .where(BriefJob.id == job.id, BriefJob.lease == lease)
@@ -256,9 +303,18 @@ def process_job(job_id):
                 status=status,
                 result=result,
                 error=error,
+                provider=used_provider,
                 model=model,
+                snapshot=snapshot,
                 updated=time.time(),
                 duration_ms=round((time.perf_counter() - start) * 1000, 2),
             )
         )
         db.commit()
+        if settings.brief_timing_enabled:
+            log.info(
+                "TIMING job=%s T4_db_saved=%.3f status=%s",
+                job_id,
+                time.perf_counter() - start,
+                status,
+            )

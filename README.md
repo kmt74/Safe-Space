@@ -295,6 +295,8 @@ API nạp sẵn TF-IDF đã kiểm checksum. Khi MiniLM lỗi, fallback dùng ch
 | `ALLOWED_ORIGINS`, `COOKIE_SECURE`, `REGISTRATION_ENABLED` | Origin frontend, cookie HTTPS và quyền đăng ký |
 | `MODEL_BUNDLE_DIR`, `FALLBACK_MODEL_BUNDLE_DIR` | Đường dẫn bundle trên host Docker; native dùng `MODEL_DIR`, `ML_FALLBACK_MODEL_DIR` |
 | `LLM_PROVIDER` | `demo`, `gemini`, `anthropic`; demo/Vercel Docker hiện dùng Gemini |
+| `LLM_FALLBACK_PROVIDER`, `LLM_FALLBACK_MODEL` | Tùy chọn provider/model dự phòng khác provider chính; cần API key tương ứng. Để trống để tắt. |
+| `BRIEF_TIMING_ENABLED` | Bật log mốc T1–T4 cho đánh giá cục bộ |
 | `BACKEND_ORIGIN` | URL HTTPS backend ở Vercel; không thêm `/api`, không chứa secret |
 
 Nội dung đang thử lại vẫn kín ở `PENDING_ANALYSIS`, chưa tạo ca cho mod. Hết lượt lỗi thì chuyển `UNANALYZED`; lỗi đầu vào/quyền/chính sách không được coi an toàn. Migration `007` lưu lịch/số lượt vào DB; dispatcher phải chạy để phục hồi. Không tự đổi ngưỡng vì dịch vụ lỗi.

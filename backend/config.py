@@ -57,6 +57,9 @@ class Settings(BaseSettings):
     llm_calls_per_day: int = Field(200, ge=1, le=100000)
     llm_max_output_tokens: int = Field(1600, ge=128, le=8192)
     llm_max_input_chars: int = Field(80000, ge=1000, le=200000)
+    brief_timing_enabled: bool = False
+    llm_fallback_provider: str = ""
+    llm_fallback_model: str = ""
 
 
 settings = Settings()

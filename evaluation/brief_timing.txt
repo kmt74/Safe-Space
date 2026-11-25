@@ -1,0 +1,3 @@
+No T1?T4 sample measurements were captured: local API/worker services were not listening during this run.
+Enable BRIEF_TIMING_ENABLED=true in the worker environment and process five jobs.
+TIMING records are emitted by backend.jobs under logger brief.timing; queue age is reported separately from T1?T4.
