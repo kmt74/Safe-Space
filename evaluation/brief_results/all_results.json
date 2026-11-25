@@ -3,100 +3,171 @@
     "id": "s01",
     "model_alias": "model-1",
     "provider": "gemini",
-    "model": "gemini-3.6-flash",
+    "model": "gemini-3.5-flash-lite",
     "valid_json": false,
     "valid_brief": false,
     "error_type": "HTTPStatusError",
-    "latency_s": 1.016
+    "latency_s": 1.601
   },
   {
     "id": "s02",
     "model_alias": "model-1",
     "provider": "gemini",
-    "model": "gemini-3.6-flash",
-    "valid_json": false,
-    "valid_brief": false,
-    "error_type": "HTTPStatusError",
-    "latency_s": 0.796
+    "model": "gemini-3.5-flash-lite",
+    "valid_json": true,
+    "valid_brief": true,
+    "brief": {
+      "summary": "Binh luan chua loi lang xuc pham va mang tinh de doa ca nhan huong ve nguoi khac.",
+      "observed_evidence": [
+        {
+          "quote": "I hope you get what you deserve, coward.",
+          "explanation": "Binh luan goc chua loi chieu huong xuc pham va tan cong ca nhan."
+        }
+      ],
+      "ai_assessment": "Diem doc hai va de doa cao, xac nhan vi pham chinh sach xuc pham va de doa ca nhan.",
+      "matched_policy_clauses": [
+        {
+          "clause_id": "ABUSE-01",
+          "quote": "I hope you get what you deserve, coward.",
+          "explanation": "Cau noi tan cong ca nhan va xuc pham nguoi khac la coward."
+        }
+      ],
+      "suggested_action": "HIDE",
+      "points_to_check": [
+        "Kiem tra lai ngu cảnh cua binh luan",
+        "Xac minh muc do vi pham chinh sach"
+      ]
+    },
+    "output_chars": 672,
+    "output_tokens_estimate": 168,
+    "latency_s": 6.592
   },
   {
     "id": "s03",
     "model_alias": "model-1",
     "provider": "gemini",
-    "model": "gemini-3.6-flash",
+    "model": "gemini-3.5-flash-lite",
     "valid_json": false,
     "valid_brief": false,
     "error_type": "HTTPStatusError",
-    "latency_s": 0.868
+    "latency_s": 1.584
   },
   {
     "id": "s04",
     "model_alias": "model-1",
     "provider": "gemini",
-    "model": "gemini-3.6-flash",
+    "model": "gemini-3.5-flash-lite",
     "valid_json": false,
     "valid_brief": false,
     "error_type": "HTTPStatusError",
-    "latency_s": 0.987
+    "latency_s": 1.541
   },
   {
     "id": "s05",
     "model_alias": "model-1",
     "provider": "gemini",
-    "model": "gemini-3.6-flash",
+    "model": "gemini-3.5-flash-lite",
     "valid_json": false,
     "valid_brief": false,
     "error_type": "HTTPStatusError",
-    "latency_s": 0.763
+    "latency_s": 1.517
   },
   {
     "id": "s06",
     "model_alias": "model-1",
     "provider": "gemini",
-    "model": "gemini-3.6-flash",
+    "model": "gemini-3.5-flash-lite",
     "valid_json": false,
     "valid_brief": false,
     "error_type": "HTTPStatusError",
-    "latency_s": 0.805
+    "latency_s": 5.582
   },
   {
     "id": "s07",
     "model_alias": "model-1",
     "provider": "gemini",
-    "model": "gemini-3.6-flash",
+    "model": "gemini-3.5-flash-lite",
     "valid_json": false,
     "valid_brief": false,
     "error_type": "HTTPStatusError",
-    "latency_s": 0.782
+    "latency_s": 6.635
   },
   {
     "id": "s08",
     "model_alias": "model-1",
     "provider": "gemini",
-    "model": "gemini-3.6-flash",
-    "valid_json": false,
-    "valid_brief": false,
-    "error_type": "HTTPStatusError",
-    "latency_s": 0.861
+    "model": "gemini-3.5-flash-lite",
+    "valid_json": true,
+    "valid_brief": true,
+    "brief": {
+      "summary": "Bình luận chứa ngôn từ lăng mạ cá nhân và phát ngôn mang tính bài xích, nhắm vào nguồn gốc của người khác.",
+      "observed_evidence": [
+        {
+          "quote": "People like you are contemptible.",
+          "explanation": "Bình luận đưa ra lời lăng mạ nhắm trực tiếp vào người khác."
+        },
+        {
+          "quote": "Go back where you came from.",
+          "explanation": "Câu nói mang ý nghĩa bài xích, đuổi người khác về nơi họ xuất phát."
+        }
+      ],
+      "ai_assessment": "Điểm độc hại (toxic: 0.79, insult: 0.74, identity_hate: 0.71) cho thấy nội dung vi phạm nghiêm trọng các quy tắc về lăng mạ cá nhân và phát ngôn thù ghét.",
+      "matched_policy_clauses": [
+        {
+          "clause_id": "ABUSE-01",
+          "quote": "People like you are contemptible.",
+          "explanation": "Nội dung là sự tấn công và lăng mạ cá nhân."
+        },
+        {
+          "clause_id": "HATE-01",
+          "quote": "Go back where you came from.",
+          "explanation": "Nội dung mang tính bài xích dựa trên nguồn gốc."
+        }
+      ],
+      "suggested_action": "HIDE",
+      "points_to_check": [
+        "Xác nhận ngữ cảnh của bình luận để đảm bảo không phải là trích dẫn hay đùa cợt.",
+        "Kiểm tra lại lịch sử vi phạm của tài khoản nếu cần thiết."
+      ]
+    },
+    "output_chars": 1063,
+    "output_tokens_estimate": 266,
+    "latency_s": 5.857
   },
   {
     "id": "s09",
     "model_alias": "model-1",
     "provider": "gemini",
-    "model": "gemini-3.6-flash",
-    "valid_json": false,
-    "valid_brief": false,
-    "error_type": "HTTPStatusError",
-    "latency_s": 0.688
+    "model": "gemini-3.5-flash-lite",
+    "valid_json": true,
+    "valid_brief": true,
+    "brief": {
+      "summary": "Bình luận thể hiện sự bất đồng mạnh mẽ với chính sách nhưng không vi phạm các điều khoản chính sách hiện hành.",
+      "observed_evidence": [
+        {
+          "quote": "I disagree strongly. This policy is harmful.",
+          "explanation": "Bình luận gốc bày tỏ sự phản đối đối với chính sách."
+        }
+      ],
+      "ai_assessment": "Điểm độc hại thấp (toxic: 0.12). Các điểm số độc hại khác đều ở mức thấp và không có vi phạm rõ ràng.",
+      "matched_policy_clauses": [],
+      "suggested_action": "APPROVE",
+      "points_to_check": [
+        "Kiểm tra ngữ cảnh để đảm bảo đây chỉ là sự bất đồng chính sách thông thường không đi kèm lăng mạ hay đe dọa."
+      ]
+    },
+    "output_chars": 594,
+    "output_tokens_estimate": 149,
+    "latency_s": 3.509
   },
   {
     "id": "s10",
     "model_alias": "model-1",
     "provider": "gemini",
-    "model": "gemini-3.6-flash",
+    "model": "gemini-3.5-flash-lite",
     "valid_json": false,
     "valid_brief": false,
     "error_type": "HTTPStatusError",
-    "latency_s": 0.694
+    "latency_s": 1.973
   }
 ]
