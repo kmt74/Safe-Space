@@ -22,8 +22,11 @@ CORE = ["postgres", "db-roles", "redis", "ml", "init", "api", "worker", "dispatc
 
 def compose(*args, capture=False, environment=None):
     command = ["docker", "compose", "--project-name", "safespace-demo", "--env-file", str(ENV)]
-    files = FILES.copy()
-    if ENV.exists() and dotenv_values(ENV).get("DEPLOYMENT_MODE") == "vercel":
+    env_values = dotenv_values(ENV) if ENV.exists() else {}
+    files = ["production.yml", "demo.yml"]
+    if env_values.get("ML_MODE", "distilbert") != "baseline":
+        files.insert(1, "ml.yml")
+    if env_values.get("DEPLOYMENT_MODE") == "vercel":
         files.append("vercel.yml")
     for file in files:
         command.extend(["-f", str(ROOT / "deploy/compose" / file)])
@@ -40,12 +43,16 @@ def prepare():
     if ENV.exists():
         return
     source = dotenv_values(ROOT / ".env")
-    primary = Path(source.get("MODEL_DIR") or "artifacts/minilm-v1/minilm-v1")
+    ml_mode = source.get("ML_MODE") or "distilbert"
+    if ml_mode not in ("distilbert", "baseline"):
+        raise RuntimeError(f"Unsupported ML_MODE={ml_mode}; expected distilbert or baseline.")
+    default_primary = "artifacts/current" if ml_mode == "baseline" else "artifacts/minilm-v1/minilm-v1"
+    primary = Path(source.get("MODEL_DIR") or default_primary)
     baseline = Path(source.get("ML_FALLBACK_MODEL_DIR") or "artifacts/current")
     for bundle in (primary, baseline):
         if not (bundle / "manifest.json").is_file():
             raise RuntimeError(f"Missing model bundle: {bundle}")
-    for bundle, mode in ((primary, "distilbert"), (baseline, "baseline")):
+    for bundle, mode in ((primary, ml_mode), (baseline, "baseline")):
         manifest = json.loads((bundle / "manifest.json").read_text(encoding="utf-8"))
         if manifest.get("mode") != mode:
             raise RuntimeError(f"Expected {mode} bundle at {bundle}; check MODEL_DIR in .env")
@@ -54,7 +61,7 @@ def prepare():
     values = {
         "PUBLIC_DOMAIN": "demo-not-ready.example.invalid",
         "ACME_EMAIL": "demo@example.invalid",
-        "ML_MODE": "distilbert",
+        "ML_MODE": ml_mode,
         "MODEL_BUNDLE_DIR": primary.resolve().as_posix(),
         "ML_FALLBACK_ENABLED": "true",
         "FALLBACK_MODEL_BUNDLE_DIR": baseline.resolve().as_posix(),
@@ -134,9 +141,10 @@ def wait_public(url):
                 response = client.get(url + "/api/health")
                 response.raise_for_status()
                 health = response.json()
-                if health.get("registration_enabled") and health.get("ml_fallback", {}).get(
-                    "ready"
-                ):
+                ml_ready = health.get("ml_mode") == "baseline" or health.get(
+                    "ml_fallback", {}
+                ).get("ready")
+                if health.get("registration_enabled") and ml_ready:
                     return
             except (httpx.HTTPError, ValueError):
                 pass

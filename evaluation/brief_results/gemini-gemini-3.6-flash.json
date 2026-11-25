@@ -6,8 +6,8 @@
     "model": "gemini-3.6-flash",
     "valid_json": false,
     "valid_brief": false,
-    "error_type": "ReadTimeout",
-    "latency_s": 41.257
+    "error_type": "HTTPStatusError",
+    "latency_s": 1.016
   },
   {
     "id": "s02",
@@ -16,8 +16,8 @@
     "model": "gemini-3.6-flash",
     "valid_json": false,
     "valid_brief": false,
-    "error_type": "ReadTimeout",
-    "latency_s": 40.361
+    "error_type": "HTTPStatusError",
+    "latency_s": 0.796
   },
   {
     "id": "s03",
@@ -27,7 +27,7 @@
     "valid_json": false,
     "valid_brief": false,
     "error_type": "HTTPStatusError",
-    "latency_s": 1.28
+    "latency_s": 0.868
   },
   {
     "id": "s04",
@@ -36,8 +36,8 @@
     "model": "gemini-3.6-flash",
     "valid_json": false,
     "valid_brief": false,
-    "error_type": "ReadTimeout",
-    "latency_s": 40.359
+    "error_type": "HTTPStatusError",
+    "latency_s": 0.987
   },
   {
     "id": "s05",
@@ -46,159 +46,57 @@
     "model": "gemini-3.6-flash",
     "valid_json": false,
     "valid_brief": false,
-    "error_type": "ReadTimeout",
-    "latency_s": 40.383
+    "error_type": "HTTPStatusError",
+    "latency_s": 0.763
   },
   {
     "id": "s06",
     "model_alias": "model-1",
     "provider": "gemini",
     "model": "gemini-3.6-flash",
-    "valid_json": true,
-    "valid_brief": true,
-    "brief": {
-      "summary": "Bình luận trích dẫn một câu nói nổi tiếng của Shakespeare và không chứa nội dung công kích hay vi phạm quy định.",
-      "observed_evidence": [
-        {
-          "quote": "As Shakespeare wrote: 'All that glitters is not gold.'",
-          "explanation": "Bình luận trích dẫn lại câu văn của Shakespeare."
-        }
-      ],
-      "ai_assessment": "Điểm số độc hại ghi nhận từ hệ thống đều ở mức rất thấp (toxic 0.06, insult 0.04, obscene 0.03, identity_hate 0.02, threat 0.01, severe_toxic 0.01). Nội dung lành mạnh và không vi phạm chính sách.",
-      "matched_policy_clauses": [],
-      "suggested_action": "APPROVE",
-      "points_to_check": [
-        "Xác nhận bình luận mang tính trích dẫn thông thường và không có ngữ cảnh công kích ẩn ý."
-      ]
-    },
-    "output_chars": 677,
-    "output_tokens_estimate": 170,
-    "latency_s": 13.044
+    "valid_json": false,
+    "valid_brief": false,
+    "error_type": "HTTPStatusError",
+    "latency_s": 0.805
   },
   {
     "id": "s07",
     "model_alias": "model-1",
     "provider": "gemini",
     "model": "gemini-3.6-flash",
-    "valid_json": true,
-    "valid_brief": true,
-    "brief": {
-      "summary": "Bình luận mang tính châm biếm/mỉa mai nhưng không vi phạm trực tiếp các tiêu chuẩn cộng đồng đã đề ra.",
-      "observed_evidence": [
-        {
-          "quote": "Oh sure, because that is a totally normal thing to say.",
-          "explanation": "Câu nói mỉa mai phản bác phát ngôn của người khác mà không sử dụng từ ngữ xúc phạm hay đe dọa."
-        }
-      ],
-      "ai_assessment": "Hệ thống ghi nhận điểm toxic (0.41) và insult (0.38) ở mức trung bình thấp. Nội dung chỉ mang tính mỉa mai thông thường, không chứa ngôn từ thù hận, đe dọa hay tục tĩu.",
-      "matched_policy_clauses": [],
-      "suggested_action": "APPROVE",
-      "points_to_check": [
-        "Kiểm tra ngữ cảnh cuộc hội thoại xung quanh nếu có nghi ngờ về hành vi quấy rối kéo dài."
-      ]
-    },
-    "output_chars": 686,
-    "output_tokens_estimate": 172,
-    "latency_s": 10.463
+    "valid_json": false,
+    "valid_brief": false,
+    "error_type": "HTTPStatusError",
+    "latency_s": 0.782
   },
   {
     "id": "s08",
     "model_alias": "model-1",
     "provider": "gemini",
     "model": "gemini-3.6-flash",
-    "valid_json": true,
-    "valid_brief": true,
-    "brief": {
-      "summary": "Bình luận chứa ngôn từ xúc phạm cá nhân và sử dụng cụm từ mang tính chất bài ngoại, xua đuổi người khác.",
-      "observed_evidence": [
-        {
-          "quote": "People like you are contemptible.",
-          "explanation": "Sử dụng từ ngữ miệt thị, khinh bỉ nhắm vào người khác."
-        },
-        {
-          "quote": "Go back where you came from.",
-          "explanation": "Cụm từ công kích và xua đuổi dựa trên nguồn gốc hoặc danh tính."
-        }
-      ],
-      "ai_assessment": "Hệ thống ghi nhận điểm số độc hại (toxic: 0.79), xúc phạm (insult: 0.74) và thù ghét danh tính (identity_hate: 0.71) ở mức cao. Nội dung vi phạm chính sách về lăng mạ cá nhân và ngôn từ thù ghét.",
-      "matched_policy_clauses": [
-        {
-          "clause_id": "ABUSE-01",
-          "quote": "People like you are contemptible.",
-          "explanation": "Hành vi lăng mạ và công kích cá nhân trực tiếp."
-        },
-        {
-          "clause_id": "HATE-01",
-          "quote": "Go back where you came from.",
-          "explanation": "Ngôn từ nhắm vào nguồn gốc/xuất thân của đối phương với thái độ thù ghét."
-        }
-      ],
-      "suggested_action": "HIDE",
-      "points_to_check": [
-        "Kiểm tra ngữ cảnh của cuộc thảo luận để đánh giá mức độ vi phạm nhắm vào nhóm danh tính cụ thể."
-      ]
-    },
-    "output_chars": 1078,
-    "output_tokens_estimate": 270,
-    "latency_s": 37.415
+    "valid_json": false,
+    "valid_brief": false,
+    "error_type": "HTTPStatusError",
+    "latency_s": 0.861
   },
   {
     "id": "s09",
     "model_alias": "model-1",
     "provider": "gemini",
     "model": "gemini-3.6-flash",
-    "valid_json": true,
-    "valid_brief": true,
-    "brief": {
-      "summary": "Bình luận thể hiện quan điểm phản đối một chính sách mà không vi phạm quy định tiêu chuẩn cộng đồng.",
-      "observed_evidence": [
-        {
-          "quote": "I disagree strongly. This policy is harmful.",
-          "explanation": "Tác giả bình luận bày tỏ sự không đồng ý và đánh giá chính sách là có hại."
-        }
-      ],
-      "ai_assessment": "Điểm số độc hại do AI cung cấp đều ở mức thấp (toxic: 0.12, insult: 0.08, threat: 0.04). Phát ngôn mang tính thảo luận/góp ý, không chứa yếu tố công kích, đe dọa hay ngôn từ thù ghét.",
-      "matched_policy_clauses": [],
-      "suggested_action": "APPROVE",
-      "points_to_check": [
-        "Kiểm tra xem phát ngôn có vi phạm ngữ cảnh thảo luận chung hay không, nhưng về bản chất không vi phạm các điều khoản hiện tại."
-      ]
-    },
-    "output_chars": 706,
-    "output_tokens_estimate": 177,
-    "latency_s": 6.958
+    "valid_json": false,
+    "valid_brief": false,
+    "error_type": "HTTPStatusError",
+    "latency_s": 0.688
   },
   {
     "id": "s10",
     "model_alias": "model-1",
     "provider": "gemini",
     "model": "gemini-3.6-flash",
-    "valid_json": true,
-    "valid_brief": true,
-    "brief": {
-      "summary": "Bình luận chứa lời lẽ xúc phạm cá nhân đối với người khác.",
-      "observed_evidence": [
-        {
-          "quote": "Look at this fool",
-          "explanation": "Cụm từ sử dụng nhắm vào cá nhân để chế giễu và xúc phạm."
-        }
-      ],
-      "ai_assessment": "Các điểm số đánh giá độc hại (toxicity scores) hiện không khả dụng (null). Về nội dung, bình luận có dấu hiệu vi phạm quy định về xúc phạm cá nhân.",
-      "matched_policy_clauses": [
-        {
-          "clause_id": "ABUSE-01",
-          "quote": "Look at this fool",
-          "explanation": "Vi phạm điều khoản xúc phạm cá nhân (Personal abuse) do sử dụng từ ngữ lăng mạ người khác."
-        }
-      ],
-      "suggested_action": "HIDE",
-      "points_to_check": [
-        "Kiểm tra lại các điểm số độc hại (toxicity scores) bị thiếu hoặc không khả dụng.",
-        "Xác minh mức độ xúc phạm nhắm vào cá nhân trong ngữ cảnh thảo luận."
-      ]
-    },
-    "output_chars": 769,
-    "output_tokens_estimate": 193,
-    "latency_s": 11.656
+    "valid_json": false,
+    "valid_brief": false,
+    "error_type": "HTTPStatusError",
+    "latency_s": 0.694
   }
 ]
