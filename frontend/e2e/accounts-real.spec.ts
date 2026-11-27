@@ -117,6 +117,93 @@ test.skip(
   'Use scripts/test_accounts_e2e.py for an isolated API and DB',
 );
 
+for (const outcome of ['UPHELD', 'OVERTURNED']) {
+  test(`content moderation, brief and author notification complete the ${outcome} appeal`, async ({
+    page,
+  }) => {
+    test.setTimeout(90000);
+    const marker = `content-${outcome.toLowerCase()}-${Date.now()}`;
+    const email = marker + '@example.test';
+    const password = 'ContentWorkflow42!';
+    const text = `You are an idiot. Browser workflow ${marker}.`;
+    expect(
+      (
+        await page.request.post('/api/auth/register', {
+          data: { email, name: 'Content Browser', password },
+        })
+      ).status(),
+    ).toBe(201);
+    await page.goto('/');
+    await page.locator('.threads-nav-compose-trigger').click();
+    const compose = page.getByRole('dialog', { name: 'Bài viết mới', exact: true });
+    await compose.getByLabel('Bình luận mới').fill(text);
+    await compose.getByRole('button', { name: 'Đăng', exact: true }).click();
+    await expect(compose).toHaveCount(0);
+    const items = await (await page.request.get('/api/comments/mine')).json();
+    const item = items.find((value: { text: string }) => value.text === text);
+    expect(item.status).toBe('HELD');
+    async function loginAs(email: string, password: string) {
+      await page.request.post('/api/auth/logout');
+      expect(
+        (await page.request.post('/api/auth/login', { data: { email, password } })).status(),
+      ).toBe(200);
+      await page.goto('/');
+    }
+    async function openInQueue() {
+      await page.getByRole('button', { name: 'Kiểm duyệt', exact: true }).click();
+      await page.getByLabel('Tìm case').fill(marker);
+      await page.getByRole('button', { name: 'Mở case', exact: true }).click();
+      await expect(page.getByRole('heading', { name: 'Bình luận gốc', exact: true })).toBeVisible();
+      await expect(page.locator('.threads-brief-summary')).toContainText(
+        'Bản minh họa: đọc bình luận gốc và kiểm tra các điểm được gắn cờ.',
+        { timeout: 20000 },
+      );
+    }
+    await loginAs('moderation-fixture@example.test', 'FixtureModerator42!');
+    await openInQueue();
+    await page.getByLabel('Lý do quyết định').fill(`Confirmed insult for ${marker}.`);
+    await page.getByRole('button', { name: 'Ẩn nội dung', exact: true }).click();
+    await expect(page.getByRole('status')).toContainText('Đã lưu quyết định');
+    await loginAs(email, password);
+    await page.getByRole('button', { name: 'Hoạt động', exact: true }).click();
+    await expect(
+      page.locator('.threads-notification-card').filter({ hasText: marker }),
+    ).toBeVisible();
+    await page.getByRole('button', { name: 'Trang cá nhân', exact: true }).click();
+    const card = page.locator(`[data-post-id="${item.id}"]`);
+    await card.getByRole('button', { name: 'Tùy chọn', exact: true }).click();
+    await card.getByRole('button', { name: 'Khiếu nại quyết định', exact: true }).click();
+    const appeal = page.getByRole('dialog', { name: 'Gửi khiếu nại', exact: true });
+    await appeal
+      .getByLabel('Lý do', { exact: true })
+      .fill('Please review the context of this synthetic browser test.');
+    await appeal.getByRole('button', { name: 'Gửi yêu cầu', exact: true }).click();
+    await expect(appeal).toHaveCount(0);
+    await loginAs('moderation-fixture@example.test', 'FixtureModerator42!');
+    await openInQueue();
+    await page.getByLabel('Lý do quyết định').fill(`Appeal ${outcome} for ${marker}.`);
+    await page
+      .getByRole('button', {
+        name: outcome === 'UPHELD' ? 'Giữ quyết định ẩn' : 'Chấp nhận khiếu nại',
+        exact: true,
+      })
+      .click();
+    await expect(page.getByRole('status')).toContainText('Đã lưu quyết định');
+    await loginAs(email, password);
+    const detail = await (await page.request.get('/api/comments/' + item.id)).json();
+    expect(detail.status).toBe(outcome === 'UPHELD' ? 'HIDDEN' : 'PUBLISHED');
+    expect(
+      detail.decisions.some((decision: { action: string }) => decision.action === outcome),
+    ).toBeTruthy();
+    await page.getByRole('button', { name: 'Hoạt động', exact: true }).click();
+    await expect(
+      page.locator('.threads-notification-card').filter({ hasText: `Appeal ${outcome}` }),
+    ).toBeVisible();
+    const visible = await page.request.get('/api/comments/public/' + item.id);
+    expect(visible.status()).toBe(outcome === 'UPHELD' ? 404 : 200);
+  });
+}
+
 test('register immediately, preserve login after reload, reject wrong password and log in again', async ({
   page,
 }) => {

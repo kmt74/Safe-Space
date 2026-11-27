@@ -30,6 +30,15 @@ Nếu máy đã có `.venv`, `.env.demo`, bundle model và project liên kết �
 
 Lệnh thứ hai rebuild backend, chạy migration/quyền DB, tạo lại tunnel và deploy frontend vào project Vercel đang liên kết. Mở URL được in sau khi hoàn tất. Giữ nguyên `.env.demo` và volume PostgreSQL để tiếp tục dùng tài khoản/bài viết cũ. Sau lần tạo đầu tiên, Docker đọc cấu hình model/key từ `.env.demo`; sửa `.env` không tự cập nhật stack này.
 
+Kiểm tra demo public sau deploy (cần browser Playwright đã cài):
+
+```powershell
+$env:PLAYWRIGHT_CHANNEL='msedge'
+.\.venv\Scripts\python.exe scripts/test_vercel_demo.py --base-url https://thraeds.vercel.app
+```
+
+Smoke này dùng ML/Gemini thật, tạo một tài khoản thử, đăng hai bài, kiểm duyệt và khiếu nại qua UI; tự xóa các bài của tài khoản thử khi kết thúc. Có gọi Gemini và dùng quota của cấu hình hiện có. [Kết quả kiểm thử và lỗi đã sửa ngày 27/11](docs/reports/vercel-demo-2026-11-27.md).
+
 Muốn thử riêng trên máy, dùng phần 1–2 bên dưới. Cách native mặc định dùng SQLite riêng, nên tài khoản và bài viết có thể khác bản PostgreSQL/Vercel. Không chạy đồng thời hai dịch vụ cùng chiếm cổng 8000, 8001 hoặc 5173.
 
 ## Chọn cách chạy

@@ -25,6 +25,8 @@ Web: http://localhost:8080. API: http://localhost:8000/docs. Stack PostgreSQL lo
 
 ## Kiểm thử
 
+PostgreSQL race override dùng `!override` cho cổng host, cần Docker Compose 2.24.4 trở lên. Nhờ đó stack race không kế thừa cổng của stack SQLite integration khi hai bộ chạy cùng lúc.
+
 ```powershell
 .\scripts\test-integration.ps1
 .\scripts\test-pg-races.ps1

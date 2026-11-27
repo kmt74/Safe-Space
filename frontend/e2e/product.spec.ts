@@ -38,6 +38,108 @@ async function mockApp(page: Page, moderator: boolean | 'admin' = false) {
   });
 }
 
+test('queue keeps the latest search when an older response arrives last', async ({ page }) => {
+  await mockApp(page, true);
+  let releaseOld!: () => void;
+  let oldStarted!: () => void;
+  const oldGate = new Promise<void>((resolve) => {
+    releaseOld = resolve;
+  });
+  const oldRequest = new Promise<void>((resolve) => {
+    oldStarted = resolve;
+  });
+  await page.route('**/api/cases?**', async (route) => {
+    const query = new URL(route.request().url()).searchParams.get('q');
+    if (query === 'older') {
+      oldStarted();
+      await oldGate;
+    }
+    await route.fulfill({
+      json: query
+        ? [
+            {
+              id: 'case-' + query,
+              comment: { ...oldComment, text: 'Search result ' + query },
+              status: 'OPEN',
+              kind: 'review',
+              priority: 2,
+              created: 1,
+            },
+          ]
+        : [],
+    });
+  });
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Kiểm duyệt', exact: true }).click();
+  const search = page.getByLabel('Tìm case');
+  await search.fill('older');
+  await oldRequest;
+  await search.fill('newer');
+  await expect(page.getByText('Search result newer', { exact: true })).toBeVisible();
+  const oldResponse = page
+    .waitForResponse((response) => new URL(response.url()).searchParams.get('q') === 'older')
+    .catch(() => null);
+  releaseOld();
+  // Allow the deliberately delayed response to finish, including ignored/aborted requests.
+  await Promise.race([oldResponse, page.waitForTimeout(400)]);
+  await expect(search).toHaveValue('newer');
+  await expect(page.getByText('Search result newer', { exact: true })).toBeVisible();
+  await expect(page.getByText('Search result older', { exact: true })).toHaveCount(0);
+});
+
+test('switching back to the feed fetches it once without loading inactive collections', async ({
+  page,
+}) => {
+  await mockApp(page, true);
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Kiểm duyệt', exact: true }).click();
+  await expect(page.getByLabel('Tìm case')).toBeVisible();
+  await page.waitForTimeout(450);
+  const paths: string[] = [];
+  page.on('request', (request) => paths.push(new URL(request.url()).pathname));
+  await page.getByRole('button', { name: 'Dành cho bạn', exact: true }).click();
+  await expect
+    .poll(() => paths.filter((path) => path === '/api/comments').length)
+    .toBeGreaterThan(0);
+  await page.waitForTimeout(450);
+  expect(paths.filter((path) => path === '/api/comments')).toHaveLength(1);
+  expect(
+    paths.filter((path) =>
+      [
+        '/api/cases',
+        '/api/comments/mine',
+        '/api/comments/saved',
+        '/api/comments/favorites',
+        '/api/comments/reposts',
+      ].includes(path),
+    ),
+  ).toHaveLength(0);
+});
+
+test('compose dialog traps keyboard focus, closes with Escape and returns to its opener', async ({
+  page,
+}) => {
+  await mockApp(page);
+  await page.goto('/');
+  const opener = page.locator('.threads-nav-compose-trigger');
+  await opener.click();
+  const dialog = page.getByRole('dialog', { name: 'Bài viết mới', exact: true });
+  await expect(dialog.getByLabel('Bình luận mới')).toBeFocused();
+  await dialog.getByLabel('Bình luận mới').fill('A thoughtful contribution.');
+  await dialog.getByRole('button', { name: 'Đăng', exact: true }).focus();
+  await page.keyboard.press('Tab');
+  expect(await dialog.evaluate((element) => element.contains(document.activeElement))).toBeTruthy();
+  await dialog.getByRole('button', { name: 'Hủy', exact: true }).focus();
+  await page.keyboard.press('Shift+Tab');
+  expect(await dialog.evaluate((element) => element.contains(document.activeElement))).toBeTruthy();
+  await dialog.focus();
+  await page.keyboard.press('Shift+Tab');
+  expect(await dialog.evaluate((element) => element.contains(document.activeElement))).toBeTruthy();
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  await expect(opener).toBeFocused();
+});
+
 test('shows the endpoint and HTTP status for a plain-text gateway error', async ({ page }) => {
   await mockApp(page);
   await page.route('**/api/account/moderation', (route) =>
@@ -395,4 +497,96 @@ test('queue search sits above filters and time sorting preserves filters and res
   await expect(time).toBeVisible();
   await page.locator('.threads-queue-header').scrollIntoViewIfNeeded();
   await page.screenshot({ path: '../logs/queue-mobile.png', animations: 'disabled' });
+});
+
+test('feed and search reach results after the first 50 and a new query resets the search page', async ({
+  page,
+}) => {
+  await mockApp(page);
+  await page.route('**/api/comments?**', async (route) => {
+    const params = new URL(route.request().url()).searchParams;
+    const offset = Number(params.get('offset') || 0);
+    const kind = params.has('q') ? 'Search' : 'Feed';
+    await route.fulfill({
+      json: Array.from({ length: offset ? 1 : 50 }, (_, i) => ({
+        ...oldComment,
+        id: kind + (offset + i),
+        feed_key: kind + (offset + i),
+        status: 'PUBLISHED',
+        text: `${kind} item ${offset + i}`,
+      })),
+    });
+  });
+  await page.route('**/api/comments', (route) =>
+    route.fulfill({
+      json: Array.from({ length: 50 }, (_, i) => ({
+        ...oldComment,
+        id: 'Feed' + i,
+        feed_key: 'Feed' + i,
+        status: 'PUBLISHED',
+        text: `Feed item ${i}`,
+      })),
+    }),
+  );
+  await page.goto('/');
+  await expect(page.getByText('Feed item 49', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Trang sau', exact: true }).click();
+  await expect(page.getByText('Feed item 50', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Tìm kiếm', exact: true }).click();
+  await page.getByLabel('Tìm kiếm bài viết').fill('release');
+  await expect(page.getByText('Search item 49', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Trang sau', exact: true }).click();
+  await expect(page.getByText('Search item 50', { exact: true })).toBeVisible();
+  await page.getByLabel('Tìm kiếm bài viết').fill('another release');
+  await expect(page.getByText('Search item 0', { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Trang trước', exact: true })).toBeDisabled();
+});
+
+test('a delayed private collection cannot appear after logout and another account logs in', async ({
+  page,
+}) => {
+  await mockApp(page);
+  let secondUser = false;
+  let started!: () => void;
+  let release!: () => void;
+  const firstRequest = new Promise<void>((resolve) => {
+    started = resolve;
+  });
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route('**/api/auth/logout', (route) => route.fulfill({ json: { ok: true } }));
+  await page.route('**/api/auth/login', (route) => {
+    secondUser = true;
+    return route.fulfill({ json: { ...author, id: 'author-2', name: 'Second Author' } });
+  });
+  await page.route('**/api/comments/mine?**', async (route) => {
+    const wasSecond = secondUser;
+    if (!wasSecond) {
+      started();
+      await gate;
+    }
+    await route.fulfill({
+      json: [
+        {
+          ...oldComment,
+          id: wasSecond ? 'private-2' : 'private-1',
+          author_id: wasSecond ? 'author-2' : author.id,
+          text: wasSecond ? 'Second private collection' : 'First private collection',
+        },
+      ],
+    });
+  });
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Trang cá nhân', exact: true }).click();
+  await firstRequest;
+  await page.getByRole('button', { name: 'Đăng xuất', exact: true }).click();
+  await page.getByLabel('Email', { exact: true }).fill('second@example.test');
+  await page.getByLabel('Mật khẩu', { exact: true }).fill('SecondPassword42!');
+  await page.getByRole('button', { name: 'Đăng nhập', exact: true }).click();
+  await expect(page.getByText('Second private collection', { exact: true })).toBeVisible();
+  release();
+  await page.waitForTimeout(400);
+  await expect(page.getByText('First private collection', { exact: true })).toHaveCount(0);
+  await expect(page.getByText('Second private collection', { exact: true })).toBeVisible();
 });

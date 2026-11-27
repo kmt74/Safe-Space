@@ -63,6 +63,13 @@ def main():
             check=True,
         )
         configuration = json.loads(result.stdout)
+        if name == "pg-races":
+            for service, port in (("api", "18010"), ("ml-proxy", "19011"), ("llm-mock", "19012")):
+                published = configuration["services"][service].get("ports", [])
+                if len(published) != 1 or str(published[0]["published"]) != port:
+                    raise ValueError(
+                        f"pg-races/{service}: inherited integration ports must be replaced"
+                    )
         for service, spec in configuration["services"].items():
             if "build" in spec:
                 context = Path(spec["build"]["context"])

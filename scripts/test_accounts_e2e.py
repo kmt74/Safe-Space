@@ -82,7 +82,9 @@ def main():
             "DATABASE_URL": "sqlite:///" + (Path(directory) / "accounts.db").as_posix(),
             "WORKER_DATABASE_URL": "",
             "ML_MODE": "demo",
+            "ML_FALLBACK_ENABLED": "false",
             "LLM_PROVIDER": "demo",
+            "JOB_MODE": "local",
             "DEMO_SEED": "false",
             "APP_ENV": "development",
             "COOKIE_SECURE": "false",
@@ -103,6 +105,7 @@ def main():
         with (
             (logs / "api.log").open("w", encoding="utf-8") as api_log,
             (logs / "vite.log").open("w", encoding="utf-8") as vite_log,
+            (logs / "dispatcher.log").open("w", encoding="utf-8") as dispatcher_log,
         ):
             try:
                 processes.append(
@@ -125,6 +128,15 @@ def main():
                 )
                 wait_ready("http://127.0.0.1:18100/api/health", processes)
                 wait_ready(env["TEST_BASE_URL"], processes)
+                processes.append(
+                    subprocess.Popen(
+                        [sys.executable, "-m", "backend.dispatcher"],
+                        cwd=ROOT,
+                        env=env,
+                        stdout=dispatcher_log,
+                        stderr=dispatcher_log,
+                    )
+                )
                 result = subprocess.run(
                     npm_command("exec", "playwright", "--", "test", "e2e/accounts-real.spec.ts"),
                     cwd=ROOT / "frontend",

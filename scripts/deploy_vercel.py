@@ -28,6 +28,17 @@ def vercel(*args, environment=None):
     ]
     result = subprocess.run(command, cwd=FRONTEND, env=environment, capture_output=True, text=True)
     if result.returncode:
+        try:
+            payload = json.loads(result.stdout)
+            blocked = payload.get("deployment", {}).get("blocked", {}).get("blockCode")
+        except (ValueError, AttributeError):
+            blocked = None
+        if blocked == "TEAM_ACCESS_REQUIRED":
+            raise RuntimeError(
+                "Vercel rejected the commit author (TEAM_ACCESS_REQUIRED). "
+                "Commit your changes with your verified Git identity and ensure it has project "
+                "access. See https://vercel.com/docs/deployments/troubleshoot-project-collaboration"
+            )
         # CLI output can contain account credentials; keep it out of deployment logs.
         raise RuntimeError("Vercel command failed. Check `npx vercel whoami` and the project link.")
     return result.stdout

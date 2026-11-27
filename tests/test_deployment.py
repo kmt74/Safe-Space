@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 from dotenv import dotenv_values
 
-from scripts import demo
+from scripts import demo, deploy_vercel
 from scripts.deploy_vercel import validate_upload
 
 
@@ -80,6 +80,24 @@ def test_upload_guard_rejects_private_files_with_both_path_separators():
     ):
         with pytest.raises(RuntimeError, match="Private or generated"):
             validate_upload({"files": [{"path": path}]})
+
+
+@pytest.mark.parametrize("blocked", [True, False])
+def test_vercel_failure_explains_author_access_without_echoing_cli_secrets(monkeypatch, blocked):
+    payload = (
+        {"deployment": {"blocked": {"blockCode": "TEAM_ACCESS_REQUIRED"}}}
+        if blocked
+        else {"message": "private-token-value"}
+    )
+    result = subprocess.CompletedProcess([], 1, json.dumps(payload), "private-token-value")
+    monkeypatch.setattr(deploy_vercel.shutil, "which", lambda name: "npx")
+    monkeypatch.setattr(deploy_vercel.subprocess, "run", lambda *args, **kwargs: result)
+    with pytest.raises(RuntimeError) as error:
+        deploy_vercel.vercel("deploy", "--json")
+    assert "private-token-value" not in str(error.value)
+    if blocked:
+        assert "TEAM_ACCESS_REQUIRED" in str(error.value)
+        assert "verified Git identity" in str(error.value)
 
 
 def test_vercel_proxy_keeps_api_path_and_rejects_invalid_backend_origins():

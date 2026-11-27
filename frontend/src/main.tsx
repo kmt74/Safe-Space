@@ -41,6 +41,7 @@ import { AuthScreen } from './accounts';
 import { BrandMark } from './brand';
 import { decisionPresets, type DecisionAction } from './moderation';
 import { AccountHistory, RestrictionNotice, SpamWorkspace } from './spam';
+import { useDialog } from './useDialog';
 
 type Item = Record<string, any>;
 
@@ -49,10 +50,12 @@ async function api(
   method = 'GET',
   body?: unknown,
   headers: Record<string, string> = {},
+  signal?: AbortSignal,
 ) {
   const r = await fetch('/api' + path, {
     method,
     credentials: 'include',
+    signal,
     headers: { 'Content-Type': 'application/json', ...headers },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
@@ -681,6 +684,7 @@ function App() {
   const [ready, setReady] = useState(false);
   const [health, setHealth] = useState<Item>({});
   const [tab, setTab] = useState('community');
+  const [refreshVersion, setRefreshVersion] = useState(0);
   const [error, setError] = useState('');
   const [toast, setToast] = useState('');
   const [busy, setBusy] = useState(false);
@@ -728,6 +732,15 @@ function App() {
 
   const [composeModalOpen, setComposeModalOpen] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const composePanel = useRef<HTMLDivElement>(null);
+  const composeOpener = useRef<HTMLElement | null>(null);
+  const reasonPanel = useRef<HTMLFormElement>(null);
+  useDialog(composeModalOpen, composePanel, () => setComposeModalOpen(false), busy, composeOpener);
+  useDialog(Boolean(modal), reasonPanel, () => setModal(null), busy);
+  function openComposer() {
+    composeOpener.current = document.activeElement as HTMLElement | null;
+    setComposeModalOpen(true);
+  }
   const pendingSubmission = useRef<{ user: string; text: string; key: string } | null>(null);
   const submitting = useRef(false);
   const page = (key: string) => pages[key] || 0;
@@ -771,42 +784,97 @@ function App() {
     }
   }, [toast]);
 
+  const refreshScope = JSON.stringify([
+    user?.id,
+    user?.role,
+    tab,
+    refreshVersion,
+    pages,
+    queueType,
+    queueSort,
+    search,
+    priority,
+    mineQuery,
+    mineStatus,
+    auditQuery,
+    auditActor,
+    auditEvent,
+    exploreQuery,
+    ownDetail?.id,
+  ]);
+  const currentRefreshScope = useRef(refreshScope);
+  currentRefreshScope.current = refreshScope;
+  const refreshRequest = useRef<{ sequence: number; controller?: AbortController }>({
+    sequence: 0,
+  });
+
   async function refresh(deletedId?: string) {
-    const tasks = [
-      api('/comments').then(setFeed),
-      api('/policy').then((p) => {
-        setPolicy(p);
-        setPolicyText(JSON.stringify(p.clauses, null, 2));
-      }),
+    // A mutation started in an old view/session must not restart that view's queries.
+    if (!user || currentRefreshScope.current !== refreshScope) return;
+    refreshRequest.current.controller?.abort();
+    const controller = new AbortController();
+    const sequence = refreshRequest.current.sequence + 1;
+    refreshRequest.current = { sequence, controller };
+    const active = () =>
+      !controller.signal.aborted &&
+      refreshRequest.current.sequence === sequence &&
+      currentRefreshScope.current === refreshScope;
+    const load = (path: string, apply: (data: any) => void) =>
+      api(path, 'GET', undefined, {}, controller.signal).then((data) => {
+        if (active()) apply(data);
+      });
+    const tasks: Promise<void>[] = [
+      load('/notifications?' + pageQuery('notifications'), setNotifications),
+      load('/account/moderation', setAccountModeration),
     ];
-    if (user)
+    if (tab === 'community')
       tasks.push(
-        api(
+        load('/comments' + (page('community') ? '?offset=' + page('community') * 50 : ''), setFeed),
+      );
+    if (tab === 'policy')
+      tasks.push(
+        load('/policy', (p) => {
+          setPolicy(p);
+          setPolicyText(JSON.stringify(p.clauses, null, 2));
+        }),
+      );
+    if (tab === 'mine')
+      tasks.push(
+        load(
           '/comments/mine?include_reposts=true&' +
             pageQuery('mine') +
             '&status=' +
             encodeURIComponent(mineStatus) +
             '&q=' +
             encodeURIComponent(mineQuery),
-        ).then(setMine),
-        api('/comments/favorites?' + pageQuery('favorites')).then(setFavorites),
-        api('/comments/saved?' + pageQuery('saved')).then(setSaved),
-        api('/comments/reposts?' + pageQuery('reposts')).then(setReposts),
-        api('/notifications?' + pageQuery('notifications')).then(setNotifications),
-        api('/account/moderation').then(setAccountModeration),
+          setMine,
+        ),
       );
+    if (tab === 'favorites')
+      tasks.push(load('/comments/favorites?' + pageQuery('favorites'), setFavorites));
+    if (tab === 'saved') tasks.push(load('/comments/saved?' + pageQuery('saved'), setSaved));
+    if (tab === 'reposts')
+      tasks.push(load('/comments/reposts?' + pageQuery('reposts'), setReposts));
     if (tab === 'search')
-      tasks.push(api('/comments?q=' + encodeURIComponent(exploreQuery)).then(setExplore));
+      tasks.push(
+        load(
+          '/comments?q=' + encodeURIComponent(exploreQuery) + '&offset=' + page('search') * 50,
+          setExplore,
+        ),
+      );
     if (user && ownDetail && ownDetail.id !== deletedId)
-      tasks.push(api('/comments/' + ownDetail.id).then(setOwnDetail));
+      tasks.push(load('/comments/' + ownDetail.id, setOwnDetail));
     if (canReview)
       tasks.push(
-        api('/stats').then(setStats),
-        api('/moderation/spam-summary').then((value) => {
+        load('/stats', setStats),
+        load('/moderation/spam-summary', (value) => {
           setSpamPending(value.open_alerts);
           setAccountAppealsPending(value.pending_appeals);
         }),
-        api(
+      );
+    if (canReview && tab === 'review')
+      tasks.push(
+        load(
           '/cases?status=' +
             queueType +
             '&' +
@@ -816,11 +884,12 @@ function App() {
             '&sort=' +
             queueSort +
             (priority ? '&priority=' + priority : ''),
-        ).then(setCases),
+          setCases,
+        ),
       );
-    if (user?.role === 'admin')
+    if (user?.role === 'admin' && tab === 'audit')
       tasks.push(
-        api(
+        load(
           '/audit?' +
             pageQuery('audit') +
             '&q=' +
@@ -829,35 +898,24 @@ function App() {
             encodeURIComponent(auditActor) +
             '&event=' +
             encodeURIComponent(auditEvent),
-        ).then(setAudit),
+          setAudit,
+        ),
       );
 
     const results = await Promise.allSettled(tasks);
     const failed = results.find((r) => r.status === 'rejected');
-    if (failed?.status === 'rejected') setError(failed.reason.message);
+    if (active() && failed?.status === 'rejected') setError(failed.reason.message);
   }
 
   useEffect(() => {
     const timer = setTimeout(() => {
-      if (ready) void refresh();
+      if (ready && user) void refresh();
     }, 200);
-    return () => clearTimeout(timer);
-  }, [
-    ready,
-    user?.id,
-    queueType,
-    queueSort,
-    pages,
-    search,
-    priority,
-    mineQuery,
-    mineStatus,
-    auditQuery,
-    auditActor,
-    auditEvent,
-    exploreQuery,
-    tab,
-  ]);
+    return () => {
+      clearTimeout(timer);
+      refreshRequest.current.controller?.abort();
+    };
+  }, [ready, refreshScope]);
 
   useEffect(() => {
     setOwnDetail(null);
@@ -866,6 +924,12 @@ function App() {
     setSaved([]);
     setReposts([]);
     setMine([]);
+    setNotifications([]);
+    setAudit([]);
+    setStats({});
+    setPolicy(null);
+    setFeed([]);
+    setExplore([]);
     setPages({});
     pendingSubmission.current = null;
     setAccountModeration(null);
@@ -966,7 +1030,7 @@ function App() {
     setOwnDetail(null);
     setError('');
     setMenu(false);
-    void refresh();
+    setRefreshVersion((value) => value + 1);
   }
 
   async function openCase(c: Item) {
@@ -1242,7 +1306,7 @@ function App() {
           {/* Direct Create Post Button in Nav */}
           <button
             className="threads-nav-compose-trigger"
-            onClick={() => setComposeModalOpen(true)}
+            onClick={openComposer}
             title="Tạo bài viết mới"
           >
             <Plus size={20} strokeWidth={2.5} />
@@ -1335,11 +1399,11 @@ function App() {
                   {/* Quick Composer Bar ("What's new?" / Cố định trên đầu khung) */}
                   <div
                     className="threads-quick-composer-bar"
-                    onClick={() => setComposeModalOpen(true)}
+                    onClick={openComposer}
                     role="button"
                     tabIndex={0}
                     onKeyDown={(e) => {
-                      if (e.key === 'Enter' || e.key === ' ') setComposeModalOpen(true);
+                      if (e.key === 'Enter' || e.key === ' ') openComposer();
                     }}
                   >
                     <div className="threads-avatar">{user.name[0].toUpperCase()}</div>
@@ -1349,7 +1413,7 @@ function App() {
                       type="button"
                       onClick={(e) => {
                         e.stopPropagation();
-                        setComposeModalOpen(true);
+                        openComposer();
                       }}
                     >
                       Đăng
@@ -1379,6 +1443,14 @@ function App() {
                       </div>
                     )}
                   </div>
+                  {(feed.length >= 50 || page('community') > 0) && (
+                    <Pager
+                      page={page('community')}
+                      count={feed.length}
+                      busy={busy}
+                      change={(value) => changePage('community', value)}
+                    />
+                  )}
                 </div>
               </div>
             )}
@@ -1522,7 +1594,10 @@ function App() {
                     aria-label="Tìm kiếm bài viết"
                     placeholder="Tìm kiếm bài viết…"
                     value={exploreQuery}
-                    onChange={(e) => setExploreQuery(e.target.value)}
+                    onChange={(e) => {
+                      setExploreQuery(e.target.value);
+                      changePage('search', 0);
+                    }}
                   />
                 </label>
                 <div className="threads-feed-frame">
@@ -1547,6 +1622,14 @@ function App() {
                       </div>
                     )}
                   </div>
+                  {(explore.length >= 50 || page('search') > 0) && (
+                    <Pager
+                      page={page('search')}
+                      count={explore.length}
+                      busy={busy}
+                      change={(value) => changePage('search', value)}
+                    />
+                  )}
                 </div>
               </div>
             )}
@@ -2460,28 +2543,35 @@ function App() {
         />
       )}
       {composeModalOpen && (
-        <div className="threads-modal-overlay" onClick={() => setComposeModalOpen(false)}>
+        <div className="threads-modal-overlay" onClick={() => !busy && setComposeModalOpen(false)}>
           <div
             className="threads-compose-modal"
             onClick={(e) => e.stopPropagation()}
             role="dialog"
             aria-modal="true"
+            aria-labelledby="compose-title"
+            ref={composePanel}
+            tabIndex={-1}
           >
             {/* Modal Header */}
             <div className="threads-compose-header">
               <button
                 type="button"
                 className="threads-modal-cancel-btn"
+                disabled={busy}
                 onClick={() => setComposeModalOpen(false)}
               >
                 Hủy
               </button>
-              <h3 className="threads-compose-title">Bài viết mới</h3>
+              <h3 id="compose-title" className="threads-compose-title">
+                Bài viết mới
+              </h3>
               <button
                 type="button"
                 className="icon-btn threads-compose-close-btn"
                 onClick={() => setComposeModalOpen(false)}
                 aria-label="Đóng"
+                disabled={busy}
               >
                 <X size={20} />
               </button>
@@ -2563,9 +2653,14 @@ function App() {
 
       {/* 5. REPORT / APPEAL MODAL */}
       {modal && ['report', 'appeal'].includes(modal.type) && (
-        <div className="threads-modal-overlay" onClick={() => setModal(null)}>
+        <div className="threads-modal-overlay" onClick={() => !busy && setModal(null)}>
           <form
             className="threads-simple-dialog"
+            ref={reasonPanel}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="reason-title"
+            tabIndex={-1}
             onClick={(e) => e.stopPropagation()}
             onSubmit={(e) => {
               e.preventDefault();
@@ -2581,11 +2676,14 @@ function App() {
             }}
           >
             <div className="threads-dialog-header">
-              <h2>{modal.type === 'appeal' ? 'Gửi khiếu nại' : 'Báo cáo bình luận'}</h2>
+              <h2 id="reason-title">
+                {modal.type === 'appeal' ? 'Gửi khiếu nại' : 'Báo cáo bình luận'}
+              </h2>
               <button
                 type="button"
                 className="icon-btn push"
                 aria-label="Đóng"
+                disabled={busy}
                 onClick={() => setModal(null)}
               >
                 <X size={20} />
