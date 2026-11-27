@@ -61,3 +61,9 @@ $env:PLAYWRIGHT_CHANNEL='msedge'
 4. Gỡ cấm sớm và xử lý khiếu nại trong hồ sơ tài khoản/hàng đợi như trước. Cấm tài khoản giới hạn đăng bài/phản hồi; ẩn nội dung là thao tác riêng.
 
 Các khoảng trống chất lượng AI, load/soak và vận hành dài hạn giữ theo [báo cáo demo trước](vercel-demo-2026-11-27.md); thay đổi này không chứng nhận các mục đó.
+
+## Theo dõi CI sau push
+
+Đã push `kmt` và merge fast-forward vào `main` tại `29372c6`. Workflow GitHub Actions chạy Linux phát hiện một assertion inventory API chưa cập nhật: test kỳ vọng 45 operation nhưng endpoint kiểm duyệt trực tiếp làm tổng tăng thành 46. Lượt CI này có 215 passed, 11 skipped, 281 deselected và đúng một failure; job images đạt, các bước browser phía sau pytest chưa chạy.
+
+Cập nhật inventory thành 46 và bổ sung endpoint `POST /api/comments/{comment_id}/moderate` vào bảng kiểm schema cụ thể, yêu cầu HTTP 200 trả `CaseResponse`. Giữ nguyên kiểm tra schema cho toàn bộ endpoint và toàn bộ các bước CI; không bỏ qua test lỗi. Thay đổi này chỉ sửa kiểm tra hợp đồng API, không thay runtime demo.

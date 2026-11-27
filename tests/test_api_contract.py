@@ -24,7 +24,7 @@ def test_every_api_success_has_a_json_schema(client):
                     method,
                     path,
                 )
-    assert operations == 45
+    assert operations == 46
 
 
 @pytest.mark.parametrize(
@@ -35,6 +35,7 @@ def test_every_api_success_has_a_json_schema(client):
         ("get", "/api/auth/me", "200", "UserResponse", False),
         ("get", "/api/comments", "200", "FeedItem", True),
         ("post", "/api/comments", "201", "CommentDetail", False),
+        ("post", "/api/comments/{comment_id}/moderate", "200", "CaseResponse", False),
         ("get", "/api/policy", "200", "ActivePolicyResponse", False),
         ("post", "/api/policy", "200", "PolicyResponse", False),
         ("get", "/api/cases", "200", "CaseResponse", True),
