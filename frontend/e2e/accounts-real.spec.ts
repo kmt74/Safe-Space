@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test';
 
 test.beforeEach(async ({ request }) => {
-  expect((await request.post('/__test__/reset-rate-limits')).status()).toBe(200);
+  expect((await request.post('/api/__test__/reset-rate-limits')).status()).toBe(200);
 });
 
 test('moderator hides a published reply and bans its author directly without an ML alert', async ({

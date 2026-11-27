@@ -86,7 +86,7 @@ def main():
         db.commit()
     from backend.api import app, limits
 
-    @app.post("/__test__/reset-rate-limits", include_in_schema=False)
+    @app.post("/api/__test__/reset-rate-limits", include_in_schema=False)
     async def reset_browser_rate_limits():
         # Each browser case represents a fresh visitor; keep production caps intact.
         limits.clear()
