@@ -708,6 +708,31 @@ def decide(case_id: str, data: Decide, u=Depends(moderator), db=Depends(get_db))
     return case_view(db, case)
 
 
+@app.post("/api/comments/{comment_id}/moderate", response_model=CaseResponse)
+def hide_from_post(comment_id: str, data: Reason, u=Depends(moderator), db=Depends(get_db)):
+    # Match the case -> comment lock order used by decisions and owner deletion.
+    db.scalar(select(ReviewCase).where(ReviewCase.comment_id == comment_id).with_for_update())
+    c = db.get(Comment, comment_id)
+    if not c:
+        raise HTTPException(404, "Không tìm thấy nội dung.")
+    if c.author_id == u.id:
+        raise HTTPException(403, "Hãy dùng thao tác xóa cho nội dung của chính bạn.")
+    changed = db.execute(
+        update(Comment)
+        .where(Comment.id == c.id, Comment.status == "PUBLISHED")
+        .values(status="HELD")
+    ).rowcount
+    if not changed:
+        db.rollback()
+        raise HTTPException(409, "Nội dung đã thay đổi hoặc không còn hiển thị. Hãy tải lại.")
+    case = ensure_case(db, c, "MODERATOR_DIRECT", 2)
+    db.flush()
+    # No ML inference or LLM job is required for a human moderation decision.
+    return decide(
+        case.id, Decide(action="HIDE", reason=data.reason, expected_version=case.version), u, db
+    )
+
+
 @app.get("/api/policy", response_model=ActivePolicyResponse)
 def policy(db=Depends(get_db)):
     p = active_policy(db)

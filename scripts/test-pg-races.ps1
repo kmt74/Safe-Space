@@ -1,3 +1,5 @@
+param([string]$TestFilter = '')
+
 $ErrorActionPreference = 'Stop'
 Set-Location -LiteralPath (Split-Path -Parent $PSScriptRoot)
 
@@ -52,8 +54,10 @@ try {
     )
     $logWriter = [System.IO.File]::AppendText($logPath)
     try {
-        & $python -m pytest --confcutdir=tests/integration `
-            tests/integration/test_pg_races.py -m integration -v -rA 2>&1 |
+        $pytestArgs = @('-m', 'pytest', '--confcutdir=tests/integration',
+            'tests/integration/test_pg_races.py', '-m', 'integration', '-v', '-rA')
+        if ($TestFilter) { $pytestArgs += @('-k', $TestFilter) }
+        & $python @pytestArgs 2>&1 |
             ForEach-Object {
                 $line = $_.ToString()
                 [Console]::WriteLine($line)

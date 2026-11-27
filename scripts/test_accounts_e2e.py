@@ -4,6 +4,7 @@ Requires frontend npm ci and an installed Playwright browser. All processes and
 temporary DBs belong to this runner; existing local application services stay intact.
 """
 
+import argparse
 import os
 import shutil
 import socket
@@ -65,11 +66,15 @@ def stop(process):
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--grep", help="Run only browser tests matching this Playwright pattern")
+    args = parser.parse_args()
     for port in (18100, 15173):
         with socket.socket() as sock:
             sock.bind(("127.0.0.1", port))  # Fail rather than touch another listener.
     npm = shutil.which("npm.cmd" if os.name == "nt" else "npm")
-    if not npm:
+    node = shutil.which("node")
+    if not npm or not node:
         raise RuntimeError("Node/npm is required")
     logs = ROOT / "logs/evaluation/accounts-e2e"
     logs.mkdir(parents=True, exist_ok=True)
@@ -138,7 +143,13 @@ def main():
                     )
                 )
                 result = subprocess.run(
-                    npm_command("exec", "playwright", "--", "test", "e2e/accounts-real.spec.ts"),
+                    [
+                        node,
+                        str(ROOT / "frontend/node_modules/@playwright/test/cli.js"),
+                        "test",
+                        "e2e/accounts-real.spec.ts",
+                        *(["--grep", args.grep] if args.grep else []),
+                    ],
                     cwd=ROOT / "frontend",
                     env=env,
                 )

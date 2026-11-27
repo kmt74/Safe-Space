@@ -8,10 +8,12 @@ function SpamDialog({
   children,
   busy,
   onClose,
+  title = 'Kiểm duyệt spam',
 }: {
   children: React.ReactNode;
   busy: boolean;
   onClose: () => void;
+  title?: string;
 }) {
   const panel = useRef<HTMLElement>(null);
   const latest = useRef({ busy, onClose });
@@ -74,10 +76,10 @@ function SpamDialog({
         onClick={(event) => event.stopPropagation()}
       >
         <header className="spam-dialog-header">
-          <h2 id={titleId}>Kiểm duyệt spam</h2>
+          <h2 id={titleId}>{title}</h2>
           <button
             className="icon-btn"
-            aria-label="Đóng kiểm duyệt spam"
+            aria-label={'Đóng ' + title.toLowerCase()}
             disabled={busy}
             onClick={onClose}
           >
@@ -117,6 +119,16 @@ const actionNames: Record<string, string> = {
   REQUEST_MORE_REVIEW: 'Cần xem xét thêm',
 };
 const reasons = [
+  [
+    'harassment',
+    'Quấy rối hoặc công kích',
+    'Sau khi xem nội dung và ngữ cảnh, moderator xác nhận hành vi quấy rối hoặc công kích người khác vi phạm quy tắc cộng đồng. Tài khoản bị hạn chế đăng bài và phản hồi trong thời hạn được thông báo. Bạn có thể gửi khiếu nại nếu quyết định chưa xét đúng ngữ cảnh.',
+  ],
+  [
+    'threat',
+    'Đe dọa hoặc cổ vũ bạo lực',
+    'Moderator đã xem xét nội dung đe dọa hoặc cổ vũ bạo lực và quyết định hạn chế tài khoản theo quy tắc cộng đồng. Vui lòng dừng hành vi này. Bạn có thể gửi khiếu nại cùng ngữ cảnh bổ sung từ mục Hoạt động.',
+  ],
   [
     'duplicate',
     'Gửi nội dung lặp',
@@ -335,12 +347,14 @@ export function SpamWorkspace({
   call,
   initialUserId,
   initialAlertId,
+  initialAction = 'WARN',
   onClose,
   onReview,
 }: {
   call: Call;
   initialUserId?: string;
   initialAlertId?: string;
+  initialAction?: 'WARN' | 'BAN';
   onClose?: () => void;
   onReview: (item: Item) => void;
 }) {
@@ -350,13 +364,13 @@ export function SpamWorkspace({
   const [profileOffset, setProfileOffset] = useState(0);
   const [userId, setUserId] = useState(initialUserId || '');
   const [alertId, setAlertId] = useState(initialAlertId || '');
-  const [view, setView] = useState('evidence');
+  const [view, setView] = useState(initialAction === 'BAN' ? 'action' : 'evidence');
   const [profile, setProfile] = useState<Item | null>(null);
   const [alert, setAlert] = useState<Item | null>(null);
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
-  const [action, setAction] = useState('WARN');
+  const [action, setAction] = useState<string>(initialAction);
   const [hours, setHours] = useState(1);
   const [reason, setReason] = useState('');
   const [preset, setPreset] = useState('');
@@ -549,6 +563,7 @@ export function SpamWorkspace({
       )}
       {userId && (
         <SpamDialog
+          title={initialAction === 'BAN' ? 'Kiểm duyệt tài khoản' : 'Kiểm duyệt spam'}
           busy={busy}
           onClose={() => {
             setUserId('');
@@ -723,7 +738,7 @@ export function SpamWorkspace({
                       >
                         <option value="WARN">Cảnh cáo</option>
                         <option value="BAN" disabled={profile.restriction.banned}>
-                          Xác nhận spam và cấm đăng
+                          Cấm đăng bài và phản hồi
                         </option>
                         <option value="DISMISS" disabled={alert?.status !== 'OPEN'}>
                           Không phải spam — đóng cảnh báo

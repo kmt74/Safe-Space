@@ -24,6 +24,7 @@ from scripts.demo import frontend_origin  # noqa: E402
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--base-url", default="https://thraeds.vercel.app")
+    parser.add_argument("--spec", choices=("demo-live", "moderation-live"), default="demo-live")
     args = parser.parse_args()
     origin = frontend_origin(args.base_url)
     values = dotenv_values(ROOT / ".env.demo")
@@ -48,7 +49,7 @@ def main():
         "playwright",
         "--",
         "test",
-        "e2e/demo-live.spec.ts",
+        f"e2e/{args.spec}.spec.ts",
         "--retries=0",
     ]
     return subprocess.run(command, cwd=ROOT / "frontend", env=env).returncode

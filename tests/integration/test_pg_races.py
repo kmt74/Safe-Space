@@ -24,6 +24,59 @@ COMPOSE_PROJECT = os.environ.get("SAFESPACE_PG_RACE_PROJECT", "safespace-pg-race
 COMPOSE_FILES = ("deploy/compose/test.yml", "deploy/compose/pg-races.yml")
 
 
+@pytest.mark.parametrize("round_index", range(5))
+@pytest.mark.parametrize("against_deletion", [False, True])
+def test_direct_hide_race_has_one_decision_and_never_resurrects_deleted_content(
+    round_index, against_deletion
+):
+    author, marker = make_author()
+    moderator = make_moderator()
+    second, _ = make_second_moderator_with_identity()
+    try:
+        item = _json(
+            author.post(
+                "/api/comments",
+                json={"text": f"Thank you for this thoughtful and helpful explanation. {marker}"},
+                headers={"Idempotency-Key": f"direct-{round_index}-{marker}"},
+            ),
+            201,
+        )
+        assert item["status"] == "PUBLISHED" and item["case_id"] is None
+        path = f"/api/comments/{item['id']}/moderate"
+        first, other = run_concurrently(
+            lambda: moderator.post(path, json={"reason": "Direct human moderation first."}),
+            lambda: author.delete(f"/api/comments/{item['id']}")
+            if against_deletion
+            else second.post(path, json={"reason": "Direct human moderation second."}),
+        )
+        if against_deletion:
+            assert other.status_code == 200, other.text
+            assert first.status_code in (200, 409), first.text
+        else:
+            assert sorted([first.status_code, other.status_code]) == [200, 409]
+        detail = _json(moderator.get(f"/api/moderation/comments/{item['id']}"))
+        assert detail["status"] == ("DELETED" if against_deletion else "HIDDEN")
+        with psycopg.connect(PG_DSN) as db:
+            cases = db.execute(
+                "select id,status from review_cases where comment_id=%s", (item["id"],)
+            ).fetchall()
+            assert len(cases) <= 1
+            if cases:
+                assert cases[0][1] == "CLOSED"
+                counts = _counts(item["id"], cases[0][0])
+                assert counts["decisions"] == 1 and counts["decision_audits"] == 1
+                assert (
+                    db.execute(
+                        "select count(*) from brief_jobs where case_id=%s", (cases[0][0],)
+                    ).fetchone()[0]
+                    == 0
+                )
+    finally:
+        author.close()
+        moderator.close()
+        second.close()
+
+
 def _json(response, expected_status=200):
     assert response.status_code == expected_status, (
         f"{response.request.method} {response.request.url} returned "

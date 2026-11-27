@@ -1,5 +1,102 @@
 import { test, expect } from '@playwright/test';
 
+test('moderator hides a published reply and bans its author directly without an ML alert', async ({
+  page,
+}) => {
+  test.setTimeout(90000);
+  const marker = `direct-${Date.now()}`;
+  const email = marker + '@example.test';
+  const password = 'DirectModeration42!';
+  const registered = await page.request.post('/api/auth/register', {
+    data: { email, password, name: 'Direct Browser' },
+  });
+  expect(registered.status()).toBe(201);
+  const author = await registered.json();
+  const rootResponse = await page.request.post('/api/comments', {
+    headers: { 'Idempotency-Key': marker + '-root' },
+    data: { text: `Thank you for this helpful explanation. ${marker}` },
+  });
+  expect(rootResponse.status()).toBe(201);
+  const root = await rootResponse.json();
+  const replyResponse = await page.request.post('/api/comments', {
+    headers: { 'Idempotency-Key': marker + '-reply' },
+    data: { text: `I appreciate your thoughtful contribution. ${marker}`, parent_id: root.id },
+  });
+  expect(replyResponse.status()).toBe(201);
+  const reply = await replyResponse.json();
+  expect(reply.status).toBe('PUBLISHED');
+  expect(reply.case_id).toBeNull();
+  async function loginAs(email: string, password: string) {
+    await page.request.post('/api/auth/logout');
+    expect(
+      (await page.request.post('/api/auth/login', { data: { email, password } })).status(),
+    ).toBe(200);
+    await page.goto('/');
+  }
+  await loginAs('moderation-fixture@example.test', 'FixtureModerator42!');
+  await page.goto('/?post=' + root.id);
+  const conversation = page.getByRole('dialog', { name: 'Chi tiết bài viết' });
+  const replyCard = conversation.locator(`[data-post-id="${reply.id}"]`);
+  await replyCard.getByRole('button', { name: 'Tùy chọn', exact: true }).click();
+  await replyCard.getByRole('button', { name: 'Ẩn nội dung', exact: true }).click();
+  const hide = page.getByRole('dialog', { name: 'Ẩn nội dung', exact: true });
+  const preset = hide.getByLabel('Mẫu lý do ẩn', { exact: true });
+  await expect(preset.locator('option')).not.toHaveCount(1);
+  await preset.selectOption({ index: 1 });
+  const reason = hide.getByLabel('Lý do gửi cho người dùng', { exact: true });
+  await expect(reason).toHaveValue(/\S/);
+  await reason.fill('Direct human review: edited reason for ' + marker);
+  await hide.getByRole('button', { name: 'Xác nhận ẩn', exact: true }).click();
+  await expect(hide).toHaveCount(0);
+  const detail = await (await page.request.get('/api/moderation/comments/' + reply.id)).json();
+  expect(detail.status).toBe('HIDDEN');
+  const caseDetail = await (await page.request.get('/api/cases/' + detail.case_id)).json();
+  expect(caseDetail.brief).toBeNull();
+  expect(caseDetail.reason).toBe('MODERATOR_DIRECT');
+  await loginAs(email, password);
+  await page.getByRole('button', { name: 'Hoạt động', exact: true }).click();
+  await expect(
+    page.getByText('HIDE: Direct human review: edited reason for ' + marker, { exact: true }),
+  ).toBeVisible();
+  await page.getByRole('button', { name: 'Trang cá nhân', exact: true }).click();
+  const own = page.locator(`[data-post-id="${reply.id}"]`);
+  await own.getByRole('button', { name: 'Tùy chọn', exact: true }).click();
+  await expect(own.getByRole('button', { name: 'Cấm tài khoản', exact: true })).toHaveCount(0);
+  await own.getByRole('button', { name: 'Khiếu nại quyết định', exact: true }).click();
+  const appeal = page.getByRole('dialog', { name: 'Gửi khiếu nại', exact: true });
+  await appeal
+    .getByLabel('Lý do', { exact: true })
+    .fill('Please review the context of this synthetic test.');
+  await appeal.getByRole('button', { name: 'Gửi yêu cầu', exact: true }).click();
+  await expect(appeal).toHaveCount(0);
+  await loginAs('moderation-fixture@example.test', 'FixtureModerator42!');
+  expect(
+    (await (await page.request.get('/api/moderation/users/' + author.id)).json()).active_alert_id,
+  ).toBeNull();
+  const card = page.locator(`[data-post-id="${root.id}"]`);
+  await card.getByRole('button', { name: 'Tùy chọn', exact: true }).click();
+  await card.getByRole('button', { name: 'Cấm tài khoản', exact: true }).click();
+  const account = page.getByRole('dialog', { name: 'Kiểm duyệt tài khoản', exact: true });
+  await expect(account.getByLabel('Hình thức xử lý')).toHaveValue('BAN');
+  await account.getByLabel('Mẫu lý do', { exact: true }).selectOption('harassment');
+  await account
+    .getByLabel('Lý do gửi cho người dùng')
+    .fill('Synthetic direct account restriction. ' + marker);
+  await account.getByRole('checkbox').check();
+  await account.getByRole('button', { name: 'Lưu quyết định tài khoản', exact: true }).click();
+  await expect(account.getByText(/^Đang cấm đăng đến/)).toBeVisible();
+  await loginAs(email, password);
+  await expect(page.getByText(/^Tạm ngưng đăng bài và phản hồi đến/)).toBeVisible();
+  expect(
+    (
+      await page.request.post('/api/comments', {
+        headers: { 'Idempotency-Key': marker + '-banned' },
+        data: { text: 'Another helpful contribution.' },
+      })
+    ).status(),
+  ).toBe(403);
+});
+
 test('spam popup preserves model routing until a moderator bans the account', async ({
   page,
 }, testInfo) => {

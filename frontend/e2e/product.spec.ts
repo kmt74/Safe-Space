@@ -1,5 +1,87 @@
 import { test, expect, Page } from '@playwright/test';
 
+test('queue keeps its controls and table headings fixed while only rows scroll', async ({
+  page,
+}, testInfo) => {
+  await mockApp(page, true);
+  await page.route('**/api/cases?**', (route) =>
+    route.fulfill({
+      json: Array.from({ length: 50 }, (_, index) => ({
+        id: `fixed-${index}`,
+        status: 'OPEN',
+        kind: 'review',
+        reason: 'Human review',
+        priority: 2,
+        created: 100 + index,
+        comment: { ...oldComment, text: `Queue row ${index}` },
+      })),
+    }),
+  );
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Kiểm duyệt', exact: true }).click();
+  await expect(page.getByText('Queue row 49', { exact: true })).toHaveCount(1);
+  const table = page.getByLabel('Danh sách ca kiểm duyệt', { exact: true });
+  const refresh = page.getByRole('button', { name: 'Làm mới', exact: true });
+  for (const width of [1280, 1920, 950, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    await table.evaluate((element) => {
+      element.scrollTop = 0;
+    });
+    const before = await refresh.boundingBox();
+    const heading = await page
+      .getByRole('columnheader', { name: 'Ưu tiên', exact: true })
+      .boundingBox();
+    await table.evaluate((element) => {
+      element.scrollTop = 600;
+    });
+    expect(await table.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
+    await expect(refresh).toBeInViewport();
+    expect((await refresh.boundingBox())!.y).toBeCloseTo(before!.y, 0);
+    expect(
+      (await page.getByRole('columnheader', { name: 'Ưu tiên', exact: true }).boundingBox())!.y,
+    ).toBeCloseTo(heading!.y, 0);
+    const first = await page.getByRole('button', { name: 'Đang chờ', exact: true }).boundingBox();
+    expect(Math.abs(before!.y + before!.height / 2 - first!.y - first!.height / 2)).toBeLessThan(3);
+    expect(
+      await page
+        .locator('.threads-queue-toolbar')
+        .evaluate((element) => element.scrollWidth > element.clientWidth),
+    ).toBe(false);
+    await page.screenshot({ path: testInfo.outputPath(`queue-fixed-${width}.png`) });
+  }
+});
+
+test('only one post options menu opens and outside click or Escape closes it', async ({ page }) => {
+  await mockApp(page, true);
+  await page.route('**/api/comments', (route) =>
+    route.fulfill({
+      json: [1, 2].map((id) => ({
+        ...oldComment,
+        id: `menu-${id}`,
+        author_id: 'another-user',
+        status: 'PUBLISHED',
+        text: `Menu post ${id}`,
+      })),
+    }),
+  );
+  await page.goto('/');
+  const first = page.locator('[data-post-id="menu-1"]');
+  const second = page.locator('[data-post-id="menu-2"]');
+  await first.getByRole('button', { name: 'Tùy chọn', exact: true }).click();
+  await expect(first.getByRole('button', { name: 'Ẩn nội dung', exact: true })).toBeVisible();
+  await second.getByRole('button', { name: 'Tùy chọn', exact: true }).click();
+  await expect(page.locator('.threads-dropdown-box')).toHaveCount(1);
+  await expect(first.getByRole('button', { name: 'Tùy chọn', exact: true })).toHaveAttribute(
+    'aria-expanded',
+    'false',
+  );
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.threads-dropdown-box')).toHaveCount(0);
+  await second.getByRole('button', { name: 'Tùy chọn', exact: true }).click();
+  await page.locator('.threads-feed-header').click({ position: { x: 150, y: 10 } });
+  await expect(page.locator('.threads-dropdown-box')).toHaveCount(0);
+});
+
 const author = {
   id: 'author-1',
   name: 'Browser Author',

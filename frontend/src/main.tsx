@@ -42,8 +42,13 @@ import { BrandMark } from './brand';
 import { decisionPresets, type DecisionAction } from './moderation';
 import { AccountHistory, RestrictionNotice, SpamWorkspace } from './spam';
 import { useDialog } from './useDialog';
+import { DirectHideDialog } from './directModeration';
 
 type Item = Record<string, any>;
+type PostModerationActions = {
+  hide: (comment: Item) => void;
+  account: (comment: Item) => void;
+};
 
 async function api(
   path: string,
@@ -144,6 +149,7 @@ function ThreadCard({
   onToast,
   onPostChange,
   onOpen,
+  moderation,
 }: {
   c: Item;
   own?: boolean;
@@ -153,9 +159,31 @@ function ThreadCard({
   onToast?: (msg: string) => void;
   onPostChange?: (deleted?: Item) => void;
   onOpen?: (c: Item) => void;
+  moderation?: PostModerationActions | null;
 }) {
   const [reactions, setReactions] = useState(c);
   const [menuOpen, setMenuOpen] = useState(false);
+  const menuPanel = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!menuOpen) return;
+    function outside(event: MouseEvent) {
+      if (!menuPanel.current?.contains(event.target as Node)) setMenuOpen(false);
+    }
+    function escape(event: KeyboardEvent) {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        event.stopPropagation();
+        setMenuOpen(false);
+        menuPanel.current?.querySelector<HTMLButtonElement>('button')?.focus();
+      }
+    }
+    document.addEventListener('click', outside, true);
+    document.addEventListener('keydown', escape, true);
+    return () => {
+      document.removeEventListener('click', outside, true);
+      document.removeEventListener('keydown', escape, true);
+    };
+  }, [menuOpen]);
   const [pending, setPending] = useState('');
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [removed, setRemoved] = useState(false);
@@ -241,7 +269,7 @@ function ThreadCard({
           </div>
           <div className="threads-header-right">
             {(own || !interactive) && <Badge value={c.status} />}
-            <div className="threads-context-menu-wrapper">
+            <div className="threads-context-menu-wrapper" ref={menuPanel}>
               <button
                 className="icon-btn threads-menu-trigger"
                 aria-label="Tùy chọn"
@@ -266,6 +294,32 @@ function ThreadCard({
                     <Share2 size={17} />
                     <span>Sao chép liên kết</span>
                   </button>
+                  {moderation && user?.id !== c.author_id && (
+                    <>
+                      {interactive && (
+                        <button
+                          className="threads-dropdown-item danger-item"
+                          onClick={() => {
+                            setMenuOpen(false);
+                            moderation.hide(c);
+                          }}
+                        >
+                          <ShieldCheck size={17} />
+                          <span>Ẩn nội dung</span>
+                        </button>
+                      )}
+                      <button
+                        className="threads-dropdown-item danger-item"
+                        onClick={() => {
+                          setMenuOpen(false);
+                          moderation.account(c);
+                        }}
+                      >
+                        <UserRound size={17} />
+                        <span>Cấm tài khoản</span>
+                      </button>
+                    </>
+                  )}
                   {onReport && !own && user && c.author_id !== user.id && (
                     <button
                       className="threads-dropdown-item danger-item"
@@ -412,6 +466,7 @@ function Conversation({
   onChange,
   onToast,
   onNavigate,
+  moderation,
 }: {
   initial: Item;
   user: Item | null;
@@ -419,6 +474,7 @@ function Conversation({
   onChange: (deleted?: Item) => void;
   onToast: (message: string) => void;
   onNavigate: (comment: Item, replace?: boolean) => void;
+  moderation?: PostModerationActions | null;
 }) {
   const focus = initial.id;
   const [page, setPage] = useState(0);
@@ -471,6 +527,11 @@ function Conversation({
   }, [focus, page, revision]);
   useEffect(() => {
     function closeWithEscape(event: KeyboardEvent) {
+      if (
+        event.key === 'Escape' &&
+        panel.current?.querySelector('.threads-menu-trigger[aria-expanded="true"]')
+      )
+        return;
       if (event.key === 'Escape' && !sending) onClose();
       if (event.key === 'Tab' && panel.current) {
         const controls = Array.from(
@@ -606,6 +667,7 @@ function Conversation({
             <>
               <div className="conversation-original">
                 <ThreadCard
+                  moderation={moderation}
                   key={conversation.post.id}
                   c={conversation.post}
                   user={user}
@@ -620,6 +682,7 @@ function Conversation({
               {conversation.replies.map((c: Item) => (
                 <div className="conversation-reply" key={c.id}>
                   <ThreadCard
+                    moderation={moderation}
                     c={c}
                     user={user}
                     onToast={onToast}
@@ -721,6 +784,7 @@ function App() {
   const [queueSort, setQueueSort] = useState('priority');
   const [reviewPane, setReviewPane] = useState('content');
   const [spamTarget, setSpamTarget] = useState<Item | null>(null);
+  const [directHide, setDirectHide] = useState<Item | null>(null);
   const [accountModeration, setAccountModeration] = useState<Item | null>(null);
   const [spamPending, setSpamPending] = useState(0);
   const [accountAppealsPending, setAccountAppealsPending] = useState(0);
@@ -936,6 +1000,7 @@ function App() {
     setSpamPending(0);
     setAccountAppealsPending(0);
     setSpamTarget(null);
+    setDirectHide(null);
   }, [user?.id]);
 
   useEffect(() => {
@@ -1202,6 +1267,19 @@ function App() {
     }
   };
 
+  const moderation: PostModerationActions | null = canReview
+    ? {
+        hide: (comment) => {
+          closePost();
+          setDirectHide(comment);
+        },
+        account: (comment) => {
+          closePost();
+          setSpamTarget({ user_id: comment.author_id, action: 'BAN' });
+        },
+      }
+    : null;
+
   if (!ready) {
     return (
       <div className="threads-splash">
@@ -1425,6 +1503,7 @@ function App() {
                     {feed.length ? (
                       feed.map((c) => (
                         <ThreadCard
+                          moderation={moderation}
                           key={c.feed_key || c.id}
                           c={c}
                           user={user}
@@ -1501,6 +1580,7 @@ function App() {
                       Đóng chi tiết từ thông báo
                     </button>
                     <ThreadCard
+                      moderation={moderation}
                       c={ownDetail}
                       own
                       user={user}
@@ -1521,6 +1601,7 @@ function App() {
                     {mine.length ? (
                       mine.map((c) => (
                         <ThreadCard
+                          moderation={moderation}
                           key={c.feed_key || c.id}
                           c={c}
                           own={c.author_id === user.id}
@@ -1558,6 +1639,7 @@ function App() {
                     {collections[tab].items.length ? (
                       collections[tab].items.map((c) => (
                         <ThreadCard
+                          moderation={moderation}
                           key={c.feed_key || c.id}
                           c={c}
                           user={user}
@@ -1605,6 +1687,7 @@ function App() {
                     {explore.length ? (
                       explore.map((c) => (
                         <ThreadCard
+                          moderation={moderation}
                           key={c.feed_key || c.id}
                           c={c}
                           user={user}
@@ -1722,7 +1805,12 @@ function App() {
 
             {/* VIEW: REVIEW (MODERATION QUEUE & DETAIL) */}
             {tab === 'review' && canReview && (
-              <div className="threads-review-view">
+              <div
+                className={
+                  'threads-review-view' +
+                  (!selected && reviewPane === 'content' ? ' threads-queue-view' : '')
+                }
+              >
                 <div className="spam-toolbar" aria-label="Nhóm kiểm duyệt">
                   <button
                     className="threads-secondary-pill"
@@ -1812,7 +1900,7 @@ function App() {
                   />
                 ) : !selected ? (
                   <>
-                    <div className="threads-review-toolbar">
+                    <div className="threads-review-toolbar threads-queue-toolbar">
                       <div className="threads-segmented-group">
                         <button
                           className={queueType === 'open' ? 'active' : ''}
@@ -1883,7 +1971,11 @@ function App() {
                       </button>
                     </div>
 
-                    <div className="threads-table-wrapper">
+                    <div
+                      className="threads-table-wrapper threads-queue-table"
+                      tabIndex={0}
+                      aria-label="Danh sách ca kiểm duyệt"
+                    >
                       <table className="threads-table">
                         <thead>
                           <tr>
@@ -2515,6 +2607,7 @@ function App() {
 
       {activePost && (
         <Conversation
+          moderation={moderation}
           initial={activePost}
           user={user}
           onToast={setToast}
@@ -2530,6 +2623,7 @@ function App() {
           call={api}
           initialUserId={spamTarget.user_id}
           initialAlertId={spamTarget.id}
+          initialAction={spamTarget.action}
           onClose={() => {
             setSpamTarget(null);
             void refresh();
@@ -2539,6 +2633,20 @@ function App() {
             nav('review');
             setReviewPane('content');
             void openCase(item);
+          }}
+        />
+      )}
+      {canReview && directHide && (
+        <DirectHideDialog
+          key={directHide.id}
+          comment={directHide}
+          loadPolicy={() => api('/policy')}
+          onClose={() => setDirectHide(null)}
+          onHide={async (reason) => {
+            await api('/comments/' + directHide.id + '/moderate', 'POST', { reason });
+            setDirectHide(null);
+            setToast('Đã ẩn nội dung và gửi lý do cho tác giả.');
+            await refresh();
           }}
         />
       )}

@@ -1,5 +1,7 @@
 # Rà soát yêu cầu và kế hoạch hoàn thiện SafeSpace ngày 27 tháng 11 năm 2026
 
+**Cập nhật giao diện và quyền mod:** [hàng đợi cố định, menu độc quyền và ẩn/cấm trực tiếp](reports/direct-moderation-2026-11-27.md) ghi thay đổi và kiểm thử theo yêu cầu tiếp theo.
+
 **Cập nhật sau khi bật Docker:** xem [báo cáo kiểm thử, lỗi và sửa demo Vercel](reports/vercel-demo-2026-11-27.md). Đã sửa race React, fetch trùng, bàn phím popup, phân trang và xung đột cổng Compose; 254 PostgreSQL races, 17 integration, 10 role tests, 13 product browser và 7 API-backed browser đều qua. Nội dung dưới đây giữ thời điểm rà soát ban đầu; trạng thái mới và phần việc chưa nghiệm thu nằm trong báo cáo cập nhật.
 
 **Demo đã khôi phục:** https://thraeds.vercel.app; browser HTTPS với MiniLM/Gemini/PostgreSQL/Celery thật qua luồng đăng ký → đăng bài → HIDE → thông báo → appeal → OVERTURNED. Có một brief retry, tổng 47,56 giây; các mục chất lượng AI, tải đông người, off-site backup và vận hành dài hạn vẫn cần nghiệm thu riêng.
