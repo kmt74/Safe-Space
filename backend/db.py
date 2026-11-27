@@ -1,3 +1,4 @@
+import time
 from pathlib import Path
 
 from sqlalchemy import create_engine, event
@@ -5,6 +6,7 @@ from sqlalchemy.engine import make_url
 from sqlalchemy.orm import DeclarativeBase, sessionmaker
 
 from .config import settings
+from .telemetry import emit, span
 
 
 class Base(DeclarativeBase):
@@ -23,6 +25,21 @@ def make_engine(url):
         if url.startswith("sqlite")
         else {},
     )
+
+    @event.listens_for(engine, "before_cursor_execute")
+    def start_query(connection, cursor, statement, parameters, context, executemany):
+        context._ss_started = time.perf_counter()
+
+    @event.listens_for(engine, "after_cursor_execute")
+    def finish_query(connection, cursor, statement, parameters, context, executemany):
+        elapsed = (time.perf_counter() - context._ss_started) * 1000
+        if elapsed >= settings.slow_query_ms:
+            emit("db_query", elapsed_ms=round(elapsed, 2), outcome="slow")
+
+    @event.listens_for(engine, "handle_error")
+    def query_error(context):
+        emit("db_query", outcome="error", error_type=type(context.original_exception).__name__)
+
     if url.startswith("sqlite"):
 
         @event.listens_for(engine, "connect")
@@ -39,4 +56,7 @@ Session = sessionmaker(engine, expire_on_commit=False)
 
 def get_db():
     with Session() as db:
+        # Includes pool checkout, pre-ping and transaction start; not pure pool wait.
+        with span("db_connect"):
+            db.connection()
         yield db

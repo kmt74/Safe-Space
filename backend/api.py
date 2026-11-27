@@ -78,6 +78,7 @@ from .services import (
     release_config,
 )
 from .social import router as social_router
+from .telemetry import emit, request_context, span
 
 DetectorFactory.seed = 0
 log = logging.getLogger(__name__)
@@ -124,6 +125,34 @@ limits = defaultdict(deque)
 
 @app.middleware("http")
 async def security(request, call_next):
+    with request_context() as request_id:
+        started = time.perf_counter()
+        try:
+            response = await secured_request(request, call_next)
+        except Exception as exc:
+            emit(
+                "request",
+                method=request.method,
+                route=getattr(request.scope.get("route"), "path", "unmatched"),
+                elapsed_ms=round((time.perf_counter() - started) * 1000, 2),
+                outcome="error",
+                error_type=type(exc).__name__,
+            )
+            raise
+        response.headers["X-Request-ID"] = request_id
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["Cache-Control"] = "no-store"
+        emit(
+            "request",
+            method=request.method,
+            route=getattr(request.scope.get("route"), "path", "unmatched"),
+            status=response.status_code,
+            elapsed_ms=round((time.perf_counter() - started) * 1000, 2),
+        )
+        return response
+
+
+async def secured_request(request, call_next):
     if request.method in ("POST", "PUT", "DELETE", "PATCH"):
         origin = request.headers.get("origin")
         if origin and origin not in origins:
@@ -131,7 +160,11 @@ async def security(request, call_next):
         # A missing Origin is allowed for CLI clients; modern browser cookie requests carry it.
         if request.headers.get("sec-fetch-site") == "cross-site":
             return JSONResponse({"detail": "Cross-site request blocked"}, status_code=403)
-        cap = 15 if "/auth/" in request.url.path else 40
+        cap = (
+            settings.auth_ip_per_minute
+            if "/auth/" in request.url.path
+            else settings.write_ip_per_minute
+        )
         if settings.rate_limit_backend == "redis":
             from .rate_limit import allowed
 
@@ -140,6 +173,7 @@ async def security(request, call_next):
                     settings.redis_url, request.client.host, request.url.path, cap
                 )
             except Exception:
+                emit("limiter", outcome="unavailable", reason="guard_unavailable")
                 return JSONResponse(
                     {"detail": "Dịch vụ giới hạn truy cập đang gián đoạn. Hãy thử lại."},
                     status_code=503,
@@ -154,13 +188,11 @@ async def security(request, call_next):
             if accepted:
                 q.append(now)
         if not accepted:
+            emit("limiter", outcome="rejected", reason="ip_limit")
             return JSONResponse(
                 {"detail": "Thử lại sau một phút."}, status_code=429, headers={"Retry-After": "60"}
             )
-    response = await call_next(request)
-    response.headers["X-Content-Type-Options"] = "nosniff"
-    response.headers["Cache-Control"] = "no-store"
-    return response
+    return await call_next(request)
 
 
 @app.exception_handler(SQLAlchemyError)
@@ -384,7 +416,8 @@ def submit(
     text = data.text.strip()
     if not text or len(text) > settings.max_comment_chars:
         raise HTTPException(422, f"Bình luận cần 1–{settings.max_comment_chars} ký tự.")
-    lock_user(db, u.id)
+    with span("submission_user_lock"):
+        lock_user(db, u.id)
     c = db.scalar(
         select(Comment).where(Comment.author_id == u.id, Comment.idempotency_key == idempotency_key)
     )
@@ -396,7 +429,8 @@ def submit(
         return comment_view(db, c, True, user_id=u.id)
     if data.parent_id:
         public_comment(db, data.parent_id)
-    spam_alert = admit_submission(db, u, text)
+    with span("submission_admission"):
+        spam_alert = admit_submission(db, u, text)
     letters = [x for x in text if x.isalpha()]
     if letters and sum(ord(x) > 127 for x in letters) / len(letters) > 0.15:
         raise HTTPException(422, "Phiên bản này chỉ hỗ trợ bình luận tiếng Anh.")
@@ -416,7 +450,8 @@ def submit(
         if spam_alert:
             attach(db, spam_alert, c, ["active_spam_alert"])
         audit(db, u.id, "COMMENT_SUBMITTED", c.id, content_version=1)
-        db.commit()
+        with span("submission_commit", comment_id=c.id):
+            db.commit()
     except IntegrityError:
         db.rollback()
         c = db.scalar(

@@ -5,8 +5,11 @@ import time
 
 from fastapi import Depends, HTTPException, Request
 
+from .config import settings
 from .db import get_db
+from .guardrails import GuardUnavailable, ResourceBusy, take
 from .models import LoginSession, User
+from .telemetry import emit, span
 
 
 def password_hash(password):
@@ -38,12 +41,30 @@ def token_hash(token):
 
 
 def current_user(request: Request, db=Depends(get_db)):
-    session = db.get(LoginSession, token_hash(request.cookies.get("ss_session", "")))
-    if not session or session.expires < time.time():
-        raise HTTPException(401, "Vui lòng đăng nhập.")
-    user = db.get(User, session.user_id)
-    if not user:
-        raise HTTPException(401, "Vui lòng đăng nhập.")
+    with span("auth"):
+        session = db.get(LoginSession, token_hash(request.cookies.get("ss_session", "")))
+        if not session or session.expires < time.time():
+            raise HTTPException(401, "Vui lòng đăng nhập.")
+        user = db.get(User, session.user_id)
+        if not user:
+            raise HTTPException(401, "Vui lòng đăng nhập.")
+    if request.method in ("POST", "PUT", "DELETE", "PATCH"):
+        # Route templates bound cardinality; multiple sessions cannot reset an account quota.
+        route = getattr(request.scope.get("route"), "path", "unknown")
+        try:
+            take("write:account:" + user.id + ":" + route, settings.write_account_per_minute, 60)
+        except ResourceBusy as exc:
+            emit("limiter", outcome="rejected", reason="account_limit", route=route)
+            raise HTTPException(
+                429,
+                "Tài khoản thao tác quá nhanh. Vui lòng thử lại sau.",
+                headers={"Retry-After": str(exc.retry_after)},
+            ) from None
+        except GuardUnavailable:
+            emit("limiter", outcome="unavailable", reason="guard_unavailable", route=route)
+            raise HTTPException(
+                503, "Bộ giới hạn tài nguyên đang gián đoạn. Vui lòng thử lại."
+            ) from None
     return user
 
 

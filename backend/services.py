@@ -82,6 +82,15 @@ def ensure_case(db, c, reason, priority=1, kind="review"):
 
 
 def analyze(comment_id):
+    from .telemetry import context, span
+
+    with context(comment_id=comment_id), span("analysis"):
+        _admit_analysis(comment_id)
+
+
+def _admit_analysis(comment_id):
+    from .telemetry import emit
+
     with Session() as db:
         c = db.get(Comment, comment_id)
         if not c or c.status != "PENDING_ANALYSIS" or c.analysis_next_attempt > time.time():
@@ -95,6 +104,8 @@ def analyze(comment_id):
             )  # Existing fallback/error routing owns this failure.
         scope = release + ":" + hashlib.sha256(c.text.encode()).hexdigest()
         version = c.content_version
+        created, retry_due = c.created, c.analysis_next_attempt
+    lease_started = time.perf_counter()
     try:
         with (
             guardrails.lease(
@@ -104,9 +115,27 @@ def analyze(comment_id):
             ),
             guardrails.lease("ml:input:" + scope, 1),
         ):
+            emit(
+                "ml_lease",
+                elapsed_ms=round((time.perf_counter() - lease_started) * 1000, 2),
+                outcome="acquired",
+                queue_age_ms=round((time.time() - created) * 1000, 2),
+                retry_overdue_ms=round(max(0, time.time() - retry_due) * 1000, 2)
+                if retry_due
+                else 0,
+            )
             _analyze(comment_id, scope)
-    except (ResourceBusy, GuardUnavailable):
+    except (ResourceBusy, GuardUnavailable) as exc:
         # Capacity problems stay pending and do not flood the moderator queue.
+        reason = exc.reason if isinstance(exc, ResourceBusy) else "guard_unavailable"
+        delay = (
+            settings.ml_capacity_retry_seconds
+            if reason == "lease_busy"
+            else exc.retry_after + 1
+            if isinstance(exc, ResourceBusy)
+            else 5
+        )
+        next_attempt = time.time() + delay
         with Session() as db:
             db.execute(
                 update(Comment)
@@ -115,12 +144,22 @@ def analyze(comment_id):
                     Comment.content_version == version,
                     Comment.status == "PENDING_ANALYSIS",
                 )
-                .values(analysis_next_attempt=time.time() + 5)
+                .values(analysis_next_attempt=next_attempt)
             )
             db.commit()
+        emit(
+            "analysis_retry",
+            outcome="deferred",
+            reason=reason,
+            retry_due_at=next_attempt,
+            retry_in_seconds=delay,
+            queue_age_ms=round((time.time() - created) * 1000, 2),
+        )
 
 
 def _analyze(comment_id, cache_scope):
+    from .telemetry import emit, span
+
     started = time.perf_counter()
     with Session() as db:
         c = db.get(Comment, comment_id)
@@ -151,8 +190,16 @@ def _analyze(comment_id, cache_scope):
                 if cached:
                     data = MLResponse.model_validate({**cached, "content_version": version})
                 else:
-                    guardrails.take("ml:calls", settings.ml_calls_per_minute, 60)
-                    with httpx.Client(timeout=settings.ml_timeout_seconds) as client:
+                    try:
+                        with span("ml_budget"):
+                            guardrails.take("ml:calls", settings.ml_calls_per_minute, 60)
+                    except ResourceBusy:
+                        emit("ml_budget", outcome="rejected", reason="ml_budget_exhausted")
+                        raise
+                    with (
+                        span("ml_http"),
+                        httpx.Client(timeout=settings.ml_timeout_seconds) as client,
+                    ):
                         r = client.post(
                             settings.ml_url + "/predict",
                             json={
@@ -169,6 +216,7 @@ def _analyze(comment_id, cache_scope):
                         fallback_allowed = False
                     r.raise_for_status()
                     data = MLResponse.model_validate(r.json())
+                    emit("ml_inference", elapsed_ms=data.inference_ms, outcome="ok")
                 if (
                     data.content_version != version
                     or data.mode != settings.ml_mode
@@ -343,6 +391,14 @@ def _analyze(comment_id, cache_scope):
             else "Bình luận đang chờ người kiểm duyệt xem xét.",
         )
         db.commit()
+        emit(
+            "routing",
+            outcome=c.status,
+            routing_ms=round((time.time() - c.created) * 1000, 2),
+            analysis_ms=round((time.perf_counter() - started) * 1000, 2),
+            prediction_cache_hit=bool(cached),
+            fallback_used=fallback_reason is not None,
+        )
 
 
 def make_job(db, case, retry=False):

@@ -31,6 +31,13 @@ class Settings(BaseSettings):
     cookie_secure: bool = False
     registration_enabled: bool = True
     rate_limit_backend: str = "memory"
+    auth_ip_per_minute: int = Field(15, ge=1, le=1000)
+    write_ip_per_minute: int = Field(600, ge=1, le=10000)
+    write_account_per_minute: int = Field(40, ge=1, le=1000)
+    performance_logging_enabled: bool = True
+    slow_query_ms: float = Field(100, ge=1, le=60000)
+    ml_capacity_retry_seconds: float = Field(0.5, ge=0.1, le=30)
+    dispatcher_interval_seconds: float = Field(0.25, ge=0.1, le=30)
     demo_seed: bool = True
     demo_password: str = "LocalDemo-ChangeMe42!"
     max_comment_chars: int = 1000

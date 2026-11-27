@@ -7,6 +7,7 @@ from .config import settings
 from .db import Session
 from .models import BriefJob, Comment, Outbox
 from .services import analyze
+from .telemetry import emit
 
 logging.basicConfig(level=logging.INFO)
 log = logging.getLogger("dispatcher")
@@ -53,7 +54,11 @@ def tick():
                 .where(
                     Comment.status == "PENDING_ANALYSIS",
                     Comment.analysis_next_attempt <= now,
-                    or_(Comment.analysis_attempts > 0, Comment.created < now - 30),
+                    or_(
+                        Comment.analysis_next_attempt > 0,
+                        Comment.analysis_attempts > 0,
+                        Comment.created < now - 30,
+                    ),
                 )
                 .order_by(Comment.analysis_next_attempt, Comment.created, Comment.id)
                 .limit(10)
@@ -61,6 +66,8 @@ def tick():
         )
     for cid in pending:
         analyze(cid)
+    if pending:
+        emit("dispatcher_batch", selected=len(pending))
     for job_id in ids:
         if settings.job_mode == "celery":
             from .tasks import celery
@@ -81,5 +88,5 @@ if __name__ == "__main__":
         try:
             tick()
         except Exception:
-            log.exception("Dispatch/recovery failed; retrying in 2 seconds")
-        time.sleep(2)
+            log.exception("Dispatch/recovery failed; retrying on next tick")
+        time.sleep(settings.dispatcher_interval_seconds)

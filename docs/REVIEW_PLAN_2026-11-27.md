@@ -170,6 +170,24 @@ Khởi đầu 30 case phân tầng để sửa lỗi, sau đó bộ chốt đề
 
 ### Hiệu năng và khả năng phục vụ
 
+Bản tổng hợp theo yêu cầu: [cách test, baseline, vấn đề, sửa và kết quả lần hai](reports/TOI_UU_HIEU_NANG_100_NGUOI_DUNG_2026-11-28.md).
+
+Kết quả follow-up: [100 người trên Vercel thật, tải đăng/trả lời cao](reports/load-vercel-100-2026-11-27.md). Baseline ghi bị 429 40,92%, routing audit p95 31,53 giây. **Sau sửa đã PASS workload 100 phiên/10 phút**: 1.924/1.924 post/reply được nhận, không 429/5xx/transport; đọc p95 750,65 ms, client quan sát routing p95 2.338,04 ms, routing audit p95 805,56 ms. Xem báo cáo để giữ đúng phạm vi; chưa đo đăng ký/login đồng loạt hoặc LLM capacity.
+
+Đã cô lập thêm: nhóm 168 bài routing chậm có đoạn phân tích p95 chỉ 60,88 ms; thực nghiệm clone cùng phần cứng tái hiện retry đến hạn ở ~5,9 giây vẫn bị dispatcher bỏ qua, trong khi xử lý trực tiếp hoàn tất trong 313 ms. Tick sau mốc 30 giây mới nhận bài còn lại. Ưu tiên sửa lịch recovery và xác minh limiter/IP; chưa có bằng chứng cần nâng phần cứng. Báo cáo trên có kết quả cgroup/log và kế hoạch đo theo từng stage để tách DB, lease/budget, inference và proxy.
+
+### Kế hoạch sửa sau chẩn đoán (27/11)
+
+1. Recovery: nhận retry đã được lên lịch và đến hạn ngay cả khi attempts=0; giữ grace cho bài mới chưa có retry marker và giữ lease/CAS chống chạy trùng. Tách lý do lease busy, budget hết và Redis lỗi; lease busy retry ngắn, budget dùng thời gian hết hạn thực. Dispatcher tick ngắn có cấu hình, không vòng lặp bận.
+2. Limiter: giữ nguồn IP do proxy riêng ghi đè, không tin IP do client tự khai; lớp IP rộng hơn cho nhiều tài khoản chung mạng, lớp account dựa trên session đã xác thực và giữ quota submit/global/pending hiện có. Không sửa cookie thành identity khi chưa xác thực. Có regression cho session giả/hết hạn, account đổi session và nhiều account chung IP.
+3. Quan sát: request ID do server tạo, log JSON theo stage, không có cookie/token/password/text/IP. Ghi riêng auth, admission/DB, lease/budget, HTTP ML/inference, retry và routing. SQL chậm log thời gian/lỗi, không log statement hoặc bind parameters. Không gọi thời gian checkout+pre-ping là pool wait thuần.
+4. Đo MiniLM trong clone theo concurrency trước khi đổi ngân sách phục vụ 200 nội dung/phút. Chỉ áp dụng cấu hình có số đo; giữ baseline và candidate riêng. Không tăng concurrency cùng nhiều biến để che nguyên nhân.
+5. Chạy regression, lint/format, kiểm tra Compose và suite backend. Sau đó cập nhật backend demo có backup/rollback image; chạy lại 100 identity qua Vercel, cùng workload 600 giây; ghi đủ 429/5xx, p95 đọc/routing, pending/fallback và cleanup fingerprint. SLO đề xuất: đọc p95 <1,5 giây, routing p95 <3 giây, không có 5xx/transport hoặc từ chối ngoài dự kiến cho workload hợp lệ.
+
+Đã hoàn tất các bước 1–5: 232 backend test qua (11 skip), regression riêng, PostgreSQL roles/atomic tests, Compose/lint/format; image mới đã chạy trên backend demo và lượt public 100 phiên đã hoàn tất/cleanup. 1.936 nội dung synthetic được soft-delete, 100 session revoked, fingerprint dữ liệu có trước lượt đo không đổi, demo vẫn 200. Source/default ML budget giữ 120 cho host chưa đo; riêng `.env.demo` dùng 240 sau profile MiniLM, concurrency 2. Báo cáo lưu riêng số liệu baseline/candidate, không trộn workload browser hoặc snapshot DB khác nhau.
+
+P1 còn lại sau khi đạt SLO: truy vấn feed/visibility CTE và JIT. Log SQL chậm và read-only EXPLAIN đã khoanh vùng query ~437–445 ms khi bật JIT, ~195–209 ms khi tắt JIT riêng transaction; chưa thay runtime SQL/JIT. Đề xuất tối ưu plan/anti-join với regression ẩn ancestor trên mọi surface rồi đo A/B cùng snapshot. Có 6/1.924 nội dung routing server >3 giây dù p95 đạt; chưa chứng nhận tail tuyệt đối, soak hoặc trần hardware.
+
 Đo trên topology gần bản chia sẻ hiện tại, ghi model chính có thực sự chạy hay không. Dùng nhiều tài khoản theo nhịp gửi hợp lệ để không biến limiter của một account thành capacity test. Baseline 5/15 user để so pilot, tăng 30/50 rồi tìm điểm bão hòa trong giới hạn máy; đề xuất 10–15 phút/mức và soak 60 phút sau khi ổn định. Không dùng số user đồng thời làm đồng nghĩa req/s.
 
 Thu p50/p95/p99, throughput, lỗi transport/4xx/5xx/429, primary/fallback/pending/manual, queue age, time-to-routed cho nội dung ban đầu pending, LLM time riêng, CPU/RAM/DB connections và locks. `/api/health` xanh không tự chứng minh ML chính khỏe. `benchmark.py` hiện đã phân nhóm các outcome; tận dụng và bổ sung time-to-routed/SLO tổng thể, không viết lại chỉ vì PLAN cũ nói benchmark chưa sửa.

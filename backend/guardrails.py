@@ -14,8 +14,9 @@ from .config import settings
 
 
 class ResourceBusy(Exception):
-    def __init__(self, retry_after=30):
+    def __init__(self, retry_after=30, reason="budget_exhausted"):
         self.retry_after = max(1, int(retry_after))
+        self.reason = reason
         super().__init__("RESOURCE_BUSY")
 
 
@@ -98,14 +99,14 @@ def lease(scope, capacity, seconds=120):
         except RedisError as exc:
             raise GuardUnavailable() from exc
         if not accepted:
-            raise ResourceBusy(5)
+            raise ResourceBusy(5, "lease_busy")
     else:
         with _lock:
             _, slots = _entry(key, seconds + 1, {})
             for expired in [k for k, end in slots.items() if end <= time.time()]:
                 del slots[expired]
             if len(slots) >= capacity:
-                raise ResourceBusy(5)
+                raise ResourceBusy(5, "lease_busy")
             slots[token] = time.time() + seconds
             _memory[key] = (time.time() + seconds + 1, slots)
     try:

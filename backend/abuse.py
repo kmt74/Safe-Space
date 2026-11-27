@@ -96,7 +96,10 @@ def start_alert(db, user_id, reason, comments, signals):
     return alert
 
 
-def reject(db, alert, retry, message):
+def reject(db, alert, retry, message, reason):
+    from .telemetry import emit
+
+    emit("submission_admission", outcome="rejected", reason=reason)
     if alert:
         alert.rejected_count += 1
         alert.updated = time.time()
@@ -122,17 +125,32 @@ def admit_submission(db, user, text):
         select(func.count()).select_from(Comment).where(Comment.status == "PENDING_ANALYSIS")
     )
     if total_pending >= settings.pending_global_limit:
-        reject(db, alert, 30, "Hàng chờ phân tích đã đầy. Vui lòng gửi lại sau.")
+        reject(
+            db,
+            alert,
+            30,
+            "Hàng chờ phân tích đã đầy. Vui lòng gửi lại sau.",
+            "pending_global_limit",
+        )
     pending = db.scalar(
         select(func.count())
         .select_from(Comment)
         .where(Comment.author_id == user.id, Comment.status == "PENDING_ANALYSIS")
     )
     if pending >= settings.pending_per_user:
-        reject(db, alert, 30, "Bạn có nhiều nội dung đang chờ phân tích. Vui lòng thử lại sau.")
+        reject(
+            db,
+            alert,
+            30,
+            "Bạn có nhiều nội dung đang chờ phân tích. Vui lòng thử lại sau.",
+            "pending_account_limit",
+        )
     try:
+        reason = "submission_account_minute_limit"
         take("submit:minute:" + user.id, settings.submission_per_minute, 60)
+        reason = "submission_account_long_limit"
         take("submit:long:" + user.id, settings.submission_per_ten_minutes, 600)
+        reason = "submission_global_limit"
         take("submit:global", settings.submission_global_per_minute, 60)
     except ResourceBusy as exc:
         reject(
@@ -140,6 +158,7 @@ def admit_submission(db, user, text):
             alert,
             exc.retry_after,
             "Bạn đã gửi quá nhanh hoặc hệ thống đang đầy. Vui lòng thử lại sau.",
+            reason,
         )
     except GuardUnavailable:
         raise HTTPException(503, "Bộ giới hạn tài nguyên đang gián đoạn. Vui lòng thử lại.")

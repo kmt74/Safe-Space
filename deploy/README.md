@@ -90,6 +90,20 @@ Cần host, domain/DNS, HTTPS, secret, DB passwords trước khi mở đăng ký
 
 Các đường dẫn build/bind mount mặc định đã tính từ `deploy/compose/` về repo. Nếu đặt `MODEL_BUNDLE_DIR`, dùng **đường dẫn tuyệt đối trên host**, vì đường dẫn tương đối được Compose tính từ thư mục chứa file Compose đầu tiên. Không cần `--project-directory`.
 
+## Giới hạn và log hiệu năng
+
+Production giữ `AUTH_IP_PER_MINUTE=15`; thao tác ghi dùng lớp IP `WRITE_IP_PER_MINUTE=600` và lớp tài khoản `WRITE_ACCOUNT_PER_MINUTE=40` trên mỗi route template. Account được xác thực từ session trong DB; đổi cookie/session không tạo quota mới cho cùng account. Quota đăng bài/comment 10/phút, 20/10 phút, global 300/phút và giới hạn pending vẫn áp dụng riêng. API chỉ dùng client IP từ proxy riêng; Nginx ghi đè forwarded headers bằng địa chỉ Cloudflare cung cấp. Qua Vercel, địa chỉ này có thể là proxy egress, không tương đương một người dùng. Không tự tin `X-Forwarded-For` do client gửi để phân biệt account.
+
+Capacity busy retry sau `ML_CAPACITY_RETRY_SECONDS=0.5`; dispatcher tick theo `DISPATCHER_INTERVAL_SECONDS=0.25`. Retry có timestamp đến hạn được nhận trước grace 30 giây dành cho pending mới chưa có retry marker. Hết ngân sách ML thì chờ thời hạn thực của counter; Redis lỗi thì defer 5 giây, không chạy ML không giới hạn. Lease/CAS và ngân sách retry khi primary/fallback lỗi vẫn giữ nguyên.
+
+`ML_CALLS_PER_MINUTE` mặc định 120. Máy demo đã đo MiniLM 100–1.000 ký tự trước khi thử 240/phút, giữ concurrency 2. Không áp dụng số đo của máy này thành trần bảo đảm cho host khác; xem [báo cáo](../docs/reports/load-vercel-100-2026-11-27.md).
+
+`PERFORMANCE_LOGGING_ENABLED=true` bật các dòng JSON có `event=performance`, request ID do backend sinh và comment ID khi phân tích. Response trả `X-Request-ID` để tra log. Stage gồm request, auth, db_connect, submission_admission, submission_user_lock, submission_commit, ml_lease, ml_budget, ml_http, ml_inference, analysis_retry, routing và dispatcher_batch. `db_query` chỉ ghi SQL chậm từ `SLOW_QUERY_MS=100` hoặc lỗi, không ghi SQL/bind parameters. Không log token/cookie/password/text/IP trong các dòng performance. Access log của web/server có chính sách riêng.
+
+`db_connect` đo checkout + pre-ping + transaction start của dependency HTTP, không phải pool wait thuần hoặc toàn bộ connection acquisition trong worker. `ml_http` gồm tạo HTTP client và gọi service; `ml_inference` do model trả về. `routing_ms` từ thời điểm lưu comment tới commit routing, gồm chờ recovery. Dòng `analysis_retry` phân biệt lease busy, budget exhausted và guard unavailable. `submission_admission` phân biệt pending/account/global quota. Các span có thể lồng nhau; không cộng chúng thành latency tổng.
+
+Tra log đúng `request_id` hoặc `comment_id`, đối chiếu `retry_due_at`, queue age, budget/lease và stage chậm trước khi thay đổi tài nguyên. Log container xoay 10 MiB × 3 file; lưu evidence riêng trong lượt tải nếu cần phân tích toàn kỳ.
+
 ## Thay đổi từ cấu trúc cũ
 
 Toàn bộ Compose đã được chuyển khỏi thư mục gốc. Cấu hình production PostgreSQL được thống nhất thành `production.yml`; bản production SQLite và override mở cổng debug không còn được duy trì. Các project name và tên volumes của cấu hình được giữ nguyên, nên đổi đường dẫn file không tạo lại DB hoặc chuyển dữ liệu. Dịch vụ đang chạy chỉ nhận code/cấu hình mới khi chủ động rebuild/recreate.
