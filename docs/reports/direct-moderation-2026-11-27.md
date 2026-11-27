@@ -24,6 +24,12 @@ Quyền cấm/gỡ cấm, expected moderation version, chống tự cấm và gi
 - Lượt đầu menu cũ che nút ba chấm bài tiếp theo; sửa vị trí popup và regression qua. Một ca product chạy lúc Vite cập nhật source fail tạm; bộ source ổn định chạy lại 15/15 qua.
 - Ruff, Prettier, TypeScript/Vite build, diff whitespace và 8 cấu hình Compose qua. Test ML/LLM demo trong runner SQLite là fixture deterministic; kiểm tra public tách riêng.
 
+### Lỗi production phát hiện trong bước dọn smoke
+
+Luồng public đã qua ẩn trực tiếp, notification, appeal và BAN, nhưng LIFT trả 503. Đã tái hiện bằng role `ss_api` trên PostgreSQL tạm: code flush action trước rồi UPDATE `target_action_id`, trong khi cột liên kết lịch sử chỉ được INSERT, không được UPDATE. Sửa bằng cách đặt liên kết ngay trong constructor trước flush; không mở rộng grants. Regression trước sửa: 1 failed/10 passed; sau sửa: **11 passed**, bao gồm BAN → LIFT thực hiện bằng restricted role, kiểm chứng liên kết và quyền append-only.
+
+Một lần chạy public trước đó bị `ECONNRESET` lúc đăng nhập, chưa tới các thao tác kiểm duyệt; giữ log riêng `live-network-reset.txt`. Không quy lỗi transport đó cho logic moderation. Lượt có LIFT 503 giữ tại `live-before-lift-fix.txt/json`; bài test đã soft-delete. Sau cập nhật, gỡ cấm cho đúng tài khoản synthetic cũ qua API, xác nhận lại restriction; không sửa tay dữ liệu hoặc quyền DB.
+
 Logs trong `logs/evaluation/direct-moderation-20261127/`; PostgreSQL runner hỗ trợ `./scripts/test-pg-races.ps1 -TestFilter direct_hide` để tái kiểm tra bộ mới mà không chạy lại mọi ca lịch sử.
 
 Runner browser hỗ trợ `scripts/test_accounts_e2e.py --grep 'moderator hides'`. Dùng Node chạy Playwright CLI trực tiếp để filter chứa khoảng trắng hoạt động trên Windows, tránh lỗi quoting của `cmd /c` với đường dẫn `Program Files`.
@@ -33,6 +39,12 @@ Runner browser hỗ trợ `scripts/test_accounts_e2e.py --grep 'moderator hides'
 Trước cập nhật đã dump/restore kiểm chứng PostgreSQL schema 010, 12 users, 30 comments, 16 cases, 7 decisions và 85 audit. Backup: `backups/pre-vercel-20261127-141625-5b79c9/`, SHA-256 `1f5fe657773633d1ad43e4b7af0e8d4c72a91de17c82d8f216aedd357c519a44`; grants API/worker đúng. Giữ image rollback của 5 service tại các tag `pre-direct-moderation-20261127`, metadata trong `rollback-images.json`.
 
 Chỉ rebuild/recreate API/worker/dispatcher có source backend thay đổi và deploy React lên project Vercel hiện có. ML/model, DB volume và tunnel đang khỏe được giữ; Nginx restart để cập nhật địa chỉ container API. Không reset tài khoản, xóa dữ liệu thật hoặc tạo tunnel mới không cần thiết.
+
+Frontend Vercel READY tại `https://thraeds.vercel.app`, deployment `thraeds-17y6p614l-ptu2.vercel.app`, commit `11f72207d0a321cdd76d0e1108c8e42402042122`. Backend bổ sung bản sửa LIFT `bed9b53`; đã rebuild/recreate và health khỏe. Frontend không thay đổi trong hotfix LIFT. Chưa push GitHub.
+
+**Smoke HTTPS cuối: PASS**, 1 case/35,3 giây trên frontend thật và primary MiniLM/PostgreSQL/API role thật. Mod chọn mẫu/sửa lý do rồi ẩn phản hồi vốn PUBLISHED và chưa có case ML; không sinh brief LLM. Tác giả nhận notification và gửi được appeal. Mod BAN từ menu bài gốc khi không có spam alert; API chặn tác giả đăng tiếp. Cleanup LIFT trả 201, cả hai DELETE trả 200. Tài khoản synthetic từ lượt LIFT lỗi trước cũng đã được gỡ cấm qua API, có `recovered-cleanup.json`.
+
+Evidence cuối: `live-final.txt`, `direct-moderation-live.json`, `direct-hide-live.png`, `direct-ban-live.png`, `roles-before-lift-fix.txt`, `roles-after-lift-fix.txt`, `final-cleanup-verification.json` trong thư mục log của đợt này. Ảnh popup live đã được kiểm tra trực quan. Khi mở tab Vercel cũ, tải lại trang để nhận bundle mới.
 
 Smoke public dùng tài khoản/nội dung synthetic riêng; sau test gỡ lệnh cấm của tài khoản thử và soft-delete bài thử bằng API ownership, giữ audit. Chạy lại:
 
