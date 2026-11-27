@@ -315,10 +315,30 @@ def test_account_quota_and_guard_outage_do_not_admit_unbounded_work(client, monk
 
 def test_llm_budget_limits_actual_provider_calls(monkeypatch):
     monkeypatch.setattr(settings, "llm_calls_per_minute", 1)
-    snapshot = {"metadata": {"generation": {"provider": "gemini"}}}
+    from backend.brief_config import PROMPT_VERSION
+
+    snapshot = {
+        "text": "A respectful contribution.",
+        "policy": {"version": 1, "clauses": []},
+        "metadata": {
+            "generation": {
+                "provider": "gemini",
+                "model": "test-model",
+                "prompt_version": PROMPT_VERSION,
+            }
+        },
+    }
+    brief = {
+        "summary": "A contribution.",
+        "observed_evidence": [],
+        "ai_assessment": "Check context.",
+        "matched_policy_clauses": [],
+        "suggested_action": "REQUEST_MORE_REVIEW",
+        "points_to_check": [],
+    }
     calls = []
-    monkeypatch.setattr(jobs, "_generate", lambda s: (calls.append(1), "generated")[1])
-    assert jobs.generate(snapshot) == "generated"
+    monkeypatch.setattr(jobs, "_generate", lambda s: (calls.append(1) or brief, "test-model"))
+    assert jobs.generate(snapshot) == (brief, "test-model")
     with pytest.raises(guardrails.ResourceBusy):
         jobs.generate(snapshot)
     assert len(calls) == 1

@@ -2235,7 +2235,11 @@ function App() {
                               Brief không có sẵn:{' '}
                               {selected.brief.error === 'LLM_RESOURCE_LIMIT'
                                 ? 'Đã chạm hạn mức tài nguyên. Bạn vẫn có thể đọc bằng chứng và quyết định thủ công; thử tạo lại brief sau.'
-                                : selected.brief.error || selected.brief.status}
+                                : selected.brief.error === 'LLM_INPUT_BLOCKED'
+                                  ? 'Context không đáp ứng kiểm tra an toàn để gửi AI. Bạn vẫn có thể đọc nội dung gốc và quyết định thủ công.'
+                                  : selected.brief.error === 'LLM_OUTPUT_REJECTED'
+                                    ? 'Brief không vượt qua kiểm tra an toàn hoặc căn cứ. Hãy đối chiếu nội dung gốc và quyết định thủ công.'
+                                    : selected.brief.error || selected.brief.status}
                             </p>
                             <button
                               className="threads-secondary-pill"

@@ -9,8 +9,10 @@ from .brief_config import PROMPT_VERSION, SYSTEM_INSTRUCTION, generation_config
 from .config import settings
 from .db import Session, make_engine
 from .guardrails import GuardUnavailable, ResourceBusy, lease, take
+from .llm_safety import SafetyError, prepare_context, validate_output
 from .models import BriefJob, ReviewCase, uid
 from .schemas import Brief, validate_brief
+from .telemetry import emit
 
 WorkerSession = (
     sessionmaker(make_engine(settings.worker_database_url), expire_on_commit=False)
@@ -33,6 +35,7 @@ GEMINI_BRIEF_SCHEMA = {
                             "Copy one exact, contiguous, nonempty substring of the original "
                             "comment text. Preserve spelling, punctuation and case; do not "
                             "translate, paraphrase or join separate passages with ellipses."
+                            " Keep privacy placeholders exactly as supplied."
                         ),
                     },
                     "explanation": {"type": "string"},
@@ -76,16 +79,29 @@ GEMINI_BRIEF_SCHEMA = {
 
 def generate(snapshot):
     config = snapshot.get("metadata", {}).get("generation") or generation_config()
-    if config["provider"] == "demo":
-        return _generate(snapshot)
+    if config.get("prompt_version") != PROMPT_VERSION:
+        raise ValueError("PROMPT_VERSION_UNSUPPORTED")
+    if config["provider"] != "demo" and not config.get("model"):
+        raise ValueError("LLM_NOT_CONFIGURED")
     if len(json.dumps(snapshot, ensure_ascii=False)) > settings.llm_max_input_chars:
         raise ResourceBusy(60)
-    with lease(
-        "llm:global", settings.llm_max_concurrent, max(120, int(settings.llm_timeout_seconds) + 10)
-    ):
-        take("llm:minute", settings.llm_calls_per_minute, 60)
-        take("llm:day", settings.llm_calls_per_day, 86400)
-        return _generate(snapshot)
+    # This also covers durable jobs created before the privacy boundary was deployed.
+    prepared = prepare_context(snapshot)
+    emit("llm_safety", outcome="prepared", redactions=prepared.counts)
+    if len(json.dumps(prepared.payload, ensure_ascii=False)) > settings.llm_max_input_chars:
+        raise ResourceBusy(60)
+    if config["provider"] == "demo":
+        result, model = _generate(prepared.payload)
+    else:
+        with lease(
+            "llm:global",
+            settings.llm_max_concurrent,
+            max(120, int(settings.llm_timeout_seconds) + 10),
+        ):
+            take("llm:minute", settings.llm_calls_per_minute, 60)
+            take("llm:day", settings.llm_calls_per_day, 86400)
+            result, model = _generate(prepared.payload)
+    return validate_output(result, prepared), model
 
 
 def _generate(snapshot):
@@ -208,7 +224,9 @@ def process_job(job_id):
         # No provider response, API keys, or comment content in error logs/UI.
         result = None
         error = (
-            "LLM_RESOURCE_LIMIT"
+            str(exc)
+            if isinstance(exc, SafetyError)
+            else "LLM_RESOURCE_LIMIT"
             if isinstance(exc, (ResourceBusy, GuardUnavailable))
             else (
                 str(exc)
@@ -225,6 +243,8 @@ def process_job(job_id):
                 )
             )
         )
+        if isinstance(exc, SafetyError):
+            emit("llm_safety", outcome="blocked", reason=error, job_id=job_id)
     with WorkerSession() as db:
         job = db.get(BriefJob, job_id)
         if not job or job.lease != lease:
@@ -245,6 +265,8 @@ def process_job(job_id):
                     "GENERATION_CONFIG_UNPINNED",
                     "PROMPT_VERSION_UNSUPPORTED",
                     "LLM_RESOURCE_LIMIT",
+                    "LLM_INPUT_BLOCKED",
+                    "LLM_OUTPUT_REJECTED",
                 )
                 else "RETRY"
             )

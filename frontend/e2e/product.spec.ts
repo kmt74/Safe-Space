@@ -386,6 +386,42 @@ test('missing policy permits manual review and old briefs remain labelled stale'
   expect((await decision).postDataJSON().reason).toBe('Reviewed manually without a policy.');
 });
 
+for (const error of ['LLM_INPUT_BLOCKED', 'LLM_OUTPUT_REJECTED']) {
+  test(`safety-blocked brief ${error} keeps manual decisions available`, async ({ page }) => {
+    await mockApp(page, true);
+    const reviewCase = {
+      id: 'case1',
+      comment: oldComment,
+      status: 'UNDER_REVIEW',
+      kind: 'review',
+      version: 2,
+      priority: 2,
+      reason: 'ML flag',
+      created: 1,
+      policy: { version: 1, name: 'Policy', clauses: [] },
+      brief: { id: 'safe-job', status: 'FAILED', error, result: null },
+    };
+    await page.route('**/api/cases?**', (route) => route.fulfill({ json: [reviewCase] }));
+    await page.route('**/api/cases/case1/open', (route) => route.fulfill({ json: reviewCase }));
+    await page.route('**/api/cases/case1', (route) => route.fulfill({ json: reviewCase }));
+    await page.goto('/');
+    await page.getByRole('button', { name: /^Kiểm duyệt/ }).click();
+    await page.getByRole('button', { name: 'Mở case', exact: true }).click();
+    const message =
+      error === 'LLM_INPUT_BLOCKED'
+        ? 'Context không đáp ứng kiểm tra an toàn để gửi AI.'
+        : 'Brief không vượt qua kiểm tra an toàn hoặc căn cứ.';
+    await expect(page.getByText(message, { exact: false })).toBeVisible();
+    await page.getByLabel('Lý do quyết định').fill('Reviewed the original content manually.');
+    const decision = page.waitForRequest('**/api/cases/case1/decision');
+    await page.getByRole('button', { name: 'Duyệt đăng', exact: true }).click();
+    expect((await decision).postDataJSON()).toMatchObject({
+      action: 'APPROVE',
+      expected_version: 2,
+    });
+  });
+}
+
 for (const kind of ['review', 'appeal']) {
   test(`moderation ${kind} decisions enforce preset actions and send detailed reasons`, async ({
     page,

@@ -104,6 +104,22 @@ Capacity busy retry sau `ML_CAPACITY_RETRY_SECONDS=0.5`; dispatcher tick theo `D
 
 Tra log đúng `request_id` hoặc `comment_id`, đối chiếu `retry_due_at`, queue age, budget/lease và stage chậm trước khi thay đổi tài nguyên. Log container xoay 10 MiB × 3 file; lưu evidence riêng trong lượt tải nếu cần phân tích toàn kỳ.
 
+## An toàn context gửi LLM
+
+Prompt `moderator-brief-v3-safety` dùng lớp `backend/llm_safety.py` tại adapter cho cả Gemini, Anthropic và bản preview demo. Context được dựng lại theo allowlist; trường hồ sơ, session, metadata lạ và ID quyết định không cần thiết bị loại. Comment, report, appeal, lý do quyết định và policy được kiểm tra; email, chuỗi số liên hệ/định danh nhận diện được, IPv4/IPv6, URL, token/credential theo mẫu và secret đã cấu hình được thay bằng placeholder. Chuỗi số từ 7 chữ số được che theo hướng thận trọng; có thể che cả ngày tháng hoặc số không nhạy cảm. Không có công tắc bỏ qua lớp an toàn cho provider thật.
+
+Comment/ML/snapshot gốc trong DB không bị sửa bởi bước gửi LLM. Mapping placeholder chỉ tồn tại trong memory của lần gọi, không gửi provider hoặc lưu thêm. Quote từ model phải khớp nguyên đoạn trong comment đã che và không cắt giữa placeholder; server mới ánh xạ về đúng đoạn comment gốc. Prose do AI tạo không được khôi phục PII. Brief trả cho moderator có thể chứa quote gốc, phù hợp quyền xem comment hiện có; đây không phải cơ chế ẩn PII trong toàn bộ database/UI. Retention hiện hành vẫn xử lý bản gốc/snapshot/brief theo chính sách riêng.
+
+Các mẫu injection trực tiếp/giả role/chỉ dẫn lấy secret được chặn trước quota và HTTP. JSON được giữ ở data role riêng; system instruction không chứa nội dung người dùng. Đầu ra được kiểm schema/quote/clause/action, kiểm tra tiết lộ dữ liệu nhận diện được, placeholder giả, chỉ dẫn tấn công và một số khẳng định danh tính/lịch sử/ý định ngoài phạm vi bằng rule. Không gọi tool, fetch URL hoặc tự thực thi gợi ý của LLM.
+
+`LLM_INPUT_BLOCKED` và `LLM_OUTPUT_REJECTED` là lỗi terminal của job attempt, không tự retry. UI giải thích moderator vẫn được xử lý thủ công. Retry do moderator yêu cầu vẫn phải qua cùng gate. Lỗi mạng/503/JSON không hoàn tất tiếp tục dùng retry hữu hạn hiện có; không tăng timeout hoặc token budget để che lỗi trong đợt thay đổi này.
+
+Job có prompt cũ được giữ nguyên lịch sử và không tự đổi prompt. Nếu nhận `PROMPT_VERSION_UNSUPPORTED`, moderator yêu cầu tạo lại brief để tạo context mới với prompt hiện hành. Snapshot đã có PII nhưng dùng prompt hiện hành vẫn được lọc tại thời điểm thực thi. Deploy cùng source cho API/dispatcher/worker để context builder và worker dùng chung prompt version; cập nhật frontend để có thông báo hai mã safety mới. Không cần migration DB.
+
+Performance event `llm_safety` chỉ ghi outcome, số lượng redaction theo loại hoặc mã lỗi/job ID, không ghi match/prompt/response/mapping. Các artifact test được giữ trong `logs/evaluation/requirements-review-20261128/` và Git ignore. Kế hoạch/kết quả ở [review plan](../docs/REVIEW_PLAN_2026-11-27.md).
+
+Giới hạn: bộ rule không nhận diện mọi tên người/địa chỉ tự do, mọi cách viết né/encoding, hay mọi kết luận sai ngữ nghĩa. Chặn nhầm chỉ làm mất brief, không ẩn/ban nội dung. Schema hợp lệ và quote đúng không chứng minh nhận định đúng; moderator phải đối chiếu nguồn. Tham khảo nguyên tắc phòng vệ nhiều lớp của [OWASP Prompt Injection Prevention](https://cheatsheetseries.owasp.org/cheatsheets/LLM_Prompt_Injection_Prevention_Cheat_Sheet.html); không diễn giải bộ test hữu hạn thành bảo đảm chống jailbreak tuyệt đối.
+
 ## Thay đổi từ cấu trúc cũ
 
 Toàn bộ Compose đã được chuyển khỏi thư mục gốc. Cấu hình production PostgreSQL được thống nhất thành `production.yml`; bản production SQLite và override mở cổng debug không còn được duy trì. Các project name và tên volumes của cấu hình được giữ nguyên, nên đổi đường dẫn file không tạo lại DB hoặc chuyển dữ liệu. Dịch vụ đang chạy chỉ nhận code/cấu hình mới khi chủ động rebuild/recreate.
