@@ -2,6 +2,8 @@
 
 **Rà soát ngày 27/11/2026:** xem [kết quả và kế hoạch chi tiết](REVIEW_PLAN_2026-11-27.md) cùng [ma trận rà soát 60 mục](../evaluation/acceptance-review-20261127.csv). Các kết quả bên dưới được giữ theo ngày/revision lịch sử; trạng thái release hiện tại được phân biệt trong bản rà soát mới.
 
+**Sau khi bật Docker:** [báo cáo test, sửa và deploy Vercel](reports/vercel-demo-2026-11-27.md) ghi kết quả mới; demo `https://thraeds.vercel.app` đã qua browser HTTPS với model/LLM/DB/job thật. Các mục lịch sử về API 502/format fail trong rà soát ban đầu đã được xử lý.
+
 **Thay đổi phạm vi 21/11/2026 theo yêu cầu người dùng:** tài khoản chỉ còn tạo tài khoản và đăng nhập, không xác minh email/khôi phục/đổi mật khẩu/quản lý thiết bị. Không cần SMTP, Mailpit, account-mailer hoặc email delivery gate. Đăng ký dùng được ngay; tài khoản cũ giữ nguyên. Các mô tả email/account lifecycle ngày 17/11 bên dưới là lịch sử và đã được thay thế bởi phạm vi này. Những mục hạ tầng, ML, LLM, quota và vận hành khác vẫn được theo dõi riêng. Hướng dẫn hiện tại ở OPERATIONS mục 4.
 
 

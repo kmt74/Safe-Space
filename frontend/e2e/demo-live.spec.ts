@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { writeFile } from 'node:fs/promises';
 
 test.skip(process.env.DEMO_LIVE_E2E !== '1', 'Explicitly run scripts/test_vercel_demo.py');
 
@@ -74,6 +75,7 @@ test('public demo: real ML, Gemini, moderation, notifications and content appeal
     await expect(admin.getByRole('button', { name: 'Kiểm duyệt', exact: true })).toBeVisible();
 
     async function openAndWaitForBrief() {
+      const started = Date.now();
       await admin.getByRole('button', { name: 'Kiểm duyệt', exact: true }).click();
       await admin.getByLabel('Tìm case').fill(marker);
       await admin.getByRole('button', { name: 'Mở case', exact: true }).click();
@@ -98,7 +100,16 @@ test('public demo: real ML, Gemini, moderation, notifications and content appeal
       expect(brief.provider).toBe('gemini');
       expect(brief.result.summary.length).toBeGreaterThan(0);
       await expect(admin.locator('.threads-brief-summary')).not.toBeEmpty({ timeout: 10000 });
-      checks.push(`real Gemini brief READY: ${brief.model}, ${brief.duration_ms} ms`);
+      const briefs = (evidence.briefs ??= []) as unknown[];
+      briefs.push({
+        model: brief.model,
+        status: brief.status,
+        attempts: brief.attempts,
+        final_attempt_ms: brief.duration_ms,
+        observed_wait_ms: Date.now() - started,
+        prompt_version: brief.prompt_version,
+      });
+      checks.push(`real Gemini brief READY: ${brief.model}, ${brief.attempts} attempt(s)`);
     }
     await openAndWaitForBrief();
     await admin.getByLabel('Lý do quyết định').fill(`Synthetic demo check: insult. ${marker}`);
@@ -150,8 +161,10 @@ test('public demo: real ML, Gemini, moderation, notifications and content appeal
       cleanup.push({ id, status: result?.status() ?? 'network-error' });
     }
     evidence.cleanup = cleanup;
+    const evidencePath = testInfo.outputPath('public-demo-checks.json');
+    await writeFile(evidencePath, JSON.stringify(evidence, null, 2));
     await testInfo.attach('public-demo-checks', {
-      body: JSON.stringify(evidence, null, 2),
+      path: evidencePath,
       contentType: 'application/json',
     });
     await authorContext.close();

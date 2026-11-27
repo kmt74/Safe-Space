@@ -12,7 +12,7 @@ Mục tiêu được giao: xác minh các giả thiết trong bản rà soát, g
 | Feed/search dừng ở 50 kết quả | API có offset nhưng UI chưa dùng | Thêm pager và reset trang tìm kiếm khi đổi từ khóa; regression nhiều trang qua |
 | Prettier fail | Hai file cũ sai format | Chuẩn hóa file sửa; chạy lại gate trước deploy |
 | Race test không khởi tạo khi chạy cùng SQLite integration | Cổng 19001/19002/18000 bị kế thừa do Compose merge | Dùng `!override` cho ports, thêm kiểm tra cấu hình không còn kế thừa; 254 race cases qua |
-| Public API 502 | Docker vừa bật, tunnel demo vẫn exited | Xác minh backend/schema/backup trước, tạo lại tunnel và cập nhật Vercel sau khi các gate source qua |
+| Public API 502 | Docker vừa bật, tunnel demo vẫn exited | Đã khởi động stack, tạo lại tunnel, cập nhật backend origin và deploy Vercel; health và browser live qua |
 | Vercel chặn author của commit merge từ main | CLI JSON `TEAM_ACCESS_REQUIRED`; current HEAD author khác owner được dùng ở các deployment READY trước | Tạo commit chứa thay đổi bằng Git identity `kmt74` đã cấu hình sẵn; launcher giải thích lỗi mà không echo token. Không sửa author commit cũ hoặc membership |
 | Content appeal thiếu browser E2E backend thật | Bộ cũ chỉ có account/spam appeal và content API/mocks | Thêm hai kịch bản UI content UPHELD/OVERTURNED, có dispatcher demo riêng trong runner SQLite |
 
@@ -34,7 +34,7 @@ Docker metadata xác nhận stack Vercel dùng project `safespace-demo`, cấu h
 - Deploy unit tests: **6 passed**, gồm regression thông báo author access và không rò CLI secrets.
 - Backup/restore: **PASS**, counts và grants khớp.
 - Ruff lint/format, Prettier, TypeScript/Vite build và cả 8 topology Compose: **PASS**. Bundle JS gzip 95,10 kB.
-- Luồng Vercel thật: đang thực hiện, sẽ cập nhật kết quả ở đây.
+- Browser trên Vercel thật: **1 passed**, khoảng 1,2 phút; có primary MiniLM, Gemini, PostgreSQL và Celery thật. Một brief cần retry; xem chi tiết bên dưới.
 
 Log chi tiết tại `logs/evaluation/vercel-fix-20261127/`. Kết quả unit 211 của lượt rà soát trước giữ nguyên phạm vi; không cộng lẫn vào các bộ test mới.
 
@@ -44,6 +44,21 @@ Log chi tiết tại `logs/evaluation/vercel-fix-20261127/`. Kết quả unit 21
 - [WAI-ARIA modal dialog](https://www.w3.org/WAI/ARIA/apg/patterns/dialog-modal/): accessible name, Tab/Shift+Tab trong popup, Escape và trả focus cho nút mở. Đã kiểm bằng bàn phím; chưa thay thế kiểm thử screen reader toàn diện.
 - [Docker Compose merge](https://docs.docker.com/reference/compose-file/merge/): `!override` thay toàn bộ danh sách ports, cần Compose từ 2.24.4.
 - [Vercel project collaboration](https://vercel.com/docs/deployments/troubleshoot-project-collaboration): commit author cần quyền tương ứng trong project/team; dùng commit mới của danh tính đã cấu hình và có lịch sử deploy READY, không tự giả metadata hoặc đổi quyền team.
+
+## Kết quả public sau sửa
+
+- **URL:** https://thraeds.vercel.app. Vercel deployment `thraeds-42vxl3khc-ptu2.vercel.app` READY, commit ứng dụng `d543246797dbe1ef56ff63a4d52e289be8bb706c` trên `kmt`. Chưa push GitHub trong lượt này.
+- Backend giữ schema `010`, model chính `minilm-v1`, fallback `baseline-20261103-185321`, Celery, `gemini-3-flash-preview`, prompt `moderator-brief-v2`. Dữ liệu trước deploy 10 users/19 comments được giữ; không nhập DB SQLite khác.
+- Hai browser context riêng chạy UI đăng ký, reload giữ session, compose bài thường PUBLISHED và bài công kích HELD, đăng nhập admin, tìm/mở case, Gemini READY, HIDE, notification, content appeal, Gemini READY và OVERTURNED. Kiểm tra public visibility 404 → 200 đúng thời điểm; mobile 390×844 không tràn ngang.
+- Hai prediction dùng primary, `fallback_used=false`; thời gian ML ghi nhận 101,31 ms và 42,09 ms. Đây là hai mẫu routing phía server, **không phải p95/khả năng tải của hệ thống**.
+- Brief đầu READY sau 1 attempt, attempt cuối 4.855,78 ms; tổng từ tạo job đến cập nhật cuối **5,62 giây**. Brief appeal READY sau 2 attempts, tổng **47,56 giây**; attempt đầu chạy khoảng 40,1 giây theo worker log, lần cuối 6.514,11 ms. Không dùng duration lần cuối để báo tổng thời gian chờ. Một lượt retry này không chứng minh chất lượng/availability 90%.
+- Log không lưu đủ chi tiết đã lọc của attempt lỗi đầu để phân biệt provider/network. Thời lượng phù hợp timeout 40 giây là **suy luận**, không phải mã lỗi provider đã xác minh. Theo dõi LLM-01: ghi error code/status và elapsed từng attempt, giữ secret/content khỏi log, đánh giá deadline/fallback trên sample đủ lớn trước khi đổi cấu hình.
+- `/api/health` HTTPS 200; cookie Secure/HttpOnly/SameSite=Lax; mutation Origin lạ 403; API `Cache-Control: private, no-store`. Đây là kiểm tra proxy/auth cụ thể, không thay thế security audit đầy đủ.
+- Cuối smoke: một account synthetic được giữ, hai bài synthetic đều DELETED qua API ownership, case CLOSED. Đối chiếu DB vẫn có đúng **10 user và 19 comment không thuộc smoke**. Audit/quyết định được giữ.
+
+Evidence được giữ tại `logs/evaluation/vercel-fix-20261127/`: `deploy-after.txt`, `live-demo.txt`, `public-verification.json`, `live-db-verification.json`, `live-brief-timing.json`, `worker-live.txt` và `demo-author-mobile.png`. Thông tin secret nằm ngoài Git; tài khoản admin vẫn ở file local cũ. Smoke được chạy từ máy backend qua URL HTTPS công khai; chưa có xác nhận thao tác từ một mạng vật lý khác.
+
+Giữ máy backend, kết nối mạng và Docker bật khi demo. Nếu tunnel đã dừng hoặc PC khởi động lại, dùng lệnh `scripts/deploy_vercel.py --restart-backend` trong README để tạo tunnel và cập nhật origin Vercel. URL Vercel cố định; Quick Tunnel phía backend thay đổi sau lần tạo lại.
 
 ## Trình tự cập nhật demo
 
@@ -62,7 +77,7 @@ Log chi tiết tại `logs/evaluation/vercel-fix-20261127/`. Kết quả unit 21
 5. Tác giả vào Hoạt động để xem lý do, Trang cá nhân → Tùy chọn → Khiếu nại quyết định. Moderator mở lại case appeal, ghi lý do và chọn giữ hoặc chấp nhận khiếu nại. Tác giả nhận thông báo mới; nội dung công khai theo kết quả cuối.
 6. Xóa bài test của chính mình sau buổi demo. Không reset DB/volume để dọn dữ liệu.
 
-Smoke tự động `scripts/test_vercel_demo.py` chỉ chạy khi được gọi riêng; test mặc định skip file `demo-live.spec.ts`. Nó dùng hai browser context độc lập, primary ML (assert không fallback), hai lần Gemini brief, kiểm tra notifications/visibility và mobile overflow. Chỉ soft-delete bài do tài khoản synthetic tạo; account và audit được giữ để truy vết.
+Smoke tự động `scripts/test_vercel_demo.py` chỉ chạy khi được gọi riêng; test mặc định skip file `demo-live.spec.ts`. Nó dùng hai browser context độc lập, primary ML (assert không fallback), hai job Gemini brief (retry có thể gọi thêm), kiểm tra notifications/visibility và mobile overflow. Chỉ soft-delete bài do tài khoản synthetic tạo; account và audit được giữ để truy vết. Các lần chạy tiếp theo lưu `public-demo-checks.json` trong output Playwright, gồm attempts/thời gian chờ và kết quả cleanup; lượt đầu được đối chiếu thêm bằng DB/worker log như trên.
 
 ## Phần còn lại sau đợt sửa demo
 
