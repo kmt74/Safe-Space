@@ -1,5 +1,9 @@
 import { test, expect } from '@playwright/test';
 
+test.beforeEach(async ({ request }) => {
+  expect((await request.post('/__test__/reset-rate-limits')).status()).toBe(200);
+});
+
 test('moderator hides a published reply and bans its author directly without an ML alert', async ({
   page,
 }) => {
@@ -150,7 +154,11 @@ test('spam popup preserves model routing until a moderator bans the account', as
   await page.keyboard.press('Escape');
   await expect(dialog).toHaveCount(0);
   await expect(shortcut).toBeFocused();
-  await page.getByRole('button', { name: 'Mở case', exact: true }).click();
+  await page
+    .getByRole('row')
+    .filter({ hasText: 'You are an idiot. Another message after the spam alert.' })
+    .getByRole('button', { name: 'Mở case', exact: true })
+    .click();
   await shortcut.click();
   await expect(dialog.getByRole('heading', { name: 'Hồ sơ: ' + name })).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath('spam-evidence-desktop.png') });
