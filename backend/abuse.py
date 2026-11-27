@@ -455,6 +455,7 @@ def sanction(user_id: str, data: Sanction, u=Depends(moderator), db=Depends(get_
         raise HTTPException(
             409, "Tài khoản đang bị cấm. Gỡ lệnh hiện tại trước khi áp dụng lệnh mới."
         )
+    original = db.get(AccountAction, user.posting_ban_id) if data.action == "LIFT" else None
     action = AccountAction(
         user_id=user.id,
         actor_id=u.id,
@@ -462,6 +463,8 @@ def sanction(user_id: str, data: Sanction, u=Depends(moderator), db=Depends(get_
         reason=data.reason,
         alert_id=alert.id if alert else None,
         expires=now + data.hours * 3600 if data.hours else None,
+        # The audit link is immutable to ss_api after INSERT.
+        target_action_id=original.id if original else None,
     )
     db.add(action)
     db.flush()
@@ -470,10 +473,8 @@ def sanction(user_id: str, data: Sanction, u=Depends(moderator), db=Depends(get_
         user.posting_ban_reason = action.reason
         user.posting_ban_id = action.id
     elif data.action == "LIFT":
-        original = db.get(AccountAction, user.posting_ban_id)
         if original:
             original.ended_at = now
-            action.target_action_id = original.id
         user.posting_banned_until, user.posting_ban_reason, user.posting_ban_id = 0, "", None
     if alert and data.action != "LIFT":
         alert.status, alert.active_user_id, alert.updated = "CLOSED", None, now

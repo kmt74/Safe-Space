@@ -3,6 +3,7 @@
 import os
 import subprocess
 import sys
+import uuid
 from pathlib import Path
 
 import psycopg
@@ -117,6 +118,71 @@ def test_account_moderation_grants_keep_evidence_and_decisions_append_only():
             execute_as(API_URL, f"DELETE FROM {table} WHERE false")
     with pytest.raises(psycopg.errors.InsufficientPrivilege):
         execute_as(API_URL, "UPDATE account_actions SET reason = 'rewritten' WHERE false")
+    with pytest.raises(psycopg.errors.InsufficientPrivilege):
+        execute_as(API_URL, "UPDATE account_actions SET target_action_id = NULL WHERE false")
+
+
+def test_ban_and_lift_work_with_actual_restricted_api_role():
+    from sqlalchemy import create_engine, delete
+    from sqlalchemy.orm import Session
+
+    from backend.abuse import Sanction, sanction
+    from backend.models import AccountAction, Audit, User
+
+    owner_engine = create_engine(OWNER_URL)
+    api_engine = create_engine(API_URL)
+    marker = uuid.uuid4().hex
+    ids = []
+    try:
+        with Session(owner_engine) as db:
+            actor = User(
+                name="Role mod",
+                email=f"mod-{marker}@example.test",
+                role="moderator",
+                password_hash="unused",
+            )
+            target = User(
+                name="Role author",
+                email=f"author-{marker}@example.test",
+                role="author",
+                password_hash="unused",
+            )
+            db.add_all([actor, target])
+            db.commit()
+            ids = [actor.id, target.id]
+        with Session(api_engine) as db:
+            actor = db.get(User, ids[0])
+            banned = sanction(
+                ids[1],
+                Sanction(
+                    action="BAN", hours=1, reason="Restricted role regression.", expected_version=0
+                ),
+                actor,
+                db,
+            )
+            assert banned["restriction"]["banned"]
+            lifted = sanction(
+                ids[1],
+                Sanction(
+                    action="LIFT", reason="Lift the synthetic restriction.", expected_version=1
+                ),
+                actor,
+                db,
+            )
+            assert not lifted["restriction"]["banned"]
+            assert (
+                db.get(AccountAction, lifted["action"]["id"]).target_action_id
+                == banned["action"]["id"]
+            )
+    finally:
+        if ids:
+            with Session(owner_engine) as db:
+                db.execute(delete(Audit).where(Audit.actor_id == ids[0]))
+                db.execute(delete(AccountAction).where(AccountAction.user_id == ids[1]))
+                db.execute(delete(User).where(User.id.in_(ids)))
+                db.commit()
+        api_engine.dispose()
+        owner_engine.dispose()
 
 
 def test_owner_can_run_migrations_and_ddl():
