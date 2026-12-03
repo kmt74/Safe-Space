@@ -24,7 +24,7 @@ def test_every_api_success_has_a_json_schema(client):
                     method,
                     path,
                 )
-    assert operations == 46
+    assert operations == 50
 
 
 @pytest.mark.parametrize(

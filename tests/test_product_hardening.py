@@ -275,7 +275,7 @@ def test_migration_upgrade_and_sqlite_restore(tmp_path):
                     "INSERT INTO comments(id,author_id,text,status,content_version,idempotency_key,created) VALUES('c','u','Saved content','PUBLISHED',1,'migration-key',1)"
                 )
     with sqlite3.connect(source) as db:
-        assert db.execute("SELECT version_num FROM alembic_version").fetchone()[0] == "010"
+        assert db.execute("SELECT version_num FROM alembic_version").fetchone()[0] == "012"
         assert db.execute(
             "SELECT name FROM sqlite_master WHERE name='ix_comments_author_created'"
         ).fetchone()

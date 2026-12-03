@@ -9,10 +9,10 @@ import argparse
 import csv
 import json
 import math
+import re
 import statistics
 import sys
 import time
-import re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -29,10 +29,30 @@ POLICY = {
     "id": 1,
     "name": "Community Guidelines v1",
     "clauses": [
-        {"id": "HATE-01", "title": "Hate speech", "text": "Content targeting identity groups with dehumanizing language.", "labels": ["identity_hate"]},
-        {"id": "THREAT-01", "title": "Threats", "text": "Explicit or credible threats of violence or harm.", "labels": ["threat"]},
-        {"id": "ABUSE-01", "title": "Personal abuse", "text": "Insults or severe personal attacks targeting individuals.", "labels": ["toxic", "insult", "severe_toxic"]},
-        {"id": "OBS-01", "title": "Obscene content", "text": "Grossly offensive language without redeeming context.", "labels": ["obscene"]},
+        {
+            "id": "HATE-01",
+            "title": "Hate speech",
+            "text": "Content targeting identity groups with dehumanizing language.",
+            "labels": ["identity_hate"],
+        },
+        {
+            "id": "THREAT-01",
+            "title": "Threats",
+            "text": "Explicit or credible threats of violence or harm.",
+            "labels": ["threat"],
+        },
+        {
+            "id": "ABUSE-01",
+            "title": "Personal abuse",
+            "text": "Insults or severe personal attacks targeting individuals.",
+            "labels": ["toxic", "insult", "severe_toxic"],
+        },
+        {
+            "id": "OBS-01",
+            "title": "Obscene content",
+            "text": "Grossly offensive language without redeeming context.",
+            "labels": ["obscene"],
+        },
     ],
 }
 
@@ -77,9 +97,13 @@ def limit_evaluation_jobs(jobs, max_requests=None):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--live", action="store_true", help="send sample text to configured LLM provider(s)")
+    parser.add_argument(
+        "--live", action="store_true", help="send sample text to configured LLM provider(s)"
+    )
     parser.add_argument("--model", action="append", help="model override; may be repeated")
-    parser.add_argument("--rounds", type=int, default=1, help="repeat the fixed sample order this many times")
+    parser.add_argument(
+        "--rounds", type=int, default=1, help="repeat the fixed sample order this many times"
+    )
     parser.add_argument(
         "--max-requests",
         type=int,
@@ -91,7 +115,9 @@ def main():
         default=3.1,
         help="minimum pause after each OpenRouter request to stay below 20 requests/minute",
     )
-    parser.add_argument("--output-dir", type=Path, default=DEFAULT_OUT, help="directory for result JSON files")
+    parser.add_argument(
+        "--output-dir", type=Path, default=DEFAULT_OUT, help="directory for result JSON files"
+    )
     parser.add_argument(
         "--scores-file",
         type=Path,
@@ -115,10 +141,16 @@ def main():
     if settings.gemini_api_key and settings.llm_provider in ("gemini", ""):
         models = args.model or [settings.gemini_model]
         providers.extend(("gemini", model) for model in models)
-    if settings.anthropic_api_key and settings.anthropic_model and settings.llm_provider in ("anthropic", ""):
+    if (
+        settings.anthropic_api_key
+        and settings.anthropic_model
+        and settings.llm_provider in ("anthropic", "")
+    ):
         providers.append(("anthropic", settings.anthropic_model))
     if not args.live:
-        print("Live calls skipped. Pass --live to send the fixed sample set to configured providers.")
+        print(
+            "Live calls skipped. Pass --live to send the fixed sample set to configured providers."
+        )
         configured = [
             name
             for name, available in (
@@ -131,7 +163,10 @@ def main():
         print("Configured credentials:", ", ".join(configured) or "none")
         return 0
     if not providers:
-        print("No configured credentials for the selected provider; no requests sent.", file=sys.stderr)
+        print(
+            "No configured credentials for the selected provider; no requests sent.",
+            file=sys.stderr,
+        )
         return 2
 
     if output_dir.exists() and any(output_dir.iterdir()):
@@ -141,9 +176,21 @@ def main():
     model_key = {}
     manual = scores_file
     manual.parent.mkdir(parents=True, exist_ok=True)
-    score_fields = ["sample_id", "model_alias", "round", "non_fabrication_1_3", "quote_accuracy_1_3", "usefulness_1_3", "notes"]
-    existing = list(csv.DictReader(manual.open(encoding="utf-8", newline=""))) if manual.exists() else []
-    seen = {(row.get("sample_id"), row.get("model_alias"), row.get("round", "1")) for row in existing}
+    score_fields = [
+        "sample_id",
+        "model_alias",
+        "round",
+        "non_fabrication_1_3",
+        "quote_accuracy_1_3",
+        "usefulness_1_3",
+        "notes",
+    ]
+    existing = (
+        list(csv.DictReader(manual.open(encoding="utf-8", newline=""))) if manual.exists() else []
+    )
+    seen = {
+        (row.get("sample_id"), row.get("model_alias"), row.get("round", "1")) for row in existing
+    }
     for index, (provider, model) in enumerate(providers, start=1):
         for round_number in range(1, args.rounds + 1):
             for sample in samples:
@@ -237,7 +284,8 @@ def main():
                     "valid_brief": False,
                     "error_type": type(exc).__name__,
                     "failure_stage": failure_stage,
-                    "http_status": diagnostics.get("http_status") or getattr(response, "status_code", None),
+                    "http_status": diagnostics.get("http_status")
+                    or getattr(response, "status_code", None),
                 }
             )
             if diagnostics.get("raw_response_body"):
@@ -257,9 +305,7 @@ def main():
             comment = sample["text"]
             row["quotes_match"] = all(
                 item["quote"] in comment for item in row["brief"]["observed_evidence"]
-            ) and all(
-                item["quote"] in comment for item in row["brief"]["matched_policy_clauses"]
-            )
+            ) and all(item["quote"] in comment for item in row["brief"]["matched_policy_clauses"])
             explanatory_text = "\n".join(
                 [
                     row["brief"]["summary"],
@@ -288,8 +334,7 @@ def main():
             else f"error={row.get('error_type')} http={row.get('http_status') or 'n/a'}"
         )
         print(
-            f"[{model_alias} {round_number}/{sample['id']}] {result_label} "
-            f"{row['latency_s']:.2f}s",
+            f"[{model_alias} {round_number}/{sample['id']}] {result_label} {row['latency_s']:.2f}s",
             flush=True,
         )
         if provider == "openrouter":
@@ -327,7 +372,9 @@ def main():
         times = sorted(r["latency_s"] for r in rows)
         p95 = times[min(int(0.95 * len(times)), len(times) - 1)]
         valid = sum(r["valid_brief"] for r in rows)
-        print(f"{'model-' + str(index):40} {statistics.median(times):7.2f}s {p95:7.2f}s {valid}/{len(rows)}")
+        print(
+            f"{'model-' + str(index):40} {statistics.median(times):7.2f}s {p95:7.2f}s {valid}/{len(rows)}"
+        )
     print(f"Manual scoring template: {manual}")
     return 0
 

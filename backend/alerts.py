@@ -9,7 +9,16 @@ from .db import Session
 from .models import AdminAlert, uid
 
 log = logging.getLogger("admin.alerts")
-ALLOWED_DETAILS = {"job_id", "case_id", "provider", "fallback_provider", "error", "http_status", "attempts", "kinds"}
+ALLOWED_DETAILS = {
+    "job_id",
+    "case_id",
+    "provider",
+    "fallback_provider",
+    "error",
+    "http_status",
+    "attempts",
+    "kinds",
+}
 SEVERITY = {"INFO": 0, "WARNING": 1, "CRITICAL": 2}
 
 
@@ -18,7 +27,8 @@ def notify_admin(key, severity, title, message, hint=None, details=None):
     try:
         now = time.time()
         safe_details = {
-            key: value for key, value in (details or {}).items()
+            key: value
+            for key, value in (details or {}).items()
             if key in ALLOWED_DETAILS and isinstance(value, (str, int, float, bool, type(None)))
         }
         with Session() as db:
@@ -38,10 +48,20 @@ def notify_admin(key, severity, title, message, hint=None, details=None):
                 elif alert.acknowledged_at and now - alert.acknowledged_at > 1800:
                     alert.acknowledged_at = alert.acknowledged_by = None
             else:
-                db.add(AdminAlert(
-                    id=uid(), key=key, severity=severity, title=title, message=message,
-                    hint=hint, details=safe_details, count=1, created=now, last_seen=now,
-                ))
+                db.add(
+                    AdminAlert(
+                        id=uid(),
+                        key=key,
+                        severity=severity,
+                        title=title,
+                        message=message,
+                        hint=hint,
+                        details=safe_details,
+                        count=1,
+                        created=now,
+                        last_seen=now,
+                    )
+                )
             db.commit()
     except Exception:  # noqa: BLE001
         log.exception("ALERT_STORE_FAILED key=%s", key)
@@ -49,7 +69,9 @@ def notify_admin(key, severity, title, message, hint=None, details=None):
 
 def job_failed(job_id, case_id, error, attempts):
     notify_admin(
-        "JOB_FAILED_ALL_PROVIDERS", "CRITICAL", "Không tạo được brief",
+        "JOB_FAILED_ALL_PROVIDERS",
+        "CRITICAL",
+        "Không tạo được brief",
         "Brief không khả dụng sau các lần thử. Moderator cần xem xét case thủ công.",
         "Kiểm tra trạng thái nhà cung cấp model và thử tạo brief lại.",
         {"job_id": job_id, "case_id": case_id, "error": error, "attempts": attempts},
@@ -58,7 +80,9 @@ def job_failed(job_id, case_id, error, attempts):
 
 def fallback_used(primary, fallback):
     notify_admin(
-        "FALLBACK_USED", "WARNING", "Đang dùng model dự phòng",
+        "FALLBACK_USED",
+        "WARNING",
+        "Đang dùng model dự phòng",
         "Model chính gặp lỗi; hệ thống đã chuyển sang nhà cung cấp dự phòng.",
         "Kiểm tra tình trạng và hạn mức của model chính.",
         {"provider": primary, "fallback_provider": fallback},
@@ -67,7 +91,8 @@ def fallback_used(primary, fallback):
 
 def credentials_problem(provider, status):
     notify_admin(
-        f"CREDENTIALS_FAILED:{provider}", "CRITICAL",
+        f"CREDENTIALS_FAILED:{provider}",
+        "CRITICAL",
         f"{provider} từ chối thông tin xác thực",
         "API key có thể sai, hết hạn hoặc bị thu hồi.",
         f"Kiểm tra API key của {provider} trong cấu hình.",
@@ -77,7 +102,9 @@ def credentials_problem(provider, status):
 
 def fallback_not_configured():
     notify_admin(
-        "FALLBACK_NOT_CONFIGURED", "CRITICAL", "Chưa cấu hình model dự phòng",
+        "FALLBACK_NOT_CONFIGURED",
+        "CRITICAL",
+        "Chưa cấu hình model dự phòng",
         "Nhà cung cấp model chính đang hoạt động nhưng chưa có cấu hình dự phòng hợp lệ.",
         "Cấu hình nhà cung cấp, model và API key dự phòng.",
     )
@@ -85,7 +112,9 @@ def fallback_not_configured():
 
 def guardrails_unavailable():
     notify_admin(
-        "GUARDRAILS_UNAVAILABLE", "CRITICAL", "Không truy cập được dịch vụ giới hạn tải",
+        "GUARDRAILS_UNAVAILABLE",
+        "CRITICAL",
+        "Không truy cập được dịch vụ giới hạn tải",
         "Bộ giới hạn tài nguyên không phản hồi; các job phân tích có thể phải thử lại.",
         "Kiểm tra Redis hoặc dịch vụ guardrails.",
     )

@@ -4,6 +4,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 
 import pytest
+from fake_llm_server import REAL_HTTPX_CLIENT, FakeLlmServer, server_url
 from sqlalchemy import func, select
 
 from backend.config import settings
@@ -20,7 +21,6 @@ from backend.models import (
     User,
     uid,
 )
-from fake_llm_server import FakeLlmServer, REAL_HTTPX_CLIENT, server_url
 
 pytestmark = pytest.mark.fallback_case
 _ACTIVE_RESULT_RECORD = None
@@ -150,9 +150,7 @@ def test_f0_job_completes_on_primary_without_fallback(fallback_stack):
     assert fallback_stack.count("gemini") == 0
 
 
-@pytest.mark.parametrize(
-    ("primary_mode", "delay"), [("success", 0.3), ("disconnect", 0)]
-)
+@pytest.mark.parametrize(("primary_mode", "delay"), [("success", 0.3), ("disconnect", 0)])
 def test_f1_f2_transport_fault_completes_through_fallback(fallback_stack, primary_mode, delay):
     fallback_stack.set_mode("openrouter", primary_mode, delay=delay)
     job_id, _case_id = _create_job()
@@ -466,8 +464,9 @@ def test_f16_global_lease_has_no_budget_for_two_long_provider_calls(
 ):
     import contextlib
 
-    import backend.jobs as jobs
     import httpx
+
+    import backend.jobs as jobs
 
     monkeypatch.setattr(settings, "llm_timeout_seconds", 75)
     observed_lease_seconds = []
@@ -498,7 +497,7 @@ def test_f16_global_lease_has_no_budget_for_two_long_provider_calls(
                 "model": "fake/primary",
                 "prompt_version": "moderator-brief-v3-safety",
             }
-        }
+        },
     }
 
     jobs.generate(snapshot)

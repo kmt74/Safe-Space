@@ -30,7 +30,6 @@ from backend.models import Policy, User
 from backend.schemas import LABELS
 from backend.seed import CLAUSES
 
-
 FALLBACK_RUN_ID = None
 FALLBACK_RUN_TIMESTAMP = None
 

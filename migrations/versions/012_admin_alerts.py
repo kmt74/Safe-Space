@@ -31,7 +31,9 @@ def upgrade():
     if "admin_alerts" in tables:
         cols = {c["name"] for c in sa.inspect(op.get_bind()).get_columns("admin_alerts")}
         for name, column in (
-            ("key", "key"), ("severity", "severity"), ("created", "created"),
+            ("key", "key"),
+            ("severity", "severity"),
+            ("created", "created"),
             ("resolved_at", "resolved_at"),
         ):
             index = f"ix_admin_alerts_{name}"

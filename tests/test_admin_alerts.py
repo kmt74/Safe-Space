@@ -5,7 +5,10 @@ from backend.models import AdminAlert
 
 def test_admin_can_view_and_ack_in_app_alert(client):
     notify_admin(
-        "TEST_FAILURE", "CRITICAL", "Cảnh báo kiểm thử", "Cần kiểm tra dịch vụ.",
+        "TEST_FAILURE",
+        "CRITICAL",
+        "Cảnh báo kiểm thử",
+        "Cần kiểm tra dịch vụ.",
         "Xem cấu hình.",
         {"job_id": "job-1", "case_id": "case-1", "api_key": "must-not-persist"},
     )

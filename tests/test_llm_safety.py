@@ -126,7 +126,10 @@ def test_both_provider_payloads_redact_all_sources_and_keep_local_quotes(monkeyp
             assert "synthetic-adapter-secret-47" not in payload_text
             assert "untrusted data" in payload_text
             assert result["observed_evidence"][0]["quote"] == original["text"]
-            assert snapshot == original
+            assert snapshot == original | {
+                "metadata": original["metadata"]
+                | {"generation_used": {"provider": provider, "model": "test-model"}}
+            }
 
 
 def test_allowlist_discards_profile_extra_fields_and_unneeded_decision_ids():

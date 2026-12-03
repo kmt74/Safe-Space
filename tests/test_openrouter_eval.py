@@ -90,7 +90,9 @@ class OpenRouterEvalTests(unittest.TestCase):
         settings.llm_max_output_tokens = 4096
         diagnostics = {}
 
-        data, model, usage = jobs._generate(_snapshot(), include_usage=True, diagnostics=diagnostics)
+        data, model, usage = jobs._generate(
+            _snapshot(), include_usage=True, diagnostics=diagnostics
+        )
 
         self.assertEqual(data, _brief())
         self.assertEqual(model, body["model"])
@@ -106,7 +108,11 @@ class OpenRouterEvalTests(unittest.TestCase):
             "choices": [
                 {
                     "finish_reason": "length",
-                    "message": {"role": "assistant", "content": None, "reasoning": f"hidden {api_key}"},
+                    "message": {
+                        "role": "assistant",
+                        "content": None,
+                        "reasoning": f"hidden {api_key}",
+                    },
                 }
             ],
         }

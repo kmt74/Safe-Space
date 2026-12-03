@@ -339,7 +339,7 @@ def test_llm_budget_limits_actual_provider_calls(monkeypatch):
     calls = []
     monkeypatch.setattr(jobs, "_generate", lambda s: (calls.append(1) or brief, "test-model"))
     assert jobs.generate(snapshot) == (brief, "test-model")
-    with pytest.raises(guardrails.ResourceBusy):
+    with pytest.raises(jobs.AllProvidersFailed):
         jobs.generate(snapshot)
     assert len(calls) == 1
 
@@ -426,7 +426,7 @@ def test_llm_capacity_failure_still_allows_manual_decisions(client, monkeypatch)
     jobs.process_job(opened["brief"]["id"])
     with Session() as db:
         job = db.get(BriefJob, opened["brief"]["id"])
-        assert job.status == "FAILED" and job.error == "LLM_RESOURCE_LIMIT"
+        assert job.status == "RETRY" and job.error == "LLM_RESOURCE_LIMIT"
     response = client.post(
         "/api/cases/" + item["case_id"] + "/decision",
         json={

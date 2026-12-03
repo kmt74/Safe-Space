@@ -44,7 +44,9 @@ def export_blind(results_path, output_dir, seed):
     (output_dir / "mapping.json").write_text(
         json.dumps(mapping, ensure_ascii=False, indent=2), encoding="utf-8"
     )
-    print(f"Exported {len(items)} valid briefs. Rate blind_items.json only; keep mapping.json closed until scoring is saved.")
+    print(
+        f"Exported {len(items)} valid briefs. Rate blind_items.json only; keep mapping.json closed until scoring is saved."
+    )
 
 
 def merge_scores(blind_scores_path, mapping_path, score_template_path):
@@ -67,8 +69,7 @@ def merge_scores(blind_scores_path, mapping_path, score_template_path):
         with score_template_path.open(encoding="utf-8-sig", newline="") as f:
             existing = list(csv.DictReader(f))
     index = {
-        (r.get("sample_id"), r.get("model_alias"), str(r.get("round", "1"))): r
-        for r in existing
+        (r.get("sample_id"), r.get("model_alias"), str(r.get("round", "1"))): r for r in existing
     }
     for rated in blind_rows:
         link = mapping.get(rated.get("blind_id"))
@@ -91,12 +92,18 @@ def merge_scores(blind_scores_path, mapping_path, score_template_path):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--results", type=Path, help="path to all_results.json; exports blind files")
-    parser.add_argument("--output-dir", type=Path, default=Path("evaluation/brief_results_v4_openrouter"))
+    parser.add_argument(
+        "--results", type=Path, help="path to all_results.json; exports blind files"
+    )
+    parser.add_argument(
+        "--output-dir", type=Path, default=Path("evaluation/brief_results_v4_openrouter")
+    )
     parser.add_argument("--seed", type=int, default=2026)
     parser.add_argument("--merge-scores", type=Path, help="blind_scores.csv to merge after rating")
     parser.add_argument("--mapping", type=Path, help="mapping.json created during blind export")
-    parser.add_argument("--score-template", type=Path, default=Path("evaluation/brief_scores_v4.csv"))
+    parser.add_argument(
+        "--score-template", type=Path, default=Path("evaluation/brief_scores_v4.csv")
+    )
     args = parser.parse_args()
 
     def resolve(path):
@@ -105,7 +112,9 @@ def main():
     if args.merge_scores:
         if not args.mapping:
             parser.error("--mapping is required with --merge-scores")
-        merge_scores(resolve(args.merge_scores), resolve(args.mapping), resolve(args.score_template))
+        merge_scores(
+            resolve(args.merge_scores), resolve(args.mapping), resolve(args.score_template)
+        )
         return 0
     if not args.results:
         parser.error("--results is required unless --merge-scores is used")

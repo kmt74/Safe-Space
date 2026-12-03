@@ -345,3 +345,25 @@ class PendingAppealItem(AccountAppealResponse):
     user_id: str
     user_name: str
     decision: AccountActionResponse
+
+
+class AdminAlertResponse(ApiResponse):
+    id: str
+    key: str
+    severity: Literal["INFO", "WARNING", "CRITICAL"]
+    title: str
+    message: str
+    hint: str | None
+    details: dict
+    count: int
+    created: float
+    last_seen: float
+    acknowledged_at: float | None
+    resolved_at: float | None
+
+
+class AdminAlertSummaryResponse(ApiResponse):
+    alerts: list[AdminAlertResponse]
+    unacknowledged: int
+    critical: int
+    server_time: float

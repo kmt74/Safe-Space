@@ -42,6 +42,8 @@ from .models import (
 )
 from .responses import (
     ActivePolicyResponse,
+    AdminAlertResponse,
+    AdminAlertSummaryResponse,
     AuditItem,
     BriefResponse,
     BriefStatusResponse,
@@ -844,32 +846,56 @@ def read_notifications(u=Depends(current_user), db=Depends(get_db)):
 
 def _admin_alert_view(alert):
     return {
-        "id": alert.id, "key": alert.key, "severity": alert.severity,
-        "title": alert.title, "message": alert.message, "hint": alert.hint,
-        "details": alert.details or {}, "count": alert.count, "created": alert.created,
-        "last_seen": alert.last_seen, "acknowledged_at": alert.acknowledged_at,
+        "id": alert.id,
+        "key": alert.key,
+        "severity": alert.severity,
+        "title": alert.title,
+        "message": alert.message,
+        "hint": alert.hint,
+        "details": alert.details or {},
+        "count": alert.count,
+        "created": alert.created,
+        "last_seen": alert.last_seen,
+        "acknowledged_at": alert.acknowledged_at,
         "resolved_at": alert.resolved_at,
     }
 
 
-@app.get("/api/admin/alerts/summary")
+@app.get("/api/admin/alerts/summary", response_model=AdminAlertSummaryResponse)
 def admin_alert_summary(u=Depends(admin), db=Depends(get_db)):
-    rows = list(db.scalars(select(AdminAlert).where(AdminAlert.resolved_at.is_(None))
-                           .order_by(AdminAlert.last_seen.desc()).limit(50)))
-    return {"alerts": [_admin_alert_view(row) for row in rows],
-            "unacknowledged": sum(row.acknowledged_at is None for row in rows),
-            "critical": sum(row.severity == "CRITICAL" and row.acknowledged_at is None for row in rows),
-            "server_time": time.time()}
+    rows = list(
+        db.scalars(
+            select(AdminAlert)
+            .where(AdminAlert.resolved_at.is_(None))
+            .order_by(AdminAlert.last_seen.desc())
+            .limit(50)
+        )
+    )
+    return {
+        "alerts": [_admin_alert_view(row) for row in rows],
+        "unacknowledged": sum(row.acknowledged_at is None for row in rows),
+        "critical": sum(row.severity == "CRITICAL" and row.acknowledged_at is None for row in rows),
+        "server_time": time.time(),
+    }
 
 
-@app.get("/api/admin/alerts")
-def admin_alert_history(severity: str | None = Query(None), resolved: bool = False,
-                        limit: int = Query(50, ge=1, le=100), u=Depends(admin), db=Depends(get_db)):
+@app.get("/api/admin/alerts", response_model=list[AdminAlertResponse])
+def admin_alert_history(
+    severity: str | None = Query(None),
+    resolved: bool = False,
+    limit: int = Query(50, ge=1, le=100),
+    u=Depends(admin),
+    db=Depends(get_db),
+):
     query = select(AdminAlert).where(
-        AdminAlert.resolved_at.is_not(None) if resolved else AdminAlert.resolved_at.is_(None))
+        AdminAlert.resolved_at.is_not(None) if resolved else AdminAlert.resolved_at.is_(None)
+    )
     if severity in ("INFO", "WARNING", "CRITICAL"):
         query = query.where(AdminAlert.severity == severity)
-    return [_admin_alert_view(row) for row in db.scalars(query.order_by(AdminAlert.last_seen.desc()).limit(limit))]
+    return [
+        _admin_alert_view(row)
+        for row in db.scalars(query.order_by(AdminAlert.last_seen.desc()).limit(limit))
+    ]
 
 
 @app.post("/api/admin/alerts/{alert_id}/ack", response_model=OkResponse)
@@ -885,9 +911,15 @@ def acknowledge_admin_alert(alert_id: str, u=Depends(admin), db=Depends(get_db))
 
 @app.post("/api/admin/alerts/ack-all", response_model=OkResponse)
 def acknowledge_admin_alerts(u=Depends(admin), db=Depends(get_db)):
-    db.execute(update(AdminAlert).where(AdminAlert.resolved_at.is_(None),
-                 AdminAlert.severity.in_(["WARNING", "INFO"]),
-                 AdminAlert.acknowledged_at.is_(None)).values(acknowledged_at=time.time(), acknowledged_by=u.id))
+    db.execute(
+        update(AdminAlert)
+        .where(
+            AdminAlert.resolved_at.is_(None),
+            AdminAlert.severity.in_(["WARNING", "INFO"]),
+            AdminAlert.acknowledged_at.is_(None),
+        )
+        .values(acknowledged_at=time.time(), acknowledged_by=u.id)
+    )
     db.commit()
     return {"ok": True}
 

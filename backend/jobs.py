@@ -1,5 +1,4 @@
 import json
-import logging
 import re
 import time
 from copy import deepcopy
@@ -8,6 +7,21 @@ import httpx
 from sqlalchemy import update
 from sqlalchemy.orm import sessionmaker
 
+from .alerts import (
+    credentials_problem as alert_credentials_problem,
+)
+from .alerts import (
+    fallback_not_configured as alert_fallback_not_configured,
+)
+from .alerts import (
+    fallback_used as alert_fallback_used,
+)
+from .alerts import (
+    guardrails_unavailable as alert_guardrails_unavailable,
+)
+from .alerts import (
+    job_failed as alert_job_failed,
+)
 from .brief_config import PROMPT_VERSION, SYSTEM_INSTRUCTION, generation_config
 from .config import settings
 from .db import Session, make_engine
@@ -16,13 +30,6 @@ from .llm_safety import SafetyError, prepare_context, validate_output
 from .models import BriefJob, ReviewCase, uid
 from .schemas import Brief, validate_brief
 from .telemetry import emit
-from .alerts import (
-    credentials_problem as alert_credentials_problem,
-    fallback_not_configured as alert_fallback_not_configured,
-    fallback_used as alert_fallback_used,
-    guardrails_unavailable as alert_guardrails_unavailable,
-    job_failed as alert_job_failed,
-)
 
 WorkerSession = (
     sessionmaker(make_engine(settings.worker_database_url), expire_on_commit=False)
@@ -111,8 +118,11 @@ def generate(snapshot):
         call_payload.setdefault("metadata", {})["generation"] = provider_config
         provider = provider_config["provider"]
         try:
-            with lease("llm:global", settings.llm_max_concurrent,
-                       max(120, int(settings.llm_timeout_seconds) + 30)):
+            with lease(
+                "llm:global",
+                settings.llm_max_concurrent,
+                max(120, int(settings.llm_timeout_seconds) + 30),
+            ):
                 take(f"llm:minute:{provider}", settings.llm_calls_per_minute, 60)
                 take(f"llm:day:{provider}", settings.llm_calls_per_day, 86400)
                 raw, model = _generate(call_payload)
@@ -123,12 +133,27 @@ def generate(snapshot):
             status = exc.response.status_code if isinstance(exc, httpx.HTTPStatusError) else None
             if status in (401, 403):
                 alert_credentials_problem(provider, status)
-            kind = "http" if status else "timeout" if isinstance(exc, httpx.TimeoutException) else "transport" if isinstance(exc, httpx.TransportError) else "budget" if isinstance(exc, ResourceBusy) else "invalid_output" if isinstance(exc, (ValueError, KeyError)) else "unexpected"
+            kind = (
+                "http"
+                if status
+                else "timeout"
+                if isinstance(exc, httpx.TimeoutException)
+                else "transport"
+                if isinstance(exc, httpx.TransportError)
+                else "budget"
+                if isinstance(exc, ResourceBusy)
+                else "invalid_output"
+                if isinstance(exc, (ValueError, KeyError))
+                else "unexpected"
+            )
             failures.append({"provider": provider, "kind": kind, "http_status": status})
             continue
         if provider != config["provider"]:
             alert_fallback_used(config["provider"], provider)
-        snapshot.setdefault("metadata", {})["generation_used"] = {"provider": provider, "model": model}
+        snapshot.setdefault("metadata", {})["generation_used"] = {
+            "provider": provider,
+            "model": model,
+        }
         return validated, model
     if fallback is None:
         alert_fallback_not_configured()
@@ -143,12 +168,14 @@ class AllProvidersFailed(Exception):
 
 def _llm_fallback_config(primary):
     provider, model = settings.llm_fallback_provider, settings.llm_fallback_model
-    keys = {"gemini": settings.gemini_api_key, "anthropic": settings.anthropic_api_key,
-            "openrouter": settings.openrouter_api_key}
+    keys = {
+        "gemini": settings.gemini_api_key,
+        "anthropic": settings.anthropic_api_key,
+        "openrouter": settings.openrouter_api_key,
+    }
     if provider not in keys or provider == primary["provider"] or not model or not keys[provider]:
         return None
     return {"provider": provider, "model": model, "prompt_version": primary["prompt_version"]}
-
 
 
 def _safe_openrouter_body(body):
@@ -197,9 +224,8 @@ def _parse_openrouter_result(result, diagnostics=None):
         first_newline = content.find("\n")
         last_fence = content.rfind("```")
         if first_newline >= 0 and last_fence > first_newline:
-            content = content[first_newline + 1:last_fence].strip()
+            content = content[first_newline + 1 : last_fence].strip()
     return json.loads(content)
-
 
 
 def _generate(snapshot, include_usage=False, diagnostics=None):
@@ -237,16 +263,23 @@ def _generate(snapshot, include_usage=False, diagnostics=None):
                 {"role": "user", "content": json.dumps(snapshot, ensure_ascii=False)},
             ],
             "max_tokens": settings.llm_max_output_tokens,
-            "response_format": {"type": "json_schema", "json_schema": {
-                "name": "moderator_brief", "strict": True,
-                "schema": Brief.model_json_schema(),
-            }},
+            "response_format": {
+                "type": "json_schema",
+                "json_schema": {
+                    "name": "moderator_brief",
+                    "strict": True,
+                    "schema": Brief.model_json_schema(),
+                },
+            },
         }
         with httpx.Client(timeout=settings.llm_timeout_seconds) as client:
             response = client.post(
                 f"{settings.openrouter_base_url.rstrip('/')}/chat/completions",
-                headers={"Authorization": f"Bearer {settings.openrouter_api_key}",
-                         "Content-Type": "application/json"}, json=payload,
+                headers={
+                    "Authorization": f"Bearer {settings.openrouter_api_key}",
+                    "Content-Type": "application/json",
+                },
+                json=payload,
             )
             if diagnostics is not None:
                 diagnostics["http_status"] = response.status_code
@@ -257,10 +290,14 @@ def _generate(snapshot, include_usage=False, diagnostics=None):
         actual_model = body.get("model") or model
         usage = body.get("usage") or {}
         if include_usage:
-            return brief, actual_model, {
-                "input_tokens": usage.get("prompt_tokens", usage.get("input_tokens")),
-                "output_tokens": usage.get("completion_tokens", usage.get("output_tokens")),
-            }
+            return (
+                brief,
+                actual_model,
+                {
+                    "input_tokens": usage.get("prompt_tokens", usage.get("input_tokens")),
+                    "output_tokens": usage.get("completion_tokens", usage.get("output_tokens")),
+                },
+            )
         return brief, actual_model
 
     if provider == "gemini":
@@ -297,8 +334,14 @@ def _generate(snapshot, include_usage=False, diagnostics=None):
         brief = json.loads(text)
         if include_usage:
             usage = result.get("usageMetadata", {})
-            return brief, model, {"input_tokens": usage.get("promptTokenCount"),
-                                 "output_tokens": usage.get("candidatesTokenCount")}
+            return (
+                brief,
+                model,
+                {
+                    "input_tokens": usage.get("promptTokenCount"),
+                    "output_tokens": usage.get("candidatesTokenCount"),
+                },
+            )
         return brief, model
 
     if provider != "anthropic":
@@ -331,8 +374,14 @@ def _generate(snapshot, include_usage=False, diagnostics=None):
     brief = json.loads(text)
     if include_usage:
         usage = result.get("usage", {})
-        return brief, model, {"input_tokens": usage.get("input_tokens"),
-                             "output_tokens": usage.get("output_tokens")}
+        return (
+            brief,
+            model,
+            {
+                "input_tokens": usage.get("input_tokens"),
+                "output_tokens": usage.get("output_tokens"),
+            },
+        )
     return brief, model
 
 
@@ -433,11 +482,11 @@ def process_job(job_id):
         )
         if result:
             used = snapshot.get("metadata", {}).get("generation_used", {})
-            values.update(provider=used.get("provider", job.provider), model=model, snapshot=snapshot)
+            values.update(
+                provider=used.get("provider", job.provider), model=model, snapshot=snapshot
+            )
         db.execute(
-            update(BriefJob)
-            .where(BriefJob.id == job.id, BriefJob.lease == lease)
-            .values(**values)
+            update(BriefJob).where(BriefJob.id == job.id, BriefJob.lease == lease).values(**values)
         )
         db.commit()
         if status == "FAILED":

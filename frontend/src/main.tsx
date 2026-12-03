@@ -1007,7 +1007,11 @@ function App() {
   }, [user?.id]);
 
   useEffect(() => {
-    if (user?.role !== 'admin') { setAdminAlerts([]); setAdminAlertPopup(null); return; }
+    if (user?.role !== 'admin') {
+      setAdminAlerts([]);
+      setAdminAlertPopup(null);
+      return;
+    }
     let alive = true;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let delay = 15000;
@@ -1020,19 +1024,40 @@ function App() {
         setAdminAlerts(rows);
         const key = `admin-alerts-seen:${user.id}`;
         const seen = new Set<string>(JSON.parse(sessionStorage.getItem(key) || '[]'));
-        const critical = rows.find((a) => a.severity === 'CRITICAL' && !a.acknowledged_at && !seen.has(a.id));
-        if (critical) { seen.add(critical.id); setAdminAlertPopup(critical); }
-        const warning = rows.find((a) => a.severity === 'WARNING' && !a.acknowledged_at && !seen.has(a.id));
-        if (warning) { seen.add(warning.id); setAdminAlertToast(warning); }
+        const critical = rows.find(
+          (a) => a.severity === 'CRITICAL' && !a.acknowledged_at && !seen.has(a.id),
+        );
+        if (critical) {
+          seen.add(critical.id);
+          setAdminAlertPopup(critical);
+        }
+        const warning = rows.find(
+          (a) => a.severity === 'WARNING' && !a.acknowledged_at && !seen.has(a.id),
+        );
+        if (warning) {
+          seen.add(warning.id);
+          setAdminAlertToast(warning);
+        }
         sessionStorage.setItem(key, JSON.stringify([...seen]));
         delay = 15000;
-      } catch { delay = Math.min(delay * 2, 120000); }
+      } catch {
+        delay = Math.min(delay * 2, 120000);
+      }
       if (alive) timer = setTimeout(poll, delay);
     };
-    const visible = () => { if (!document.hidden) { if (timer) clearTimeout(timer); void poll(); } };
+    const visible = () => {
+      if (!document.hidden) {
+        if (timer) clearTimeout(timer);
+        void poll();
+      }
+    };
     document.addEventListener('visibilitychange', visible);
     void poll();
-    return () => { alive = false; if (timer) clearTimeout(timer); document.removeEventListener('visibilitychange', visible); };
+    return () => {
+      alive = false;
+      if (timer) clearTimeout(timer);
+      document.removeEventListener('visibilitychange', visible);
+    };
   }, [user?.id, user?.role]);
 
   useEffect(() => {
@@ -1043,8 +1068,12 @@ function App() {
 
   async function acknowledgeAdminAlert(alert: Item) {
     await api(`/admin/alerts/${alert.id}/ack`, 'POST');
-    setAdminAlerts((rows) => rows.map((row) => row.id === alert.id ? { ...row, acknowledged_at: Date.now()/1000 } : row));
-    setAdminAlertPopup((current) => current?.id === alert.id ? null : current);
+    setAdminAlerts((rows) =>
+      rows.map((row) =>
+        row.id === alert.id ? { ...row, acknowledged_at: Date.now() / 1000 } : row,
+      ),
+    );
+    setAdminAlertPopup((current) => (current?.id === alert.id ? null : current));
   }
 
   useEffect(() => {
@@ -1230,7 +1259,10 @@ function App() {
       group: canReview ? 'moderation' : 'main',
     },
     ...(user?.role === 'admin'
-      ? [{ id: 'system-alerts', icon: Bell, name: 'Cảnh báo hệ thống', group: 'moderation' }, { id: 'audit', icon: History, name: 'Lịch sử hệ thống', group: 'moderation' }]
+      ? [
+          { id: 'system-alerts', icon: Bell, name: 'Cảnh báo hệ thống', group: 'moderation' },
+          { id: 'audit', icon: History, name: 'Lịch sử hệ thống', group: 'moderation' },
+        ]
       : []),
   ];
   const collections: Record<
@@ -1470,7 +1502,11 @@ function App() {
               >
                 <Bell size={20} />
                 {notifications.some((n) => !n.read) && <i className="threads-bell-dot" />}
-                {user.role === 'admin' && adminAlerts.some((a) => !a.acknowledged_at) && <span className="admin-alert-count">{adminAlerts.filter((a) => !a.acknowledged_at).length}</span>}
+                {user.role === 'admin' && adminAlerts.some((a) => !a.acknowledged_at) && (
+                  <span className="admin-alert-count">
+                    {adminAlerts.filter((a) => !a.acknowledged_at).length}
+                  </span>
+                )}
               </button>
             </div>
           </header>
@@ -1513,8 +1549,31 @@ function App() {
             </div>
           )}
 
-          {user.role === 'admin' && adminAlerts.some((a) => a.severity === 'CRITICAL' && !a.acknowledged_at) && <div className="admin-alert-banner" role="alert"><strong>Cảnh báo hệ thống cần xử lý</strong><span>{adminAlerts.filter((a) => a.severity === 'CRITICAL' && !a.acknowledged_at).length} cảnh báo nghiêm trọng chưa xác nhận.</span><button className="threads-subtle-link" onClick={() => nav('system-alerts')}>Xem cảnh báo</button></div>}
-          {adminAlertToast && user.role === 'admin' && <div className="admin-alert-toast" role="status"><strong>{adminAlertToast.title}</strong><span>{adminAlertToast.message}</span><button className="threads-subtle-link" onClick={() => nav('system-alerts')}>Xem</button></div>}
+          {user.role === 'admin' &&
+            adminAlerts.some((a) => a.severity === 'CRITICAL' && !a.acknowledged_at) && (
+              <div className="admin-alert-banner" role="alert">
+                <strong>Cảnh báo hệ thống cần xử lý</strong>
+                <span>
+                  {
+                    adminAlerts.filter((a) => a.severity === 'CRITICAL' && !a.acknowledged_at)
+                      .length
+                  }{' '}
+                  cảnh báo nghiêm trọng chưa xác nhận.
+                </span>
+                <button className="threads-subtle-link" onClick={() => nav('system-alerts')}>
+                  Xem cảnh báo
+                </button>
+              </div>
+            )}
+          {adminAlertToast && user.role === 'admin' && (
+            <div className="admin-alert-toast" role="status">
+              <strong>{adminAlertToast.title}</strong>
+              <span>{adminAlertToast.message}</span>
+              <button className="threads-subtle-link" onClick={() => nav('system-alerts')}>
+                Xem
+              </button>
+            </div>
+          )}
           <div className="threads-tab-content">
             {/* VIEW: COMMUNITY FEED */}
             {tab === 'community' && (
@@ -2576,7 +2635,47 @@ function App() {
               </div>
             )}
 
-            {tab === 'system-alerts' && user.role === 'admin' && <div className="threads-feed-view"><div className="threads-hero-banner"><span className="threads-eyebrow">ADMIN</span><h1 className="threads-hero-heading">Cảnh báo hệ thống</h1></div><div className="threads-feed-list">{adminAlerts.length ? adminAlerts.map((a) => <article className={`admin-alert-card severity-${String(a.severity).toLowerCase()}`} key={a.id}><div><strong>{a.title}</strong><span className="admin-alert-severity">{a.severity} · {a.count} lần</span></div><p>{a.message}</p>{a.hint && <small>{a.hint}</small>}<small>{date(a.last_seen)}</small>{!a.acknowledged_at && <button className="threads-secondary-pill" onClick={() => void acknowledgeAdminAlert(a)}>Đã xem</button>}</article>) : <div className="threads-empty-card"><Bell size={32}/><h3>Chưa có cảnh báo hệ thống</h3></div>}</div></div>}
+            {tab === 'system-alerts' && user.role === 'admin' && (
+              <div className="threads-feed-view">
+                <div className="threads-hero-banner">
+                  <span className="threads-eyebrow">ADMIN</span>
+                  <h1 className="threads-hero-heading">Cảnh báo hệ thống</h1>
+                </div>
+                <div className="threads-feed-list">
+                  {adminAlerts.length ? (
+                    adminAlerts.map((a) => (
+                      <article
+                        className={`admin-alert-card severity-${String(a.severity).toLowerCase()}`}
+                        key={a.id}
+                      >
+                        <div>
+                          <strong>{a.title}</strong>
+                          <span className="admin-alert-severity">
+                            {a.severity} · {a.count} lần
+                          </span>
+                        </div>
+                        <p>{a.message}</p>
+                        {a.hint && <small>{a.hint}</small>}
+                        <small>{date(a.last_seen)}</small>
+                        {!a.acknowledged_at && (
+                          <button
+                            className="threads-secondary-pill"
+                            onClick={() => void acknowledgeAdminAlert(a)}
+                          >
+                            Đã xem
+                          </button>
+                        )}
+                      </article>
+                    ))
+                  ) : (
+                    <div className="threads-empty-card">
+                      <Bell size={32} />
+                      <h3>Chưa có cảnh báo hệ thống</h3>
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
             {/* VIEW: AUDIT LOG */}
             {tab === 'audit' && user.role === 'admin' && (
               <div className="threads-review-view">
@@ -2875,8 +2974,39 @@ function App() {
         </div>
       )}
 
-      {adminAlertPopup && user.role === 'admin' && <div className="threads-modal-overlay admin-alert-overlay"><section className="threads-simple-dialog admin-alert-dialog" role="alertdialog" aria-modal="true"><span className="admin-alert-severity">CẢNH BÁO NGHIÊM TRỌNG · {adminAlertPopup.count} lần</span><h2>{adminAlertPopup.title}</h2><p>{adminAlertPopup.message}</p>{adminAlertPopup.hint && <small>{adminAlertPopup.hint}</small>}<div className="admin-alert-actions"><button className="threads-secondary-pill" onClick={() => { setAdminAlertPopup(null); nav('system-alerts'); }}>Xem chi tiết</button><button className="threads-primary-pill" onClick={() => void acknowledgeAdminAlert(adminAlertPopup)}>Đã xem</button></div></section></div>}
-
+      {adminAlertPopup && user.role === 'admin' && (
+        <div className="threads-modal-overlay admin-alert-overlay">
+          <section
+            className="threads-simple-dialog admin-alert-dialog"
+            role="alertdialog"
+            aria-modal="true"
+          >
+            <span className="admin-alert-severity">
+              CẢNH BÁO NGHIÊM TRỌNG · {adminAlertPopup.count} lần
+            </span>
+            <h2>{adminAlertPopup.title}</h2>
+            <p>{adminAlertPopup.message}</p>
+            {adminAlertPopup.hint && <small>{adminAlertPopup.hint}</small>}
+            <div className="admin-alert-actions">
+              <button
+                className="threads-secondary-pill"
+                onClick={() => {
+                  setAdminAlertPopup(null);
+                  nav('system-alerts');
+                }}
+              >
+                Xem chi tiết
+              </button>
+              <button
+                className="threads-primary-pill"
+                onClick={() => void acknowledgeAdminAlert(adminAlertPopup)}
+              >
+                Đã xem
+              </button>
+            </div>
+          </section>
+        </div>
+      )}
     </div>
   );
 }

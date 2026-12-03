@@ -4,23 +4,23 @@ These tests do NOT require a live DB, API keys, or Docker.
 They verify the new code added in feat(llm-eval): prompt v3 scores-null handling,
 optional fallback, eval scripts and 10 samples.
 """
-from unittest.mock import patch
 
-import json
+from unittest.mock import patch
 
 import httpx
 import pytest
+from fake_llm_server import REAL_HTTPX_CLIENT, FakeLlmServer, server_url
 
 from backend.brief_config import PROMPT_VERSION, SYSTEM_INSTRUCTION
 from backend.jobs import AllProvidersFailed, _llm_fallback_config, generate
 from backend.schemas import validate_brief
-from fake_llm_server import FakeLlmServer, REAL_HTTPX_CLIENT, server_url
 
 pytestmark = pytest.mark.fallback_case
 
 # ---------------------------------------------------------------------------
 # 1. Prompt versioning
 # ---------------------------------------------------------------------------
+
 
 class TestSystemInstruction:
     def test_current_prompt_contains_safety_and_scores_guidance(self):
@@ -34,8 +34,16 @@ class TestSystemInstruction:
 # 2. Fallback LLM config
 # ---------------------------------------------------------------------------
 
-_PRIMARY_GEMINI = {"provider": "gemini", "model": "gemini-1.5-flash", "prompt_version": PROMPT_VERSION}
-_PRIMARY_ANTHROPIC = {"provider": "anthropic", "model": "claude-3-haiku-20240307", "prompt_version": PROMPT_VERSION}
+_PRIMARY_GEMINI = {
+    "provider": "gemini",
+    "model": "gemini-1.5-flash",
+    "prompt_version": PROMPT_VERSION,
+}
+_PRIMARY_ANTHROPIC = {
+    "provider": "anthropic",
+    "model": "claude-3-haiku-20240307",
+    "prompt_version": PROMPT_VERSION,
+}
 
 
 class TestLlmFallbackConfig:
@@ -73,7 +81,9 @@ class TestLlmFallbackConfig:
             assert _llm_fallback_config(_PRIMARY_GEMINI) is None
 
     def test_valid_anthropic_fallback_for_gemini_primary(self):
-        with self._patch(provider="anthropic", model="claude-3-haiku-20240307", anthropic_key="sk-ant-test"):
+        with self._patch(
+            provider="anthropic", model="claude-3-haiku-20240307", anthropic_key="sk-ant-test"
+        ):
             result = _llm_fallback_config(_PRIMARY_GEMINI)
         assert result is not None
         assert result["provider"] == "anthropic"
@@ -112,14 +122,26 @@ _POLICY = {"clauses": [{"id": "P-001", "text": "No hate speech"}]}
 _SNAPSHOT_NULL_SCORES = {
     "text": "badword",
     "scores": None,
-    "metadata": {"generation": {"provider": "demo", "model": "demo-template-v1", "prompt_version": PROMPT_VERSION}},
+    "metadata": {
+        "generation": {
+            "provider": "demo",
+            "model": "demo-template-v1",
+            "prompt_version": PROMPT_VERSION,
+        }
+    },
     "policy": _POLICY,
 }
 
 _SNAPSHOT_NORMAL = {
     "text": "badword",
     "scores": {"toxicity": 0.9},
-    "metadata": {"generation": {"provider": "demo", "model": "demo-template-v1", "prompt_version": PROMPT_VERSION}},
+    "metadata": {
+        "generation": {
+            "provider": "demo",
+            "model": "demo-template-v1",
+            "prompt_version": PROMPT_VERSION,
+        }
+    },
     "policy": _POLICY,
 }
 
@@ -135,7 +157,12 @@ class TestValidateBriefNullScores:
         assert result["suggested_action"] == "REQUEST_MORE_REVIEW"
 
     def test_hide_without_evidence_raises(self):
-        brief = {**_BASE_BRIEF, "suggested_action": "HIDE", "observed_evidence": [], "matched_policy_clauses": []}
+        brief = {
+            **_BASE_BRIEF,
+            "suggested_action": "HIDE",
+            "observed_evidence": [],
+            "matched_policy_clauses": [],
+        }
         with pytest.raises((ValueError, KeyError)):
             validate_brief(brief, _SNAPSHOT_NORMAL)
 
@@ -143,8 +170,12 @@ class TestValidateBriefNullScores:
         brief = {
             **_BASE_BRIEF,
             "suggested_action": "HIDE",
-            "observed_evidence": [{"quote": "badword", "explanation": "Potential policy violation."}],
-            "matched_policy_clauses": [{"clause_id": "P-001", "quote": "badword", "explanation": "Potential hate speech."}],
+            "observed_evidence": [
+                {"quote": "badword", "explanation": "Potential policy violation."}
+            ],
+            "matched_policy_clauses": [
+                {"clause_id": "P-001", "quote": "badword", "explanation": "Potential hate speech."}
+            ],
         }
         result = validate_brief(brief, _SNAPSHOT_NORMAL)
         assert result["suggested_action"] == "HIDE"
@@ -207,9 +238,7 @@ def test_f0_primary_success_does_not_call_fallback(fake_llm):
     assert fake_llm.count("gemini") == 0
 
 
-@pytest.mark.parametrize(
-    "primary_mode", ["http-429", "http-503", "http-401"]
-)
+@pytest.mark.parametrize("primary_mode", ["http-429", "http-503", "http-401"])
 def test_f3_f4_f5_http_errors_use_fallback(fake_llm, primary_mode):
     fake_llm.set_mode("openrouter", primary_mode)
     snapshot = _fallback_snapshot()

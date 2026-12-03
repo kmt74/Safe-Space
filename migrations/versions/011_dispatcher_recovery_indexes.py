@@ -18,12 +18,12 @@ silently ignores ``CONCURRENTLY``; Alembic renders it as plain
 ``CREATE INDEX IF NOT EXISTS``).
 """
 
+import sqlalchemy as sa
+from alembic import op
+
 revision = "011"
 down_revision = "010"
 depends_on = None
-
-from alembic import op
-import sqlalchemy as sa
 
 
 def upgrade():
@@ -72,6 +72,4 @@ def upgrade():
 
 def downgrade():
     op.drop_index("ix_brief_jobs_updated", table_name="brief_jobs", if_exists=True)
-    op.drop_index(
-        "ix_comments_analysis_next_attempt", table_name="comments", if_exists=True
-    )
+    op.drop_index("ix_comments_analysis_next_attempt", table_name="comments", if_exists=True)

@@ -6,13 +6,13 @@ import secrets
 from pathlib import Path
 
 import pytest
+from fake_llm_server import REAL_HTTPX_CLIENT
 from sqlalchemy import select
 
 from backend.config import settings
 from backend.db import Session
 from backend.jobs import process_job
 from backend.models import BriefJob, Comment, Outbox, Policy, Prediction, ReviewCase, User, uid
-from fake_llm_server import REAL_HTTPX_CLIENT
 
 pytestmark = [pytest.mark.live, pytest.mark.fallback_case]
 
@@ -30,7 +30,9 @@ def _require_explicit_live_opt_in(monkeypatch):
 
 def _new_s10_job():
     sample_path = Path(__file__).resolve().parents[2] / "evaluation" / "brief_samples.json"
-    sample = next(item for item in json.loads(sample_path.read_text(encoding="utf-8")) if item["id"] == "s10")
+    sample = next(
+        item for item in json.loads(sample_path.read_text(encoding="utf-8")) if item["id"] == "s10"
+    )
     with Session() as db:
         author = db.scalar(select(User).where(User.role == "author"))
         moderator = db.scalar(select(User).where(User.role == "moderator"))
@@ -153,4 +155,6 @@ def test_c2_live_both_invalid_keys_fail_once(monkeypatch, fallback_result_record
     assert primary_key not in caplog.text
     assert fallback_key not in caplog.text
     assert "user_id" not in caplog.text
-    fallback_result_record["notes"] = "C2 observed sanitized provider failure; both keys were test-generated."
+    fallback_result_record["notes"] = (
+        "C2 observed sanitized provider failure; both keys were test-generated."
+    )
