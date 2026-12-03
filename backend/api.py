@@ -17,12 +17,14 @@ from .abuse import admit_submission, attach
 from .abuse import router as abuse_router
 from .accounts import lock_user
 from .accounts import router as accounts_router
+from .alerts import fallback_not_configured as alert_fallback_not_configured
 from .auth import admin, current_user, current_user_optional, moderator
 from .circuit import primary_circuit
 from .config import settings
 from .db import engine, get_db
 from .fallback import fallback_status, verify_runtime
 from .models import (
+    AdminAlert,
     Appeal,
     Audit,
     BriefJob,
@@ -105,6 +107,12 @@ async def lifespan(app):
         raise RuntimeError("Production requires HTTPS origins and the shared Redis rate limiter.")
     primary_circuit.reset()
     verify_runtime(release_config)  # Warm both paths; bundles are pinned until restart.
+    from .brief_config import generation_config
+    from .jobs import _llm_fallback_config
+
+    generation = generation_config()
+    if generation["provider"] != "demo" and not _llm_fallback_config(generation):
+        alert_fallback_not_configured()
     yield
 
 
@@ -830,6 +838,56 @@ def notifications(
 @app.post("/api/notifications/read", response_model=OkResponse)
 def read_notifications(u=Depends(current_user), db=Depends(get_db)):
     db.execute(update(Notification).where(Notification.user_id == u.id).values(read=1))
+    db.commit()
+    return {"ok": True}
+
+
+def _admin_alert_view(alert):
+    return {
+        "id": alert.id, "key": alert.key, "severity": alert.severity,
+        "title": alert.title, "message": alert.message, "hint": alert.hint,
+        "details": alert.details or {}, "count": alert.count, "created": alert.created,
+        "last_seen": alert.last_seen, "acknowledged_at": alert.acknowledged_at,
+        "resolved_at": alert.resolved_at,
+    }
+
+
+@app.get("/api/admin/alerts/summary")
+def admin_alert_summary(u=Depends(admin), db=Depends(get_db)):
+    rows = list(db.scalars(select(AdminAlert).where(AdminAlert.resolved_at.is_(None))
+                           .order_by(AdminAlert.last_seen.desc()).limit(50)))
+    return {"alerts": [_admin_alert_view(row) for row in rows],
+            "unacknowledged": sum(row.acknowledged_at is None for row in rows),
+            "critical": sum(row.severity == "CRITICAL" and row.acknowledged_at is None for row in rows),
+            "server_time": time.time()}
+
+
+@app.get("/api/admin/alerts")
+def admin_alert_history(severity: str | None = Query(None), resolved: bool = False,
+                        limit: int = Query(50, ge=1, le=100), u=Depends(admin), db=Depends(get_db)):
+    query = select(AdminAlert).where(
+        AdminAlert.resolved_at.is_not(None) if resolved else AdminAlert.resolved_at.is_(None))
+    if severity in ("INFO", "WARNING", "CRITICAL"):
+        query = query.where(AdminAlert.severity == severity)
+    return [_admin_alert_view(row) for row in db.scalars(query.order_by(AdminAlert.last_seen.desc()).limit(limit))]
+
+
+@app.post("/api/admin/alerts/{alert_id}/ack", response_model=OkResponse)
+def acknowledge_admin_alert(alert_id: str, u=Depends(admin), db=Depends(get_db)):
+    alert = db.get(AdminAlert, alert_id)
+    if not alert:
+        raise HTTPException(404, "Không tìm thấy cảnh báo.")
+    if alert.acknowledged_at is None:
+        alert.acknowledged_at, alert.acknowledged_by = time.time(), u.id
+        db.commit()
+    return {"ok": True}
+
+
+@app.post("/api/admin/alerts/ack-all", response_model=OkResponse)
+def acknowledge_admin_alerts(u=Depends(admin), db=Depends(get_db)):
+    db.execute(update(AdminAlert).where(AdminAlert.resolved_at.is_(None),
+                 AdminAlert.severity.in_(["WARNING", "INFO"]),
+                 AdminAlert.acknowledged_at.is_(None)).values(acknowledged_at=time.time(), acknowledged_by=u.id))
     db.commit()
     return {"ok": True}
 

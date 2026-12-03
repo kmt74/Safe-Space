@@ -1,5 +1,8 @@
 import json
+import logging
+import re
 import time
+from copy import deepcopy
 
 import httpx
 from sqlalchemy import update
@@ -13,6 +16,13 @@ from .llm_safety import SafetyError, prepare_context, validate_output
 from .models import BriefJob, ReviewCase, uid
 from .schemas import Brief, validate_brief
 from .telemetry import emit
+from .alerts import (
+    credentials_problem as alert_credentials_problem,
+    fallback_not_configured as alert_fallback_not_configured,
+    fallback_used as alert_fallback_used,
+    guardrails_unavailable as alert_guardrails_unavailable,
+    job_failed as alert_job_failed,
+)
 
 WorkerSession = (
     sessionmaker(make_engine(settings.worker_database_url), expire_on_commit=False)
@@ -92,19 +102,107 @@ def generate(snapshot):
         raise ResourceBusy(60)
     if config["provider"] == "demo":
         result, model = _generate(prepared.payload)
-    else:
-        with lease(
-            "llm:global",
-            settings.llm_max_concurrent,
-            max(120, int(settings.llm_timeout_seconds) + 10),
-        ):
-            take("llm:minute", settings.llm_calls_per_minute, 60)
-            take("llm:day", settings.llm_calls_per_day, 86400)
-            result, model = _generate(prepared.payload)
-    return validate_output(result, prepared), model
+        return validate_output(result, prepared), model
+
+    fallback = _llm_fallback_config(config)
+    failures = []
+    for provider_config in [config] + ([fallback] if fallback else []):
+        call_payload = deepcopy(prepared.payload)
+        call_payload.setdefault("metadata", {})["generation"] = provider_config
+        provider = provider_config["provider"]
+        try:
+            with lease("llm:global", settings.llm_max_concurrent,
+                       max(120, int(settings.llm_timeout_seconds) + 30)):
+                take(f"llm:minute:{provider}", settings.llm_calls_per_minute, 60)
+                take(f"llm:day:{provider}", settings.llm_calls_per_day, 86400)
+                raw, model = _generate(call_payload)
+            validated = validate_output(raw, prepared)
+        except GuardUnavailable:
+            raise
+        except Exception as exc:  # provider, decoding, schema, and internal budget errors
+            status = exc.response.status_code if isinstance(exc, httpx.HTTPStatusError) else None
+            if status in (401, 403):
+                alert_credentials_problem(provider, status)
+            kind = "http" if status else "timeout" if isinstance(exc, httpx.TimeoutException) else "transport" if isinstance(exc, httpx.TransportError) else "budget" if isinstance(exc, ResourceBusy) else "invalid_output" if isinstance(exc, (ValueError, KeyError)) else "unexpected"
+            failures.append({"provider": provider, "kind": kind, "http_status": status})
+            continue
+        if provider != config["provider"]:
+            alert_fallback_used(config["provider"], provider)
+        snapshot.setdefault("metadata", {})["generation_used"] = {"provider": provider, "model": model}
+        return validated, model
+    if fallback is None:
+        alert_fallback_not_configured()
+    raise AllProvidersFailed(failures)
 
 
-def _generate(snapshot):
+class AllProvidersFailed(Exception):
+    def __init__(self, failures):
+        super().__init__("ALL_PROVIDERS_FAILED")
+        self.failures = failures
+
+
+def _llm_fallback_config(primary):
+    provider, model = settings.llm_fallback_provider, settings.llm_fallback_model
+    keys = {"gemini": settings.gemini_api_key, "anthropic": settings.anthropic_api_key,
+            "openrouter": settings.openrouter_api_key}
+    if provider not in keys or provider == primary["provider"] or not model or not keys[provider]:
+        return None
+    return {"provider": provider, "model": model, "prompt_version": primary["prompt_version"]}
+
+
+
+def _safe_openrouter_body(body):
+    """Return a response body suitable for local failure diagnostics."""
+    text = body or ""
+    api_key = settings.openrouter_api_key
+    if api_key:
+        text = text.replace(api_key, "[REDACTED]")
+    text = re.sub(r"(?i)\bBearer\s+[^\s\"']+", "Bearer [REDACTED]", text)
+    text = re.sub(r"\b(?:sk-or-|sk-ant-|AIza)[A-Za-z0-9_-]{8,}\b", "[REDACTED]", text)
+    return text
+
+
+def _parse_openrouter_result(result, diagnostics=None):
+    choices = result.get("choices") or []
+    choice = choices[0] if choices else {}
+    message = choice.get("message") or {}
+    finish_reason = choice.get("finish_reason")
+    if diagnostics is not None:
+        diagnostics.update(
+            {
+                "finish_reason": finish_reason,
+                "response_model": result.get("model"),
+                "choice_count": len(choices),
+                "message_fields": sorted(message.keys()),
+                "content_type": type(message.get("content")).__name__,
+                "reasoning_present": bool(message.get("reasoning")),
+            }
+        )
+        usage = result.get("usage") or {}
+        details = usage.get("completion_tokens_details") or {}
+        diagnostics["reasoning_tokens"] = details.get("reasoning_tokens")
+
+    content = message.get("content")
+    if isinstance(content, list):
+        content = "".join(
+            part.get("text", "")
+            for part in content
+            if isinstance(part, dict) and isinstance(part.get("text"), str)
+        )
+    if not isinstance(content, str) or not content.strip():
+        raise ValueError("LLM_INCOMPLETE_RESPONSE")
+
+    content = content.strip()
+    if content.startswith("```"):
+        first_newline = content.find("\n")
+        last_fence = content.rfind("```")
+        if first_newline >= 0 and last_fence > first_newline:
+            content = content[first_newline + 1:last_fence].strip()
+    return json.loads(content)
+
+
+
+def _generate(snapshot, include_usage=False, diagnostics=None):
     config = snapshot.get("metadata", {}).get("generation") or generation_config()
     provider = config["provider"]
     model = config["model"]
@@ -128,6 +226,42 @@ def _generate(snapshot):
                 "Đối chiếu điều khoản và xem xét kết quả ML.",
             ],
         }, "demo-template-v1"
+
+    if provider == "openrouter":
+        if not settings.openrouter_api_key or not model:
+            raise ValueError("LLM_NOT_CONFIGURED")
+        payload = {
+            "model": model,
+            "messages": [
+                {"role": "system", "content": SYSTEM_INSTRUCTION},
+                {"role": "user", "content": json.dumps(snapshot, ensure_ascii=False)},
+            ],
+            "max_tokens": settings.llm_max_output_tokens,
+            "response_format": {"type": "json_schema", "json_schema": {
+                "name": "moderator_brief", "strict": True,
+                "schema": Brief.model_json_schema(),
+            }},
+        }
+        with httpx.Client(timeout=settings.llm_timeout_seconds) as client:
+            response = client.post(
+                f"{settings.openrouter_base_url.rstrip('/')}/chat/completions",
+                headers={"Authorization": f"Bearer {settings.openrouter_api_key}",
+                         "Content-Type": "application/json"}, json=payload,
+            )
+            if diagnostics is not None:
+                diagnostics["http_status"] = response.status_code
+                diagnostics["raw_response_body"] = _safe_openrouter_body(response.text)
+            response.raise_for_status()
+            body = response.json()
+        brief = _parse_openrouter_result(body, diagnostics)
+        actual_model = body.get("model") or model
+        usage = body.get("usage") or {}
+        if include_usage:
+            return brief, actual_model, {
+                "input_tokens": usage.get("prompt_tokens", usage.get("input_tokens")),
+                "output_tokens": usage.get("completion_tokens", usage.get("output_tokens")),
+            }
+        return brief, actual_model
 
     if provider == "gemini":
         if not settings.gemini_api_key or not model:
@@ -160,7 +294,12 @@ def _generate(snapshot):
         )
         if not text.strip():
             raise ValueError("LLM_INCOMPLETE_RESPONSE")
-        return json.loads(text), model
+        brief = json.loads(text)
+        if include_usage:
+            usage = result.get("usageMetadata", {})
+            return brief, model, {"input_tokens": usage.get("promptTokenCount"),
+                                 "output_tokens": usage.get("candidatesTokenCount")}
+        return brief, model
 
     if provider != "anthropic":
         raise ValueError("Unsupported LLM provider")
@@ -189,7 +328,12 @@ def _generate(snapshot):
     if result.get("stop_reason") != "end_turn":
         raise ValueError("LLM_INCOMPLETE_RESPONSE")
     text = "".join(b.get("text", "") for b in result["content"] if b.get("type") == "text")
-    return json.loads(text), model
+    brief = json.loads(text)
+    if include_usage:
+        usage = result.get("usage", {})
+        return brief, model, {"input_tokens": usage.get("input_tokens"),
+                             "output_tokens": usage.get("output_tokens")}
+    return brief, model
 
 
 def process_job(job_id):
@@ -220,7 +364,17 @@ def process_job(job_id):
         result, model = generate(snapshot)
         result = validate_brief(result, snapshot)
         error = None
+    except AllProvidersFailed as exc:
+        result = None
+        if any(failure["kind"] == "budget" for failure in exc.failures):
+            error = "LLM_RESOURCE_LIMIT"
+        elif all(failure["kind"] == "invalid_output" for failure in exc.failures):
+            error = "BRIEF_VALIDATION_FAILED"
+        else:
+            error = "LLM_API_UNAVAILABLE"
     except Exception as exc:
+        if isinstance(exc, GuardUnavailable):
+            alert_guardrails_unavailable()
         # No provider response, API keys, or comment content in error logs/UI.
         result = None
         error = (
@@ -264,23 +418,27 @@ def process_job(job_id):
                     "LLM_NOT_CONFIGURED",
                     "GENERATION_CONFIG_UNPINNED",
                     "PROMPT_VERSION_UNSUPPORTED",
-                    "LLM_RESOURCE_LIMIT",
                     "LLM_INPUT_BLOCKED",
                     "LLM_OUTPUT_REJECTED",
                 )
                 else "RETRY"
             )
         )
+        values = dict(
+            status=status,
+            result=result,
+            error=error,
+            updated=time.time(),
+            duration_ms=round((time.perf_counter() - start) * 1000, 2),
+        )
+        if result:
+            used = snapshot.get("metadata", {}).get("generation_used", {})
+            values.update(provider=used.get("provider", job.provider), model=model, snapshot=snapshot)
         db.execute(
             update(BriefJob)
             .where(BriefJob.id == job.id, BriefJob.lease == lease)
-            .values(
-                status=status,
-                result=result,
-                error=error,
-                model=model,
-                updated=time.time(),
-                duration_ms=round((time.perf_counter() - start) * 1000, 2),
-            )
+            .values(**values)
         )
         db.commit()
+        if status == "FAILED":
+            alert_job_failed(job.id, job.case_id, error or "LLM_API_UNAVAILABLE", job.attempts)

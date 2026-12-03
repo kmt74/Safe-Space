@@ -204,6 +204,23 @@ class Notification(Base):
     created: Mapped[float] = mapped_column(Float, default=time.time)
 
 
+class AdminAlert(Base):
+    __tablename__ = "admin_alerts"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    key: Mapped[str] = mapped_column(String(120), index=True)
+    severity: Mapped[str] = mapped_column(String(20), index=True)
+    title: Mapped[str] = mapped_column(String(200))
+    message: Mapped[str] = mapped_column(Text)
+    hint: Mapped[str | None] = mapped_column(Text, nullable=True)
+    details: Mapped[dict] = mapped_column(JSON, default=dict)
+    count: Mapped[int] = mapped_column(Integer, default=1)
+    created: Mapped[float] = mapped_column(Float, default=time.time, index=True)
+    last_seen: Mapped[float] = mapped_column(Float, default=time.time)
+    acknowledged_at: Mapped[float | None] = mapped_column(Float, nullable=True)
+    acknowledged_by: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    resolved_at: Mapped[float | None] = mapped_column(Float, nullable=True, index=True)
+
+
 class SpamAlert(Base):
     __tablename__ = "spam_alerts"
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)

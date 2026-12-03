@@ -1,9 +1,13 @@
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]
-addopts = '-m "not integration"'
+addopts = '-m "not integration and not live"'
 cache_dir = ".cache/pytest"
-markers = ["integration: requires the isolated Docker Compose integration stack"]
+markers = [
+    "integration: requires the isolated Docker Compose integration stack",
+    "live: calls real external LLM providers; opt-in only",
+    "fallback_case: records a sanitized row in evaluation/fallback_results.csv",
+]
 
 [tool.ruff]
 required-version = "==0.14.5"

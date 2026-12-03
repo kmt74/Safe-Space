@@ -27,6 +27,7 @@ def generation_config():
         "demo": "demo-template-v1",
         "gemini": settings.gemini_model,
         "anthropic": settings.anthropic_model,
+        "openrouter": settings.llm_model,
     }.get(provider)
     if model is None:
         raise ValueError("LLM_NOT_CONFIGURED")

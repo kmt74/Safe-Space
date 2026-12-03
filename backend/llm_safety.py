@@ -217,7 +217,7 @@ def prepare_context(snapshot):
         if "generation" in metadata:
             config = metadata["generation"]
             if (
-                config.get("provider") not in ("demo", "gemini", "anthropic")
+                config.get("provider") not in ("demo", "gemini", "anthropic", "openrouter")
                 or not isinstance(config.get("model"), str)
                 or not re.fullmatch(r"[a-zA-Z0-9./_-]{1,160}", config["model"])
                 or not isinstance(config.get("prompt_version"), str)

@@ -1825,6 +1825,23 @@ select:focus-visible {
   color: var(--accent-blue);
 }
 
+.admin-alert-banner { display:flex; align-items:center; gap:12px; margin:12px 20px; padding:14px 18px; border:1px solid #8f3030; border-radius:12px; background:#321c1d; color:#ffe6e6; }
+.admin-alert-banner span { flex:1; }
+.admin-alert-count { position:absolute; top:-5px; right:-7px; min-width:18px; padding:2px 5px; border-radius:10px; background:#c83e48; color:white; font-size:10px; font-weight:700; text-align:center; }
+.threads-bell-btn { position:relative; }
+.admin-alert-card { display:grid; gap:8px; padding:18px; border-bottom:1px solid var(--border-subtle); background:var(--bg-card); }
+.admin-alert-card > div { display:flex; justify-content:space-between; gap:12px; }
+.admin-alert-card p { margin:0; color:var(--text-primary); }
+.admin-alert-card small,.admin-alert-severity { color:var(--text-secondary); font-size:12px; }
+.admin-alert-card.severity-critical { border-left:3px solid #d84a50; }
+.admin-alert-card.severity-warning { border-left:3px solid #d9a441; }
+.admin-alert-dialog { display:grid; gap:14px; border:1px solid #a43b42; }
+.admin-alert-dialog h2,.admin-alert-dialog p { margin:0; }
+.admin-alert-dialog small { color:var(--text-secondary); }
+.admin-alert-actions { display:flex; justify-content:flex-end; gap:10px; margin-top:8px; }
+.admin-alert-overlay { z-index:10000; }
+.admin-alert-toast { position:fixed; z-index:9000; right:24px; bottom:24px; display:grid; gap:6px; max-width:380px; padding:16px 18px; border:1px solid #a47a2d; border-radius:12px; background:#302719; color:#fff1d3; box-shadow:0 12px 40px #0008; }
+
 .threads-notif-body p {
   font-size: 13px;
   color: var(--text-primary);

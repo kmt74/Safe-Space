@@ -22,6 +22,12 @@ class Settings(BaseSettings):
     ml_analysis_retry_seconds: float = Field(30, ge=1, le=600)
     ml_rules_shadow_enabled: bool = True
     llm_provider: str = "demo"
+    llm_model: str = ""
+    openrouter_api_key: str = ""
+    openrouter_base_url: str = "https://openrouter.ai/api/v1"
+    llm_fallback_provider: str = ""
+    llm_fallback_model: str = ""
+    brief_timing_enabled: bool = False
     anthropic_api_key: str = ""
     anthropic_model: str = ""
     gemini_api_key: str = ""

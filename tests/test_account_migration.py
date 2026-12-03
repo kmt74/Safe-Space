@@ -63,7 +63,7 @@ def test_merged_head_preserves_both_retention_and_spam_histories(
     )
     assert result.returncode == 0, result.stderr
     with closing(sqlite3.connect(path)) as db:
-        assert db.execute("SELECT version_num FROM alembic_version").fetchall() == [("010",)]
+        assert db.execute("SELECT version_num FROM alembic_version").fetchall() == [("012",)]
         assert db.execute("SELECT password_hash FROM users").fetchone() == ("old-hash",)
         text, status, deleted_at = db.execute(
             "SELECT text,status,deleted_at FROM comments"
@@ -137,7 +137,7 @@ def test_init_db_direct_entrypoint_locates_backend_without_pythonpath(tmp_path):
     )
     assert result.returncode == 0, result.stderr
     with closing(sqlite3.connect(path)) as db:
-        assert db.execute("SELECT version_num FROM alembic_version").fetchone() == ("010",)
+        assert db.execute("SELECT version_num FROM alembic_version").fetchone() == ("012",)
         assert db.execute("SELECT count(*) FROM policies").fetchone() == (1,)
         assert db.execute("SELECT count(*) FROM users").fetchone() == (0,)
         assert {
@@ -180,7 +180,7 @@ def test_legacy_schema_upgrade_preserves_accounts_and_active_sessions(tmp_path):
     )
     assert result.returncode == 0, result.stderr
     with closing(sqlite3.connect(path)) as db:
-        assert db.execute("SELECT version_num FROM alembic_version").fetchone() == ("010",)
+        assert db.execute("SELECT version_num FROM alembic_version").fetchone() == ("012",)
         assert db.execute("SELECT password_hash, email_verified FROM users").fetchone() == (
             "old-hash",
             1,

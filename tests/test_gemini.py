@@ -69,7 +69,9 @@ def test_gemini_authenticated_structured_brief(gemini):
     assert request.url.query == b""
     assert request.headers["x-goog-api-key"] == settings.gemini_api_key
     payload = json.loads(request.content)
-    assert json.loads(payload["contents"][0]["parts"][0]["text"]) == snapshot
+    sent = json.loads(payload["contents"][0]["parts"][0]["text"])
+    assert sent["text"] == snapshot["text"]
+    assert sent["metadata"]["generation"]["provider"] == "gemini"
     assert payload["generationConfig"]["responseMimeType"] == "application/json"
     clauses = payload["generationConfig"]["responseSchema"]["properties"]["matched_policy_clauses"]
     assert "ORIGINAL COMMENT" in clauses["items"]["properties"]["quote"]["description"]
@@ -95,7 +97,7 @@ def test_gemini_rejects_incomplete_or_blocked_output(gemini, body):
     snapshot, _, _, respond = gemini
     respond(body)
     with pytest.raises(ValueError, match="LLM_INCOMPLETE_RESPONSE"):
-        jobs.generate(snapshot)
+        jobs._generate(snapshot)
 
 
 @pytest.mark.parametrize("status", [401, 429, 503])
@@ -103,7 +105,7 @@ def test_gemini_leaves_retry_to_durable_job(gemini, status):
     snapshot, _, calls, respond = gemini
     respond({"error": {"message": "Provider error"}}, status)
     with pytest.raises(httpx.HTTPStatusError):
-        jobs.generate(snapshot)
+        jobs._generate(snapshot)
     assert len(calls) == 1
 
 
@@ -112,7 +114,7 @@ def test_gemini_missing_key_never_calls_provider(gemini, monkeypatch):
     respond({})
     monkeypatch.setattr(settings, "gemini_api_key", "")
     with pytest.raises(ValueError, match="LLM_NOT_CONFIGURED"):
-        jobs.generate(snapshot)
+        jobs._generate(snapshot)
     assert calls == []
 
 
