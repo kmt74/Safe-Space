@@ -454,7 +454,7 @@ for (const kind of ['review', 'appeal']) {
     await page.setViewportSize({ width: 1440, height: 1000 });
     await page.goto('/');
     const moderation = page.getByRole('navigation', { name: 'Kiểm duyệt', exact: true });
-    await expect(moderation.getByRole('button')).toHaveCount(4);
+    await expect(moderation.getByRole('button')).toHaveCount(5);
     await expect(moderation.getByRole('heading', { name: 'Kiểm duyệt' })).toBeVisible();
     const library = await page.getByRole('navigation', { name: 'Thư viện' }).boundingBox();
     const group = await moderation.boundingBox();
