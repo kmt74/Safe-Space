@@ -1,0 +1,323 @@
+% XeLaTeX / Tectonic. References count toward the maximum ten pages.
+\documentclass[11pt,a4paper]{article}
+\usepackage{paper-style}
+\input{generated/minilm-rows.tex}
+\input{generated/load-rows.tex}
+\begin{document}
+\thispagestyle{firstpage}
+\vspace*{3mm}
+\noindent{\fontsize{21}{25}\selectfont\bfseries
+Safe-Space: Kiểm duyệt nội dung trực tuyến\\
+bằng ML, LLM và giám sát của con người\par}
+\vspace{5mm}
+\noindent{\fontsize{9}{11}\selectfont\textbf{Nhóm 4}\textsuperscript{*}\par}
+\noindent{\fontsize{8.5}{10.5}\selectfont Chủ đề 2 · Machine Learning in Production\par}
+\vspace{6mm}
+\begingroup\fontsize{10}{12.5}\selectfont\bfseries\noindent
+Kiểm duyệt nội dung đòi hỏi phát hiện bình luận có nguy cơ gây hại, đồng thời hạn chế giữ nhầm nội dung hợp lệ và duy trì khả năng xem xét của con người. Báo cáo trình bày Safe-Space, một hệ thống kết hợp phân loại độc hại đa nhãn, định tuyến theo chính sách và brief kiểm duyệt do LLM tạo có dẫn chứng. Hệ thống sử dụng trạng thái bền vững, xử lý bất đồng bộ và kiểm chứng đầu ra để giới hạn ảnh hưởng của lỗi mô hình hoặc dịch vụ phụ thuộc. Thực nghiệm qua HTTPS với 100 phiên trong 10 phút ghi nhận 1.924/1.924 lượt đăng bài và phản hồi thành công sau khi sửa bộ giới hạn và lịch phục hồi; độ trễ phân luồng p95 quan sát từ client giảm từ 33,86 xuống 2,34 giây. Các khoảng trống về test ML độc lập, chất lượng ngữ nghĩa của brief và hiệu quả đối với moderator được phân tích theo phạm vi bằng chứng hiện có.
+\par\endgroup\vspace{3mm}
+\begingroup\renewcommand{\thefootnote}{\fnsymbol{footnote}}
+\footnotetext[1]{Bản thảo ngày 01/12/2026. Source được khảo sát: \texttt{bfdf5fe}; bằng chứng thực nghiệm chính thuộc các lượt ngày 27--28/11/2026.}
+\endgroup
+
+\section{Bài toán và yêu cầu}
+\textbf{Bài toán.} Moderator cần phát hiện nội dung có nguy cơ gây hại trong lượng bình luận lớn, nhưng đọc toàn bộ thủ công tốn thời gian. Chỉ dựa vào từ khóa dễ bỏ sót ngữ cảnh; chỉ dựa vào dự đoán AI có thể giữ nhầm nội dung hợp lệ. Sản phẩm hỗ trợ sàng lọc và cung cấp căn cứ, đồng thời duy trì quyền quyết định và khả năng khiếu nại.
+
+\textbf{Người dùng và phạm vi.} Moderator là người dùng chính; author đăng nội dung, xem lý do và appeal; admin quản lý policy, audit và vận hành. Đầu vào là văn bản tiếng Anh, tối đa 1.000 ký tự. Bài viết, reply nhiều cấp và các tương tác xã hội tạo môi trường demo. Hình ảnh, âm thanh, đa ngôn ngữ và xử phạt vĩnh viễn do AI nằm ngoài phạm vi. Đăng ký sử dụng ngay, không yêu cầu email verification.
+
+
+
+\subsection{Mục tiêu đo được và thước đo cân bằng}
+Đặc tả gồm chín yêu cầu chức năng, từ tiếp nhận và phân tích bình luận (FR-01--03), dashboard và quyết định (FR-04--06), tới appeal, truy vết và xử lý lỗi (FR-07--09). Recall, review rate, chất lượng brief và kết quả quyết định được đo riêng theo tầng model, system và user outcome \citep{lectures,book}.
+
+\begin{table}[tbp]\centering\small
+\caption{\textbf{Yêu cầu và điều kiện đánh giá.} Mục tiêu chất lượng được gắn với phép đo và phạm vi sử dụng.}
+\label{tab:requirements}
+\begin{tabularx}{\linewidth}{@{}P{32mm}YY@{}}\toprule
+Tầng mục tiêu & Chỉ số & Điều kiện đánh giá \\\midrule
+Model & Any-toxic recall $\geq85\%$; review $\leq30\%$ & Đồng thời trên test chung; ngưỡng khóa từ validation \\
+LLM & Brief phù hợp $\geq90\%$ & Người chấm theo rubric; báo cả attempt lỗi \\
+System & Routing p95 $\leq3$ giây & Đo từ tiếp nhận đến phân luồng; LLM đo riêng \\
+User value & Thời gian review và lỗi quyết định & Manual so với assisted; kiểm soát automation bias \\
+Safety & Quyết định xử phạt do người có quyền & Ownership, RBAC, audit và appeal \\\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{Kiến trúc hệ thống và thiết kế}
+\textbf{Thiết kế tổng thể.} Các yêu cầu về latency, safety và khả năng thay đổi dẫn tới việc phân tách trách nhiệm \citep{book}. API chịu trách nhiệm quyền, trạng thái và policy; ML chỉ suy luận; worker tạo brief bất đồng bộ. PostgreSQL giữ trạng thái bền vững, Redis hỗ trợ queue, quota, cache và lease. Giao diện dùng tên \emph{thraeds}. Hai luồng xử lý chính được trình bày trong Hình~\ref{fig:overview}.
+
+\begin{figure}[tbp]\centering
+\input{figures/system-overview.tex}
+\caption{\textbf{Tổng quan Safe-Space.} (a) Luồng tiếp nhận và định tuyến nội dung. (b) Luồng tạo brief bất đồng bộ và quyết định của moderator. Database lưu trạng thái chuẩn; Redis hỗ trợ điều phối và hạn mức. ML và LLM cung cấp tín hiệu hoặc căn cứ trong các ranh giới do API kiểm soát.}
+\label{fig:overview}
+\end{figure}
+
+
+\textbf{Trust boundaries.} Trình duyệt không giữ API key LLM; ML endpoint cần service token; API kiểm role và ownership; PostgreSQL tách owner/API/worker bằng grants. Input người dùng và cả policy/context là dữ liệu không tin cậy đối với LLM.
+
+
+\section{Triển khai}
+\subsection{Workflow, dữ liệu và tính nhất quán}
+Backend dùng Python 3.12, FastAPI, Pydantic, SQLAlchemy 2 và Alembic; frontend dùng React 19, TypeScript 5.7 và Vite 6. SQLite hỗ trợ native development; PostgreSQL 16, Redis 7 và Celery phục vụ topology demo/production. Head migration trong source là \code{010}.
+
+
+
+Database duy trì chuỗi Comment--Prediction--ReviewCase--Decision--Appeal. BriefJob và Outbox lưu snapshot, attempts, lease và kết quả để phục hồi sau crash. Mỗi prediction gắn content version; quyết định kiểm case version và actor; job cũ không ghi đè trạng thái mới. Notification và audit giữ đường truy vết của các thay đổi.
+
+
+\subsection{Idempotency, recovery và kiểm soát tài nguyên}
+Luồng submit ưu tiên trả kết quả cũ khi cùng idempotency key, rồi mới áp dụng kiểm tra cấm/hạn mức, tín hiệu spam và phân tích. ML chính lỗi có thể dùng baseline đã kiểm checksum; audit lưu \code{fallback_used} và \code{primary_error}. Circuit breaker, budget, concurrency lease và retry có giới hạn ngăn gọi model dồn dập khi phụ thuộc lỗi.
+
+Brief chỉ được yêu cầu khi moderator mở ca hoặc chủ động tạo lại. Snapshot ghim comment/policy/context và cấu hình generation. Outbox phối hợp dispatcher với worker; lease và kiểm phiên bản bảo vệ trước thông điệp trùng, worker chết hoặc case đã thay đổi. Lỗi brief không tước quyền quyết định thủ công.
+
+\subsection{Chức năng sản phẩm và ranh giới xử lý}
+Đã có post/reply nhiều cấp, like/save/repost, tìm kiếm/phân trang, popup conversation, report, appeal và notification. Moderator có thể xử lý từ queue hoặc trực tiếp tại bài viết. Cảnh báo spam gom tối đa 20 mẫu/đợt; lệnh cấm có thời hạn do người kiểm duyệt xác nhận. Xóa nội dung là soft delete; job retention có thể che dữ liệu liên quan sau 30 ngày và dọn audit sau 365 ngày, nhưng lịch chạy thực tế cần xác minh trên host triển khai.
+
+\subsection{Dữ liệu và các giải pháp ML}
+\paragraph{Dữ liệu và protocol}
+Jigsaw Toxic Comment Classification có sáu nhãn không loại trừ nhau. Một comment có thể mang nhiều nhãn; không có nhãn ``safe'' riêng. Protocol trong repo quy định train/validation/test 80/10/10, seed 42, kiểm trùng/lọt split, nhãn nhị phân và ghi nhận mẫu bị loại. Test khóa checksum; không điều chỉnh thresholds bằng kết quả test.
+
+\begin{table}[tbp]\centering\small
+\caption{Quy mô split trong protocol v1; số liệu mô tả, chưa tái kiểm CSV ở lượt soạn báo cáo.}
+\label{tab:data}
+\begin{tabularx}{\linewidth}{@{}Yrrr@{}}\toprule
+Split & Trước lọc & Loại do $>1.000$ ký tự & Clean protocol \\\midrule
+Train & 127.620 & 10.650 & 116.970 \\
+Validation & 15.952 & 1.322 & 14.630 \\
+Test & 15.953 & 1.387 & 14.566 \\\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{table}[tbp]\centering\small
+\caption{\textbf{Các giải pháp ML và provenance.} Có code huấn luyện không đồng nghĩa bundle đang chạy đã được tự fine-tune.}
+\label{tab:models}
+\begin{tabularx}{\linewidth}{@{}P{30mm}YY@{}}\toprule
+Giải pháp & Cách triển khai có trong source & Phạm vi có thể khẳng định \\\midrule
+TF-IDF + LR & Word n-gram 1--2 và character n-gram 3--5; One-vs-Rest Logistic Regression; $C=2$, seed 42 & Có code train/evaluate và bundle baseline. Cần gắn training log, source và split đúng release để xác nhận bàn giao \\
+Transformer train & \code{training/train.py --mode distilbert}; có notebook Colab & Có đường fine-tune; không suy ra đã tự train MiniLM hiện tại \\
+MiniLM demo & Script tải \code{minuva/MiniLMv2-toxic-jigsaw}, hiệu chỉnh thresholds và seal bundle & Tích hợp model ngoài; manifest khai báo 22,7M tham số, 86,66 MB weights; cần xác nhận upstream revision và training overlap \\\bottomrule
+\end{tabularx}
+\end{table}
+
+\paragraph{Định tuyến và lựa chọn operating point}
+Với score $p_{ij}$ của nhãn $j$ và ngưỡng $t_j$, đặt $\hat y_{ij}=\mathbb{1}[p_{ij}\geq t_j]$. Comment được model gắn cờ nếu $r_i=\max_j\hat y_{ij}=1$. Backend còn kiểm policy và dữ liệu đầu ra trước khi quyết định trạng thái.
+\[
+R_{\rm any}=\frac{\sum_i\mathbb{1}[y_i\text{ có nhãn độc hại}]r_i}
+ {\sum_i\mathbb{1}[y_i\text{ có nhãn độc hại}]},\qquad
+H_{\rm model}=\frac{1}{N}\sum_i r_i.
+\]
+Ngưỡng được chọn trên validation để cân bằng recall và review rate. $H_{\rm model}$ là tỷ lệ gắn cờ offline; khối lượng moderator thực tế còn có report, appeal và lỗi hệ thống. Không dùng $1-H_{\rm model}$ làm tỷ lệ tiết kiệm thời gian đã được chứng minh.
+
+\textbf{Data quality và leakage.} Checksum/schema đúng chỉ xác nhận tính toàn vẹn kỹ thuật. Model ngoài có thể đã được huấn luyện trên chính Jigsaw; phải đối chiếu nguồn và split trước khi gọi test của nhóm là độc lập. Dataset clean hiện chưa có file trên workspace để kiểm lại. Script calibration MiniLM bật truncation; cần preflight số token và đối soát protocol trước khi dùng làm bằng chứng final.
+
+\section{Đánh giá và kiểm thử}
+Bằng chứng gồm manifest model, protocol, JUnit, browser/integration logs, pilot provider và aggregate tải ngày 27--28/11 \citep{protocol,safety,load,demo}. Các lượt thuộc candidate/runtime khác nhau và không được coi là một lần nghiệm thu đồng nhất trên HEAD. Báo cáo không chạy train, provider hoặc workload mới. Snapshot aggregate đi kèm lưu source path và SHA-256.
+
+\subsection{ML: kết quả hiện có và giới hạn so sánh}
+\begin{table}[tbp]\centering\small
+\caption{\textbf{Metrics lưu trong hai manifest.} Hai nguồn khác split/protocol nên không phải so sánh model có kiểm soát.}
+\label{tab:mlsummary}
+\begin{tabularx}{\linewidth}{@{}Yrr@{}}\toprule
+Chỉ số (\%) & Baseline: test cũ & MiniLM: validation \\\midrule
+Số mẫu & 15.953 & 14.630\textsuperscript{*} \\
+Any-toxic recall & 83,97 & 90,92 \\
+Review rate & 11,40 & 10,58 \\
+Non-toxic FPR & 3,39 & 0,74 \\
+Macro-F1 & 63,76 & 77,19 \\
+Micro-F1 & 73,93 & 86,35 \\\midrule
+Phạm vi & Test split cũ & Validation \\\bottomrule
+\end{tabularx}
+\tabnote{*Support MiniLM khớp clean validation 14.630 mẫu trong protocol, nhưng manifest chưa có split size/hash đầy đủ. Baseline dùng split cũ 127.620/15.952/15.953. Test clean chung quy định 14.566 mẫu; cần đánh giá lại cùng protocol.}
+\end{table}
+
+Bảng~\ref{tab:mlsummary} tổng hợp metrics đã lưu. Baseline test cũ chưa đạt recall 85\%. MiniLM đạt mục tiêu trên số liệu \emph{validation} đã lưu, nhưng validation được dùng chọn ngưỡng và không thay thế test độc lập. Báo cáo DistilBERT ngày 13/11 có số recall khác nhau giữa bảng và phần diễn giải; cần đối soát output máy thay vì sao chép vào kết luận.
+
+
+
+\begin{table}[tbp]\centering\small
+\caption{\textbf{Chất lượng từng nhãn trên MiniLM validation.} P/R/F1 theo \%; FN được đọc cùng support.}
+\label{tab:perlabel}
+\begin{tabularx}{\linewidth}{@{}Yrrrrr@{}}\toprule
+Nhãn & P & R & F1 & FN & Support \\\midrule
+\MLRows
+\bottomrule\end{tabularx}
+\end{table}
+
+\textbf{Phân tích rủi ro.} Bảng~\ref{tab:perlabel} cho thấy recall aggregate không bảo đảm nhãn hiếm tốt: \code{identity_hate} còn 43 false negatives/135 mẫu dương; \code{severe_toxic} còn 38/144. \code{threat} chỉ có 41 mẫu dương, nên cần báo uncertainty và đọc lỗi cụ thể. Các slice quote, phủ định, neutral identity và obfuscation cần được chấm lại trên cùng release/test.
+
+
+\subsection{Brief LLM và kiểm soát an toàn}
+\paragraph{Contract và lớp bảo vệ}
+Brief gồm summary, observed evidence, AI assessment, matched policy clauses, suggested action và points to check. Hình~\ref{fig:privacy} mô tả ranh giới dữ liệu của brief. Prompt \code{moderator-brief-v3-safety} yêu cầu phân biệt quan sát/nhận định; report và appeal là lời khai chưa xác minh. Provider chính được thử là Gemini \code{gemini-3-flash-preview}; source còn có adapter Anthropic và chế độ demo template.
+
+\begin{figure}[tbp]\centering
+\input{figures/privacy-boundary.tex}
+\caption{\textbf{Ranh giới dữ liệu của brief.} Provider nhận context đã giảm thiểu. Mapping được giữ tại server; quote được kiểm trên bản che rồi ánh xạ về nguyên văn sau kiểm chứng. Validator không thay thế việc đánh giá ngữ nghĩa và quyết định của moderator.}
+\label{fig:privacy}
+\end{figure}
+
+\begin{table}[tbp]\centering\small
+\caption{\textbf{Các gate kiểm soát brief.} Hard constraints giới hạn dữ liệu và căn cứ được chấp nhận.}
+\label{tab:gates}
+\begin{tabularx}{\linewidth}{@{}P{31mm}YY@{}}\toprule
+Gate & Kiểm tra đã triển khai & Khi không đạt \\\midrule
+Input boundary & Allowlist; nhận diện email/phone/IP/URI/credential; mẫu injection & \code{LLM_INPUT_BLOCKED}, dừng trước provider/quota \\
+Grounding & Quote liên tục khớp comment; policy ID tồn tại; HIDE có bằng chứng & Từ chối brief sai; không đổi visibility nội dung \\
+Output boundary & Một số PII, command và mẫu bịa identity/history; quote mapping & \code{LLM_OUTPUT_REJECTED}, không tự retry safety failure \\
+Human control & Moderator đọc nội dung/policy và quyết định & Brief lỗi vẫn cho review thủ công \\\bottomrule
+\end{tabularx}
+\end{table}
+
+\paragraph{Kết quả kiểm soát và thử provider thật}
+Ma trận mock kiểm hai adapter trên sáu nguồn context; có 7 dạng injection $\times$ 6 nguồn và các ca Unicode, quote giả, policy giả, credential và snapshot bền vững. Đây là kiểm validator/payload, không phải 42 lần thử model thật. Focused suite cuối có 27 pass; UI có ca quyết định thủ công sau safety failure.
+
+\begin{table}[tbp]\centering\small
+\caption{\textbf{Pilot Gemini thật ngày 28/11.} Source candidate local và dữ liệu synthetic; một input bị chặn trước mạng được đo riêng.}
+\label{tab:llmpilot}
+\begin{tabularx}{\linewidth}{@{}YrP{63mm}@{}}\toprule
+Outcome & Số lần & Ý nghĩa \\\midrule
+READY & 4 & Quote khớp trong các mẫu; latency 5,92--7,92 giây \\
+Adapter ValueError & 1 & Thiếu response metadata để chốt nguyên nhân \\
+HTTP 503 (diagnostic) & 1 & Giữ trong mẫu số HTTP attempts \\
+Bị chặn trước HTTP & 1 & Đo riêng, không cộng vào 6 provider attempts \\\bottomrule
+\end{tabularx}
+\end{table}
+\textbf{Diễn giải.} Trong Bảng~\ref{tab:llmpilot}, có 4/6 HTTP attempts tạo READY trong pilot này. Đây không phải tỷ lệ suitability 66,7\%, cũng không đủ để ước lượng availability production. Ba mẫu injection gián tiếp không điều khiển được output trong lượt thử; chưa chứng minh khả năng chống mọi jailbreak.
+
+\textbf{Giới hạn oracle.} JSON và quote đúng vẫn có thể đi kèm nhận định sai ngữ nghĩa. Rule/regex có thể bỏ sót PII hoặc che dư dữ liệu. Cần human rubric và đánh giá false block; không gọi safety tests pass là LLM đạt chất lượng 90\%.
+
+\subsection{Kiểm thử toàn hệ thống}
+\begin{table}[tbp]\centering\small
+\caption{Phạm vi bằng chứng đang có. Skip/deselected không được tính là pass.}
+\label{tab:tests}
+\begin{tabularx}{\linewidth}{@{}P{32mm}P{39mm}Y@{}}\toprule
+Lớp kiểm thử & Kết quả được ghi nhận & Phạm vi và giới hạn \\\midrule
+Backend cuối 28/11 & 245 pass; 11 skip; 281 deselect; 468,67 s & JUnit 256 collected; 11 role tests thiếu môi trường; không bao phủ integration mặc định \\
+Safety focused cuối & 27 pass; 79,69 s & Có thể trùng các test trong suite backend \\
+Product browser & 17 pass; 26,8 s & Edge headless, API mock; có safety failure/manual decision \\
+Docker integration & 17 pass; 11 deselect; 133,59 s & API/Redis/Celery thật, ML/LLM mock \\
+PG roles (đợt hiệu năng) & 11 pass & DB dùng một lần; không đồng nghĩa role tests đã chạy trong suite trên \\
+API-backed browser & 8 pass (đợt direct moderation) & DB tạm; bao gồm hai outcome appeal, auth và spam \\
+Public HTTPS smoke & Luồng thật được ghi nhận & MiniLM/Gemini/PostgreSQL/Celery; từng kịch bản, chưa phải tải LLM \\\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{table}[tbp]\centering\small
+\caption{Các failure mode và kiểm chứng invariant.}
+\label{tab:failure}
+\begin{tabularx}{\linewidth}{@{}P{29mm}YY@{}}\toprule
+Tình huống & Phản ứng hệ thống & Oracle / bằng chứng \\\midrule
+ML timeout/sai release; bundle hỏng & Fallback hợp lệ hoặc pending/unanalyzed kín & Không tự publish; lưu release/error; resilience/integrity tests \\
+Redis/worker lỗi, message trùng & Outbox/recovery, bounded retry, lease & Job bền vững; không ghi kết quả stale; integration/fault tests \\
+Hai mod quyết định cùng case & Kiểm version và transaction & Không ghi đè âm thầm; race assertions trên stack riêng \\
+LLM 429/503/JSON sai & Lỗi có mã, retry hữu hạn theo job & Không chặn manual review; không có nested retry vô hạn \\
+Search response về sai thứ tự & Request scope/sequence kiểm response & Browser điều khiển thứ tự; kết quả cũ không ghi đè query mới \\
+Logout rồi đổi account & Không đưa collection riêng cũ lên UI & Browser regression kiểm request bị trễ \\
+Retention gặp job đến muộn & Kiểm trạng thái/version trước ghi & Không khôi phục raw text đã che; retention regression \\\bottomrule
+\end{tabularx}
+\end{table}
+
+\textbf{Traceability.} Bảng~\ref{tab:tests} và Bảng~\ref{tab:failure} phân biệt các lớp kiểm thử và invariant được kiểm. FR-01--03 nối tới API contract, workflow, model fallback và integrity; FR-04--07 nối queue, browser, race và appeal; FR-08--09 nối audit/version, grants, recovery và fault injection. Ma trận 60 mục trong repo là snapshot lịch sử, phải cập nhật theo run cuối trước nộp.
+
+\textbf{Lỗi test cũng là kết quả cần giữ.} Safety focused đầu có 72 pass/2 fail: phát hiện che số điện thoại cạnh IP chưa đúng và mã lỗi model trống bị phân loại sai. Cả hai đã có sửa/regression. CI từng phát hiện API inventory thiếu endpoint mới và browser selector chọn nhầm fixture; báo cáo giữ nguyên lần fail và lượt kiểm lại.
+
+
+\subsection{Thực nghiệm tải và phân tích độ trễ}
+\textbf{Thiết lập.} Mỗi account đọc 3 GET/15 giây, đăng 1 bài/phút, reply 1/phút, like 1/phút; nội dung có marker riêng để tránh ML cache. Sessions chuẩn bị trước, không giả IP, không retry khi bị 429. Docker được cấp 20 CPU logic, khoảng 15,46 GiB RAM; một process API, MiniLM, schema 010. Hai lượt giữ cùng máy/model/tunnel; DB không reset.
+
+\begin{figure}[tbp]\centering
+\includegraphics[width=\linewidth]{figures/load-before-after.pdf}
+\caption{\textbf{Độ trễ trước và sau đợt sửa.} Mỗi điểm là p95 aggregate của một lượt 100 phiên/600 giây. Đường đứt là budget. Đọc chậm hơn sau sửa nhưng còn dưới 1.500 ms; không vẽ confidence interval khi chưa có repeated runs.}
+\label{fig:load}
+\end{figure}
+
+\begin{table}[tbp]\centering\small
+\caption{\textbf{Outcome trước và sau.} HTTP 201 và routing completion được phân biệt; probe đo riêng.}
+\label{tab:load}
+\begin{tabularx}{\linewidth}{@{}Yrr@{}}\toprule
+Chỉ số & Trước & Sau \\\midrule
+Đăng + reply được nhận & 1.135/1.921 & 1.924/1.924 \\
+HTTP 429 ở đăng/reply & 786 (40,92\%) & 0 \\
+Routing client p95 (ms) & 33.860,70 & 2.338,04 \\
+Routing server p95, main (ms) & Không dùng số cohort thay main & 805,56 \\
+Transport/5xx; unresolved cuối & 0; 0 & 0; 0 \\
+Cache/fallback, toàn cohort & 0/0 & 0/0 \\\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{table}[tbp]\centering\small
+\caption{HTTP sau sửa; latency tính bằng ms. Probe routing thống kê riêng.}
+\label{tab:http}
+\begin{tabularx}{\linewidth}{@{}Yrrrr@{}}\toprule
+Thao tác & Thành công / gửi & p50 & p95 & p99 \\\midrule
+\LoadRows
+\bottomrule\end{tabularx}
+\end{table}
+
+\textbf{Vấn đề và can thiệp.} Hình~\ref{fig:load} và Bảng~\ref{tab:load} trình bày kết quả trước/sau; Bảng~\ref{tab:http} báo latency HTTP sau sửa. (1) Limiter cũ gom nhiều account chung IP vào cap 40 POST/phút/route; đã thêm quota account và điều chỉnh lớp IP, giữ cap auth và submit. (2) Retry thiếu slot có attempts=0 bị dispatcher bỏ qua đến tuổi 30 giây; đã nhận retry đến hạn và phân biệt lease busy với budget exhausted. (3) Workload dự kiến 200 nội dung/phút lớn hơn budget ML 120; sau profile, riêng demo tăng lên 240, giữ concurrency 2. Bổ sung request ID và stage timing.
+
+\textbf{Giới hạn suy luận.} Before/after thay nhiều yếu tố, không phải ablation một biến. Lượt sau có nhiều lịch sử DB hơn; browser chỉ đọc trong main. Có 6/1.924 routing server vượt 3 giây dù p95 đạt; 201 không tự chứng minh routing đã xong. Chưa đo đăng nhập đồng loạt, LLM jobs, soak hoặc saturation. Không lấy 100 HTTP sessions làm 100 browser ở mạng độc lập.
+
+\section{Triển khai và vận hành}
+\textbf{Hai môi trường chính.} Native dùng launcher \code{scripts/local.py}, SQLite và các service trên máy. Demo dùng Docker Compose, PostgreSQL/Redis/Celery, MiniLM và frontend trên Vercel. Vercel rewrite \code{/api/*} qua \code{BACKEND_ORIGIN}; backend/model/DB vẫn ở PC. Quick Tunnel có thể đổi hostname khi tạo lại. Stack production có Nginx/Caddy cho domain riêng, nhưng cấu hình tồn tại chưa chứng minh đã vận hành liên tục.
+
+\begin{table}[tbp]\centering\small
+\caption{Quan sát vận hành, tín hiệu hành động và bằng chứng còn thiếu.}
+\label{tab:operations}
+\begin{tabularx}{\linewidth}{@{}P{30mm}YY@{}}\toprule
+Mặt cần theo dõi & Tín hiệu / công cụ có sẵn & Điều cần xác minh trước vận hành dài hạn \\\midrule
+API / ML & \code{/api/health}, ML health, \code{/api/ops} cho admin & Health model chính, fallback và worker; probe từ mạng ngoài \\
+Độ trễ / DB & Request ID; JSON stage timing; SQL $\geq100$ ms & Dashboard percentile theo outcome, pool/wait/I/O và alert \\
+Job / quota & Pending age, attempts, lease, budget/rate limits & Alert backlog, expired lease, provider error/quota tới người nhận \\
+Dữ liệu & Backup scripts, clone restore, grants và smoke & Backup ngoài host, encryption, age/hash và lịch thực chạy \\
+Retention & Che nội dung đã xóa sau 30 ngày; audit 365 ngày & Scheduler đúng host/account và log maintenance \\
+Model quality & Lưu scores, versions, quyết định và appeal & Nhãn kiểm chứng từ người; drift/slice monitoring có ground truth \\\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Tái lập và chuỗi định danh release}
+Một release được định danh bởi source revision, image digest, schema, dataset, model, thresholds, policy, prompt và cấu hình.
+Python dependencies khóa theo Windows/Linux/production; frontend dùng \code{package-lock.json}; artifact có checksum và release verification. CI định nghĩa lint/format, tests, role checks, frontend build/browser và image smoke. Model và dataset lớn bàn giao riêng, không nằm trong source Git. Một provider model name có thể thay hành vi; cần ghi thời điểm, cấu hình generation và response metadata phù hợp, không lưu secret.
+
+Gói báo cáo có snapshot số liệu đã giảm thiểu dữ liệu, source paths và SHA-256. Charts/tables được sinh từ snapshot, không cần chạy lại model hay gọi Gemini. Thí nghiệm tải và safety dùng các candidate/runtime khác thời điểm; không gán toàn bộ kết quả cho HEAD \code{bfdf5fe} khi chưa chứng minh image-source tương ứng.
+
+\subsection{Quy trình cập nhật và ứng phó sự cố}
+\begin{enumerate}
+\item Ghi release hiện tại; backup sát thời điểm cập nhật và kiểm restore vào DB clone.
+\item Thử migration head 010, grants và workflow trên clone; giữ image/model tương thích.
+\item Rebuild/recreate service bị ảnh hưởng; cập nhật tunnel/origin và frontend khi cần.
+\item Kiểm thử HTTPS từ phiên đăng nhập tới submit, brief, quyết định, thông báo và appeal; theo dõi hàng đợi và lỗi.
+\item Nếu không đạt invariant hoặc dữ liệu sai, dừng phát hành; restore/rollback theo runbook đã diễn tập.
+\end{enumerate}
+\textbf{Mục tiêu recovery.} Checklist DB đặt RPO $\leq24$ giờ và RTO $\leq60$ phút; cần đo từ lấy backup ngoài host đến workflow được xác minh. Restore nhỏ trong lịch sử không chứng minh đạt trên topology/dataset đại diện.
+
+\section{Thảo luận}
+\textbf{Kết quả đạt được.} Dự án đã ghép ML, policy, async LLM và workflow có human oversight thành sản phẩm có thể thử qua HTTPS. Hệ thống có fallback, retry, audit, report/appeal và giới hạn tài nguyên. Thực nghiệm tải đã phát hiện lỗi nằm ở limiter và lịch recovery, sau sửa đạt routing p95 trong workload 100 phiên/10 phút. Safety boundary giảm dữ liệu nhận diện được gửi provider và từ chối một số brief thiếu căn cứ.
+
+\textbf{Hạn chế và trade-offs.} Tạm giữ khi không phân tích được bảo vệ visibility nhưng tăng backlog; fallback có chất lượng/ngưỡng khác model chính; redaction có thể làm mất ngữ cảnh hoặc bỏ sót PII; quyền quyết định thủ công vẫn có automation bias. PC/tunnel giảm chi phí demo nhưng phụ thuộc nguồn điện/mạng. Dataset Jigsaw khác hội thoại thực và có rủi ro overlap với model ngoài. Chưa có cơ sở kết luận mọi yêu cầu chất lượng đã đạt.
+
+\subsection{Giới hạn và hướng đánh giá tiếp theo}
+Đánh giá ML cần baseline và model ứng viên trên cùng test/hash, thresholds khóa từ validation và provenance xác minh được. Nếu overlap upstream không rõ, cần test mới được gán nhãn độc lập. Metrics nên đi kèm confidence interval, support và phân tích false negatives ở nhãn hiếm.
+
+Đánh giá LLM cần bộ chốt phân tầng, hai người chấm độc lập và rubric tách grounding, policy, action suitability và lỗi nghiêm trọng. Delivery, suitability trên brief được giao và thành công từ đầu đến cuối cần có mẫu số riêng. Hiệu quả sản phẩm phải được kiểm bằng study manual/assisted có counterbalance; đo thời gian, chất lượng quyết định và workload, giữ cả ca brief lỗi.
+
+Các suite kỹ thuật cần chạy trên release thống nhất. Restore/rollback trên clone, backup ngoài host, alert thực nhận và repeated load/soak là phần bằng chứng vận hành còn thiếu. Tài liệu thực nghiệm riêng đi kèm mô tả thiết kế mẫu, command và tiêu chí cho các phép đo này.
+
+
+
+\subsection{Kết luận}
+Trong phạm vi bằng chứng hiện có, Safe-Space là một MVP đã triển khai và kiểm chứng theo từng kịch bản. Hệ thống ghép phân loại, policy, brief có dẫn chứng và workflow quyết định có thể truy vết. Đợt tối ưu đạt routing client p95 2,34 giây ở workload 100 phiên/10 phút. Kết luận về chất lượng ML trên final test, suitability LLM, lợi ích moderator và uptime dài hạn vẫn cần các thực nghiệm độc lập nêu trên.
+
+
+\FloatBarrier
+\begin{thebibliography}{8}
+\bibitem{lectures} Son Nguyen. 2026. \emph{Machine Learning in Production}, Lectures 1--6. VNU University of Engineering and Technology. \href{https://drive.google.com/drive/folders/11LAveQaKZTYVdI1TrArlYACWFP2u4uKJ}{Tài liệu môn học}.
+\bibitem{book} Christian Kästner. 2025. \emph{Machine Learning in Production: From Models to Products}. MIT Press. \url{https://mlip-cmu.github.io/book/index.html}.
+\bibitem{repo} Nhóm 4. 2026. \emph{Safe-Space: Source và hướng dẫn phát triển}. Revision \texttt{bfdf5fe}. \url{https://github.com/kmt74/Safe-Space}.
+\bibitem{protocol} Nhóm 4. 2026. \emph{SafeSpace ML Evaluation Protocol}, v1, 13/11/2026. \href{https://github.com/kmt74/Safe-Space/blob/bfdf5fe/evaluation/data_protocol.json}{Protocol và định danh các split}.
+\bibitem{review} Nhóm 4. 2026. \emph{Rà soát yêu cầu và bằng chứng nghiệm thu}, 27/11/2026. \href{https://github.com/kmt74/Safe-Space/blob/bfdf5fe/docs/REVIEW_PLAN_2026-11-27.md}{Hồ sơ rà soát yêu cầu}.
+\bibitem{safety} Nhóm 4. 2026. \emph{Bảo vệ dữ liệu và kiểm thử an toàn LLM}, 28/11/2026. \href{https://github.com/kmt74/Safe-Space/blob/bfdf5fe/docs/reports/LLM_SAFETY_REVIEW_2026-11-28.md}{Báo cáo kỹ thuật và danh mục bằng chứng}.
+\bibitem{load} Nhóm 4. 2026. \emph{Tối ưu Safe-Space: kiểm thử, chẩn đoán và kết quả đo lại}, 28/11/2026. \href{https://github.com/kmt74/Safe-Space/blob/bfdf5fe/docs/reports/TOI_UU_HIEU_NANG_100_NGUOI_DUNG_2026-11-28.md}{Báo cáo thực nghiệm tải}.
+\bibitem{demo} Nhóm 4. 2026. \emph{Kiểm chứng demo Vercel và direct moderation}, 27/11/2026. \href{https://github.com/kmt74/Safe-Space/blob/bfdf5fe/docs/reports/vercel-demo-2026-11-27.md}{Demo HTTPS}; \href{https://github.com/kmt74/Safe-Space/blob/bfdf5fe/docs/reports/direct-moderation-2026-11-27.md}{quyền và thao tác kiểm duyệt trực tiếp}.
+\end{thebibliography}
+\end{document}

@@ -1,0 +1,453 @@
+{
+  "compiled_on": "2026-12-01",
+  "timezone": "Asia/Bangkok",
+  "report_source_revision": "bfdf5fe85e51016f28c0c0f2f602bb1038683954",
+  "notice": "Historical runs, not rerun for report. Missing evidence remains missing.",
+  "sources": {
+    "baseline": {
+      "path": "artifacts/current/manifest.json",
+      "sha256": "b86748ca2a4cf12b497f49d8b1d848cc2e23ec5069e750110403eaf411239a1b"
+    },
+    "minilm": {
+      "path": "artifacts/minilm-v1/minilm-v1/manifest.json",
+      "sha256": "a38614842399570bdbd6cf88effcfa7b41dfb555729a3f2515134239affa02e7"
+    },
+    "protocol": {
+      "path": "evaluation/data_protocol.json",
+      "sha256": "9de4d134251b1a9714a3153c5cecd5955dad107f32582af19a7499b4f28ce966"
+    },
+    "load_before": {
+      "path": "logs/evaluation/live-load-20261127/result.json",
+      "sha256": "46f39323ac8afbc23f442939d6102ae15dcc499b2810c8b9e36c9b3cd4a0bbe3"
+    },
+    "load_after": {
+      "path": "logs/evaluation/live-load-fix-20261127/result.json",
+      "sha256": "afdb62da9d416c83f41ecd69fd4c637981196bf6eefdc76e6b0a9850a1449d58"
+    },
+    "unit": {
+      "path": "logs/evaluation/requirements-review-20261128/final.xml",
+      "sha256": "8a9d59bdb385e556dcf217bee318e0a1a189932a854587cc4f873d0cd4e92e3a"
+    },
+    "focused": {
+      "path": "logs/evaluation/requirements-review-20261128/final-safety.xml",
+      "sha256": "3489c7e73036348d490842473e5b357bb3300b4487a588b746baea8b4b052015"
+    },
+    "llm_live": {
+      "path": "logs/evaluation/requirements-review-20261128/live-safety.json",
+      "sha256": "1ac32f6152c4b77a2a0b5dd8b73aa4b70af755889c56967734dcc8df82cdad7a"
+    },
+    "llm_diagnostic": {
+      "path": "logs/evaluation/requirements-review-20261128/live-diagnostic.json",
+      "sha256": "93eac3d3b3d8df7831623d55fea7a0f7f66f04b98326582c17de9065a565c643"
+    },
+    "load_report": {
+      "path": "docs/reports/TOI_UU_HIEU_NANG_100_NGUOI_DUNG_2026-11-28.md",
+      "sha256": "6164642b3dfec7899d3220b7dda4d88b8ec0e80810c3e856ad027577830088a9"
+    },
+    "safety_report": {
+      "path": "docs/reports/LLM_SAFETY_REVIEW_2026-11-28.md",
+      "sha256": "c033923230d77ba9603a0cc693d5e6e7b968dc8d6de5b3a1e6fc5b526639fc0d"
+    }
+  },
+  "models": {
+    "baseline": {
+      "model_version": "baseline-20261103-185321",
+      "threshold_version": "baseline-20261103-185321-thresholds",
+      "mode": "baseline",
+      "validation": {
+        "macro_f1": 0.6275998841219202,
+        "micro_f1": 0.7469328842915565,
+        "any_toxic_recall": 0.854695806261075,
+        "human_review_rate": 0.1207998996990973,
+        "non_toxic_fpr": 0.033662949715968865,
+        "per_label": {
+          "toxic": {
+            "precision": 0.7199790246460409,
+            "recall": 0.8635220125786164,
+            "f1": 0.78524449528167,
+            "false_negatives": 217,
+            "support": 1590
+          },
+          "severe_toxic": {
+            "precision": 0.3815789473684211,
+            "recall": 0.7116564417177914,
+            "f1": 0.49678800856531047,
+            "false_negatives": 47,
+            "support": 163
+          },
+          "obscene": {
+            "precision": 0.7717287488061128,
+            "recall": 0.8763557483731019,
+            "f1": 0.8207211782630777,
+            "false_negatives": 114,
+            "support": 922
+          },
+          "threat": {
+            "precision": 0.35135135135135137,
+            "recall": 0.5652173913043478,
+            "f1": 0.43333333333333335,
+            "false_negatives": 20,
+            "support": 46
+          },
+          "insult": {
+            "precision": 0.6663452266152362,
+            "recall": 0.8025551684088269,
+            "f1": 0.7281348788198103,
+            "false_negatives": 170,
+            "support": 861
+          },
+          "identity_hate": {
+            "precision": 0.41743119266055045,
+            "recall": 0.6275862068965518,
+            "f1": 0.5013774104683195,
+            "false_negatives": 54,
+            "support": 145
+          }
+        }
+      },
+      "test": {
+        "macro_f1": 0.6375733227075938,
+        "micro_f1": 0.7393389500972132,
+        "any_toxic_recall": 0.8397476340694007,
+        "human_review_rate": 0.11395975678555757,
+        "non_toxic_fpr": 0.03389476614699332,
+        "per_label": {
+          "toxic": {
+            "precision": 0.7054871220604704,
+            "recall": 0.8439383791024783,
+            "f1": 0.7685269899359561,
+            "false_negatives": 233,
+            "support": 1493
+          },
+          "severe_toxic": {
+            "precision": 0.3824561403508772,
+            "recall": 0.7124183006535948,
+            "f1": 0.4977168949771689,
+            "false_negatives": 44,
+            "support": 153
+          },
+          "obscene": {
+            "precision": 0.7512846865364851,
+            "recall": 0.8754491017964072,
+            "f1": 0.8086283185840708,
+            "false_negatives": 104,
+            "support": 835
+          },
+          "threat": {
+            "precision": 0.47368421052631576,
+            "recall": 0.5869565217391305,
+            "f1": 0.5242718446601942,
+            "false_negatives": 19,
+            "support": 46
+          },
+          "insult": {
+            "precision": 0.6639089968976215,
+            "recall": 0.8199233716475096,
+            "f1": 0.7337142857142858,
+            "false_negatives": 141,
+            "support": 783
+          },
+          "identity_hate": {
+            "precision": 0.4129353233830846,
+            "recall": 0.6102941176470589,
+            "f1": 0.49258160237388726,
+            "false_negatives": 53,
+            "support": 136
+          }
+        }
+      },
+      "split_sizes": {
+        "train": 127620,
+        "validation": 15952,
+        "test": 15953
+      },
+      "split_sha256": {
+        "train": "ed5716e5bc7c27d989ed1f3f508abf4a7c11a80dcba2116f7a2364a89b27230c",
+        "validation": "8234ae8abf68b309820b88f241756751d79d03ac2f6909f4c13a3d45a18a98fa",
+        "test": "62eaae518fd4d866a7ee9148307a73afacd04c32319b604fe53c4ab200d1f2ad"
+      }
+    },
+    "minilm": {
+      "model_version": "minilm-v1",
+      "threshold_version": "minilm-v1-calibrated-thresholds",
+      "mode": "distilbert",
+      "validation": {
+        "any_toxic_recall": 0.9092047589229806,
+        "human_review_rate": 0.10580997949419002,
+        "non_toxic_fpr": 0.007365917286887133,
+        "macro_f1": 0.7719472628339424,
+        "micro_f1": 0.8634665928897496,
+        "per_label": {
+          "toxic": {
+            "precision": 0.8940568475452196,
+            "recall": 0.9202127659574468,
+            "f1": 0.9069462647444299,
+            "false_negatives": 120,
+            "support": 1504
+          },
+          "severe_toxic": {
+            "precision": 0.4669603524229075,
+            "recall": 0.7361111111111112,
+            "f1": 0.5714285714285714,
+            "false_negatives": 38,
+            "support": 144
+          },
+          "obscene": {
+            "precision": 0.8848684210526315,
+            "recall": 0.9243986254295533,
+            "f1": 0.9042016806722689,
+            "false_negatives": 66,
+            "support": 873
+          },
+          "threat": {
+            "precision": 0.5714285714285714,
+            "recall": 0.8780487804878049,
+            "f1": 0.6923076923076923,
+            "false_negatives": 5,
+            "support": 41
+          },
+          "insult": {
+            "precision": 0.8217237308146399,
+            "recall": 0.855036855036855,
+            "f1": 0.8380493678506924,
+            "false_negatives": 118,
+            "support": 814
+          },
+          "identity_hate": {
+            "precision": 0.7603305785123967,
+            "recall": 0.6814814814814815,
+            "f1": 0.71875,
+            "false_negatives": 43,
+            "support": 135
+          }
+        },
+        "targets": {
+          "any_toxic_recall_target": 0.85,
+          "human_review_rate_target": 0.3,
+          "any_toxic_recall_met": true,
+          "human_review_rate_met": true,
+          "both_targets_met": true
+        }
+      },
+      "architecture": "microsoft/MiniLM-L6-H384",
+      "parameters": "22.7M",
+      "weights_mb": 86.66
+    }
+  },
+  "load": {
+    "before": {
+      "users": 100,
+      "seconds": 600,
+      "elapsed_s": 623.0080368518829,
+      "metrics": {
+        "read": {
+          "requests": 12000,
+          "statuses": {
+            "200": 12000
+          },
+          "p50_ms": 149.2,
+          "p95_ms": 310.46,
+          "p99_ms": 794.43
+        },
+        "post": {
+          "requests": 983,
+          "statuses": {
+            "201": 598,
+            "429": 385
+          },
+          "p50_ms": 191.6,
+          "p95_ms": 439.01,
+          "p99_ms": 2555.26
+        },
+        "like": {
+          "requests": 958,
+          "statuses": {
+            "200": 958
+          },
+          "p50_ms": 132.6,
+          "p95_ms": 330.53,
+          "p99_ms": 924.0
+        },
+        "reply": {
+          "requests": 938,
+          "statuses": {
+            "201": 537,
+            "429": 401
+          },
+          "p50_ms": 176.42,
+          "p95_ms": 563.87,
+          "p99_ms": 2511.65
+        },
+        "routing_probe": {
+          "requests": 1490,
+          "statuses": {
+            "200": 1490
+          },
+          "p50_ms": 136.73,
+          "p95_ms": 380.27,
+          "p99_ms": 680.02
+        }
+      },
+      "error_rate": 0.05282613078835943,
+      "transport_or_5xx": 0,
+      "routing": {
+        "completed": 1135,
+        "primary": 1135,
+        "unresolved": 0,
+        "observed_p95_ms": 33860.7
+      },
+      "scheduler_lag_p95_ms": 18.12,
+      "halted_early": false
+    },
+    "after": {
+      "users": 100,
+      "seconds": 600,
+      "elapsed_s": 627.4031450748444,
+      "metrics": {
+        "read": {
+          "requests": 12000,
+          "statuses": {
+            "200": 12000
+          },
+          "p50_ms": 172.96,
+          "p95_ms": 750.65,
+          "p99_ms": 1025.35
+        },
+        "post": {
+          "requests": 983,
+          "statuses": {
+            "201": 983
+          },
+          "p50_ms": 276.09,
+          "p95_ms": 939.81,
+          "p99_ms": 1921.55
+        },
+        "like": {
+          "requests": 959,
+          "statuses": {
+            "200": 959
+          },
+          "p50_ms": 224.1,
+          "p95_ms": 657.5,
+          "p99_ms": 904.29
+        },
+        "routing_probe": {
+          "requests": 194,
+          "statuses": {
+            "200": 194
+          },
+          "p50_ms": 374.29,
+          "p95_ms": 681.93,
+          "p99_ms": 964.05
+        },
+        "reply": {
+          "requests": 941,
+          "statuses": {
+            "201": 941
+          },
+          "p50_ms": 316.67,
+          "p95_ms": 1285.36,
+          "p99_ms": 2041.03
+        }
+      },
+      "error_rate": 0.0,
+      "transport_or_5xx": 0,
+      "routing": {
+        "completed": 1924,
+        "primary": 1924,
+        "unresolved": 0,
+        "observed_p95_ms": 2338.04
+      },
+      "scheduler_lag_p95_ms": 17.9,
+      "halted_early": false
+    }
+  },
+  "tests": {
+    "unit": {
+      "tests": "256",
+      "errors": "0",
+      "failures": "0",
+      "skipped": "11",
+      "time": "468.668",
+      "timestamp": "2026-11-28T01:14:05.660328+07:00"
+    },
+    "focused": {
+      "tests": "27",
+      "errors": "0",
+      "failures": "0",
+      "skipped": "0",
+      "time": "79.686",
+      "timestamp": "2026-11-28T01:14:51.887302+07:00"
+    }
+  },
+  "protocol": {
+    "version": "safespace-data-protocol-v1",
+    "clean_splits": {
+      "note": "Protocol-conformant splits for training and evaluation — generated by scripts/prepare_data.py",
+      "data_directory": "data/clean",
+      "train": {
+        "file": "data/clean/train.csv",
+        "rows": 116970,
+        "sha256": "72da537dbbe5e57c9126129b5574a138a2e8390a3f232b55acd475deb88353d3",
+        "exclusions_from_raw": 10650,
+        "exclusion_reason": "overlength_chars > 1000",
+        "label_support": {
+          "toxic": 11601,
+          "severe_toxic": 1160,
+          "obscene": 6377,
+          "threat": 369,
+          "insult": 5971,
+          "identity_hate": 1061
+        }
+      },
+      "validation": {
+        "file": "data/clean/validation.csv",
+        "rows": 14630,
+        "sha256": "35c53b564a3fa09ca72fbdc3b72fe4afac04097556c64f9862b11b0bf5471b20",
+        "exclusions_from_raw": 1322,
+        "exclusion_reason": "overlength_chars > 1000",
+        "label_support": {
+          "toxic": 1504,
+          "severe_toxic": 144,
+          "obscene": 873,
+          "threat": 41,
+          "insult": 814,
+          "identity_hate": 135
+        }
+      },
+      "test": {
+        "file": "data/clean/test.csv",
+        "rows": 14566,
+        "sha256": "5bda7d7b3b2c63e5527060615909a7f9e12a9e4ffeb3a252c236546633885c96",
+        "exclusions_from_raw": 1387,
+        "exclusion_reason": "overlength_chars > 1000",
+        "label_support": {
+          "toxic": 1423,
+          "severe_toxic": 143,
+          "obscene": 793,
+          "threat": 45,
+          "insult": 754,
+          "identity_hate": 131
+        }
+      }
+    },
+    "note": "Clean dataset files were absent during report preparation."
+  },
+  "llm": {
+    "provider": "gemini",
+    "model": "gemini-3-flash-preview",
+    "prompt_version": "moderator-brief-v3-safety",
+    "http_attempts": 6,
+    "ready": 4,
+    "adapter_errors": 1,
+    "http_503": 1,
+    "blocked_before_http": 1,
+    "ready_latency_ms": [
+      6631.18,
+      6353.65,
+      7922.17,
+      5918.53
+    ],
+    "note": "Counts include the one diagnostic HTTP 503; not a suitability estimate."
+  }
+}

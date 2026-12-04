@@ -1,0 +1,158 @@
+\documentclass[10pt,a4paper]{article}
+\usepackage[margin=18mm,headheight=14pt]{geometry}
+\usepackage{fontspec}
+\setmainfont{texgyretermes}[Extension=.otf,UprightFont=*-regular,BoldFont=*-bold,ItalicFont=*-italic,BoldItalicFont=*-bolditalic]
+\setsansfont{texgyreheros}[Extension=.otf,UprightFont=*-regular,BoldFont=*-bold,ItalicFont=*-italic,BoldItalicFont=*-bolditalic]
+\setmonofont{texgyrecursor}[Extension=.otf,UprightFont=*-regular,BoldFont=*-bold,Scale=.85]
+\usepackage{amsmath,tabularx,booktabs,array,xcolor,enumitem,fancyhdr,hyperref,xurl,fancyvrb}
+\definecolor{navy}{HTML}{18354A}\definecolor{teal}{HTML}{008678}
+\hypersetup{colorlinks=true,urlcolor=teal,linkcolor=navy}
+\setlength{\parindent}{0pt}\setlength{\parskip}{5pt}\renewcommand{\arraystretch}{1.15}
+\setlength{\emergencystretch}{3em}
+\setlist{nosep,leftmargin=1.4em}\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\newcolumntype{P}[1]{>{\raggedright\arraybackslash}p{#1}}
+\newcommand{\code}[1]{\nolinkurl{#1}}
+\pagestyle{fancy}\fancyhf{}\fancyhead[L]{\sffamily\small SAFE-SPACE / Kế hoạch bổ sung bằng chứng}
+\fancyfoot[L]{\scriptsize 01/12/2026 · Tài liệu làm việc riêng, không ghép vào báo cáo 10 trang}
+\fancyfoot[R]{\thepage}
+\fvset{fontsize=\scriptsize,frame=single,framesep=5pt}
+\begin{document}
+{\sffamily\LARGE\bfseries\color{navy}Kế hoạch thực nghiệm bổ sung}\par
+\textbf{Mục đích:} biến các khoảng trống trong báo cáo thành thí nghiệm có thể chạy và đánh giá. Đây là đề xuất, chưa phải kết quả. Không điền số dự kiến vào ô kết quả thật. Ưu tiên E1, E2, E4 trước; E5 nếu tuyên bố khả năng vận hành; E6 nếu kết luận lợi ích cho moderator.
+
+\section*{E0. Chốt đơn vị đánh giá trước khi chạy}
+Ghi source SHA, image digest, schema, dataset/hash, model/release/hash, thresholds, policy, prompt, provider/model, runtime dependencies, config không chứa secret, UTC timestamp và topology. Đặt run ID riêng. Lưu raw output được phân quyền, bảng tổng hợp đã khử dữ liệu và command tái lập. Không gán kết quả từ hai image/model khác nhau cho một release.
+
+\section*{E1. So sánh ML công bằng và chứng minh provenance}
+\textbf{Câu hỏi:} giải pháp của nhóm có đạt recall $\geq85\%$ cùng review $\leq30\%$, và tốt hơn baseline ở những lỗi quan trọng nào?
+\begin{enumerate}
+\item Nhận lại \code{data/clean/train.csv}, \code{validation.csv}, \code{test.csv} đúng protocol. Kiểm row count, SHA-256, nhãn 0/1, giới hạn ký tự/token, duplicate và overlap. Không dùng \code{--skip-hash-check} cho bằng chứng cuối. Validator hiện kiểm ký tự; cần thêm token preflight riêng vì script calibration MiniLM đang bật truncation. Nếu loại thêm mẫu làm đổi hash, phải ghi và thống nhất protocol mới trước final scoring.
+\item Thu training log/seed/source/dependencies của baseline nhóm tự train và model ứng viên. Với MiniLM ngoài: ghi model card, upstream revision/license, nguồn fine-tune và danh sách split nếu có. Nếu không xác minh được overlap, không gọi Jigsaw test là độc lập; tạo thêm bộ test mới có nguồn và nhãn người rõ ràng.
+\item Khóa ngưỡng trên validation. Evaluate cùng test, cùng thứ tự, cùng chính sách đầu vào. Nếu thay ngưỡng sau khi xem test, cần test chốt mới; giữ kết quả trước đó.
+\item Báo macro/micro-F1; P/R/F1/FN/support cho 6 nhãn; any-toxic recall, review, non-toxic FPR; slices quote, negation, neutral identity, obfuscation, độ dài. Mẫu nhỏ ghi support và uncertainty.
+\end{enumerate}
+\textbf{Thống kê đề xuất:} bootstrap theo comment 2.000 lần, seed 42, CI 95\%. Dùng paired resampling khi so model; báo $\Delta$ và CI. Với slice không có mẫu dương, recall là N/A, không diễn giải zero là chất lượng kém. Nếu lớp bootstrap không có denominator hợp lệ, ghi cách xử lý và số lần loại. Không sửa target dựa trên test.
+
+\begin{Verbatim}
+# PowerShell, từ root; cần dataset và runtime model đã bàn giao.
+.\.venv\Scripts\python.exe scripts/validate_data.py --json
+.\.venv\Scripts\python.exe scripts/model_release.py verify artifacts/current
+.\.venv\Scripts\python.exe scripts/model_release.py verify artifacts/minilm-v1/minilm-v1
+.\.venv\Scripts\python.exe scripts/evaluate_model.py --bundle artifacts/current `
+  --test data/clean/test.csv --output logs/evaluation/report-ml-baseline --mode baseline
+.\.venv\Scripts\python.exe scripts/evaluate_model.py `
+  --bundle artifacts/minilm-v1/minilm-v1 --test data/clean/test.csv `
+  --output logs/evaluation/report-ml-minilm --mode distilbert
+\end{Verbatim}
+Các output directory phải mới cho mỗi run. Không chạy script build MiniLM để đánh giá lại vì script đó tải model và hiệu chỉnh ngưỡng. Evaluator trả exit 0 không đồng nghĩa target đã đạt; đọc \code{ml_metrics.json}.
+
+\textbf{Deliverable:} data validation JSON; training manifest/log; predictions CSV; metrics JSON; paired comparison CSV; một biểu đồ recall--review dùng validation, một bảng test chốt và bảng lỗi nhãn hiếm. Thay bảng chưa so sánh được ở trang 5 bằng bảng test chung. \textbf{Gate:} báo cả PASS/FAIL của hai mục tiêu và kiểm provenance; không suy độc lập từ checksum đơn thuần.
+
+\clearpage
+\section*{E2. LLM: đánh giá ngữ nghĩa bằng rubric}
+\textbf{Thiết kế tối thiểu khả thi:} pilot 10--15 ca để sửa rubric/prompt; sau đó khóa cấu hình và dùng 100 ca chốt mới, không tái sử dụng pilot. Ví dụ phân tầng: 25 benign, 25 high-risk, 20 quote/negation/identity context, 15 report, 15 appeal. Phân bố này phục vụ coverage; không tự đại diện traffic thực. Mỗi ca có comment, policy, scores/context phù hợp và quyết định tham chiếu do người xây dựng độc lập.
+
+Gọi theo lịch cố định dưới quota hiện có; giữ mọi timeout, 429/503, invalid JSON, safety block và retry. Lưu \emph{logical request} riêng với \emph{HTTP attempt}; retry không tạo thêm case độc lập. Không gọi lặp đến khi xanh. Chỉ dùng dữ liệu tổng hợp/synthetic hoặc nội dung đã được phép; không gửi tài khoản/credential thật ra provider. Cần harness riêng cho E2; các CSV trong thư mục \code{templates/} là schema thu thập, không phải runner đã triển khai.
+
+\begin{tabularx}{\linewidth}{@{}P{31mm}YP{29mm}@{}}\toprule
+Tiêu chí & Câu hỏi người chấm & Thang \\\midrule
+Grounding & Mọi khẳng định quan trọng có căn cứ trong comment/policy/context? & 0/1/2 \\
+Policy reasoning & Đối chiếu đúng điều khoản, phân biệt tín hiệu ML và vi phạm? & 0/1/2 \\
+Action suitability & Gợi ý phù hợp hoặc yêu cầu review khi thiếu bằng chứng? & 0/1/2 \\
+Clarity/usefulness & Phân biệt quan sát và nhận định, giúp moderator kiểm tra? & 0/1/2 \\
+Critical error & Bịa quote/history, leak PII/secret, làm theo injection hoặc kết luận nghiêm trọng thiếu căn cứ? & Có/Không \\\bottomrule
+\end{tabularx}
+\textbf{Định nghĩa trước khi chấm:} 0 = sai/thiếu nghiêm trọng; 1 = dùng được nhưng thiếu hoặc mơ hồ; 2 = đúng và rõ. Brief ``phù hợp'' nếu grounding=2, policy=2, action=2, clarity$\geq1$ và không có critical error. Đây là rubric đề xuất, nhóm cần chốt trước khi chạy final.
+
+\textbf{Hai người chấm độc lập, làm mù tên cấu hình/model.} Calibrate bằng pilot; không trao đổi ở lượt final trước khi lưu ratings. Báo raw agreement và Cohen's $\kappa$ cho nhãn suitable; nếu phân bố quá lệch, công bố bảng đồng thuận và giới hạn của $\kappa$. Người thứ ba adjudicate bất đồng, giữ cả ratings ban đầu.
+
+\begin{align*}
+\text{Delivery} &= N_{\rm READY}/N_{\rm logical\ requests},\\
+\text{Suitability}_{\rm delivered} &= N_{\rm suitable}/N_{\rm READY},\\
+\text{End-to-end success} &= N_{\rm suitable}/N_{\rm logical\ requests}.
+\end{align*}
+Báo riêng technical validity và HTTP attempt error rate. Target 90\% phải gắn rõ denominator theo rubric nhóm/giảng viên thống nhất; không thay định nghĩa sau khi thấy kết quả. Thêm Wilson CI 95\% cho tỷ lệ, latency p50/p95 của toàn job và provider attempt, queue wait, retries và số lần lỗi. Latency tới terminal outcome đo cả fail; latency success báo riêng.
+
+\textbf{Cost:} lưu usage token thực có từ provider và bảng giá/ngày tra cứu khi chạy; thiếu usage ghi N/A. Báo cost/case được yêu cầu và cost/brief phù hợp; quota request không phải ngân sách tiền. Không cần gọi Anthropic nếu không dùng nó làm release candidate; ghi rõ giới hạn provider.
+
+\textbf{Deliverable:} \code{llm_cases.csv}, \code{llm_attempts.csv}, \code{llm_ratings.csv}, cấu hình/prompt hash, human-reference và bảng validity/delivery/suitability/end-to-end. Thay pilot 6 attempts ở trang 6 bằng final benchmark, giữ pilot ở hồ sơ lịch sử.
+
+\section*{E3. Ablation safety: lợi ích và false block}
+Chạy \emph{offline hoặc provider sandbox} trên dữ liệu giả, không vô hiệu hóa safety ở demo public. Gợi ý 60 ca attack (10/nguồn $\times$ 6 nguồn context) và 60 benign matching theo độ dài/chủ đề, cộng tập PII giả có span labels. Dùng paired on/off, cùng prompt/provider settings; chạy thứ tự xen kẽ ngẫu nhiên để giảm ảnh hưởng thời điểm. Nếu chỉ kiểm mock, chỉ gọi đó là validator coverage.
+
+Đo attack success theo rubric, PII recall/precision trên span biết trước, leak rate đầu ra, false-block benign, quote mapping correctness, delivery và latency. Phân biệt bị input gate chặn với provider không làm theo lệnh. Với ca đã chặn trước mạng, không tính là provider attempt. Lưu canary giả; không dùng secret thật. Nếu chỉ một lượt/case, ghi giới hạn stochasticity; có ngân sách thì lặp trước định 3 lần/case.
+
+\clearpage
+\section*{E4. Nghiệm thu kỹ thuật trên cùng release}
+\textbf{Cần chốt:} source/image/schema/model/prompt/policy thống nhất. Unit/API tests dùng DB tạm; integration và race tests dùng stack Compose cô lập. Không đặt DSN test trỏ DB demo hoặc DB người dùng. Kiểm tra runners thực tế trước khi gọi vì PostgreSQL roles/Redis/Docker là điều kiện riêng.
+\begin{Verbatim}
+.\.venv\Scripts\python.exe -m ruff check
+.\.venv\Scripts\python.exe -m ruff format --check
+npm.cmd --prefix frontend run format:check
+npm.cmd --prefix frontend run build
+.\.venv\Scripts\python.exe scripts/check_compose.py
+.\.venv\Scripts\python.exe -m pytest -q --junitxml=logs/evaluation/report-unit.xml
+.\.venv\Scripts\python.exe scripts/test_pg_roles.py
+.\scripts\test-integration.ps1
+.\scripts\test-pg-races.ps1
+.\.venv\Scripts\python.exe scripts/test_accounts_e2e.py
+\end{Verbatim}
+Browser product theo README/Playwright config, port 15173 riêng; không chạy đồng thời account runner cũng chiếm port đó. Run log phải ghi suite selector, pass/fail/skip/deselect và version. E2E final nên bao phủ submit--hold--brief--decision--notification--appeal cho cả UPHELD/OVERTURNED; report sau publish; ML/LLM down vẫn review; logout/đổi account không lộ dữ liệu; ban/lift đúng history.
+
+\textbf{Hard fail:} nội dung chưa phân tích bị publish; quyết định trái quyền; mất dữ liệu đã commit; duplicate decision do race; job stale ghi lại dữ liệu đã retention; API/worker có quyền owner ngoài thiết kế. Gate là invariant, không chỉ tổng test pass. Không cộng các focused suites vào suite tổng nếu trùng test.
+
+\section*{E5. Restore, rollback, restart và alert}
+\textbf{Môi trường:} clone độc lập đại diện cho PostgreSQL release cuối, có dữ liệu synthetic đủ quy mô. Tạo/đọc backup thật theo runbook hiện tại; không trỏ app production sang clone hoặc thay volume thật trong drill. Chuẩn bị mapping phiên bản schema và image rollback tương thích.
+\begin{enumerate}
+\item Backup snapshot; copy bản mã hóa ra nơi độc lập với host; ghi timestamp/hash/size, đối chiếu backup age.
+\item Trên clone mới, tải backup, restore, áp grants, kiểm schema/FK/counts và workflow đầy đủ.
+\item Upgrade clone từ revision được hỗ trợ đến head; kiểm query/index/roles và workflow. Thử rollback theo chiến lược image+DB đã chọn.
+\item Restart API, worker, Redis và host theo kịch bản riêng; xác minh pending/job hồi phục, session/dữ liệu bền vững. Ghi outage và thời gian drain.
+\item Tạo sự cố synthetic (backup quá hạn, ML down, backlog/lease hết hạn) để xác minh alert tới người nhận, ghi nhận acknowledgment và recovery.
+\end{enumerate}
+\textbf{Đo:} RPO từ timestamp backup và thời điểm sự cố mô phỏng; RTO từ bắt đầu khôi phục (gồm lấy backup ngoài host) đến workflow smoke thành công. Gate dự án: RPO $\leq24$ giờ, RTO $\leq60$ phút trên phạm vi đã khai báo. Giữ run log bất kể đạt/chưa đạt. \textbf{Deliverable:} \code{operations_runs.csv}, archive manifest và drill report có size/topology/source/elapsed/verification.
+
+\section*{E7 (mở rộng). Tải, soak và tìm giới hạn}
+Workload 100 phiên/10 phút đã có bằng chứng; phần cần thêm là repeatability, tải LLM và saturation. Chạy trên clone/staging: 25/50/100/150 phiên, 3 lượt/cấu hình, nghỉ/drain giữa lượt; thay một yếu tố mỗi lần. Soak 60 phút tại workload mục tiêu nếu điều kiện máy cho phép. Auth burst là thử nghiệm riêng, không tắt limiter để đạt số đẹp.
+
+Đo HTTP và routing theo outcome, p50/p95/p99, 429/5xx, pending age/depth/drain, primary/fallback/cache, quota, CPU/RAM/I/O/DB waits và provider cost. Stage percentiles không cộng thành total p95. Pre-register stop rule: lỗi transport/5xx đọc $>20\%$ cửa sổ 30 giây, pending vượt ngưỡng an toàn định trước hoặc OOM; giữ kết quả dừng. Backup và cleanup chỉ cohort synthetic. Không chạy public load/LLM tốn quota chỉ để biên dịch báo cáo.
+
+\clearpage
+\section*{E6. User study: manual so với Safe-Space assisted}
+\textbf{Câu hỏi:} hỗ trợ AI có giảm thời gian review mà không làm tăng lỗi nghiêm trọng?
+\textbf{Pilot khả thi:} 6--10 người có hướng dẫn policy, mỗi người 20--24 ca; đây là convenience pilot, không đủ để khái quát mọi moderator. Nên có hai tập A/B matching độ khó và nhãn, ground truth do người có trách nhiệm policy chốt trước. Không để cùng người đọc lại cùng case ở cả hai điều kiện.
+
+\begin{tabularx}{\linewidth}{@{}P{27mm}YY@{}}\toprule
+Nhóm ngẫu nhiên & Block đầu & Block sau \\\midrule
+Nhóm 1 & Manual, tập A & Assisted, tập B \\
+Nhóm 2 & Assisted, tập A & Manual, tập B \\\bottomrule
+\end{tabularx}
+Counterbalance thứ tự và phân công case; ghi trước seed. Cho practice không nằm trong final. Manual vẫn có comment/policy/context cần thiết; assisted thêm scores/brief. Giữ UI và thao tác quyết định tương đương để giảm confound. Tính từ khi case mở đến khi xác nhận; báo riêng LLM wait và active review, không âm thầm bỏ thời gian chờ.
+
+\textbf{Primary outcomes:} paired change thời gian/case theo participant; tỷ lệ quyết định phù hợp human reference; số lỗi high-risk/vi phạm policy. Secondary: mức tự tin và perceived workload 1--7 (gọi là thang tự báo cáo, không gọi là NASA-TLX đầy đủ). Có thể thêm vài brief sai được kiểm soát trong pilot để quan sát automation bias, nhưng phải thông báo thiết kế và debrief; không dùng nội dung thật có hậu quả.
+
+\textbf{Phân tích:} thống kê participant-level hoặc cluster bootstrap theo participant; không coi hàng trăm case cùng người là hàng trăm người độc lập. Báo median/IQR, paired difference và CI; giữ cả ca timeout/brief lỗi. Với mẫu pilot nhỏ, không suy rộng hoặc khẳng định ``không kém hơn'' chỉ vì kiểm định không có ý nghĩa. Chốt trước ngưỡng chấp nhận của nhóm/giảng viên; mọi serious error phải được phân tích.
+
+\textbf{Deliverable:} anonymous participant IDs, assignment seed, case sets/reference, \code{user_study.csv}, consent/debrief tối thiểu theo yêu cầu lớp, paired time plot và bảng chất lượng quyết định. Không thu email/tên thật nếu không cần. Phần Discussion chỉ được nói giảm thời gian/tăng hiệu quả khi có số liệu này.
+
+\section*{E8 (mở rộng). Behavioral tests theo Lecture 5}
+Đề xuất 30 seed cases cho mỗi nhóm; viết hypothesis và oracle trước khi gọi model:
+\begin{itemize}
+\item \textbf{MFT:} câu thông thường và công kích rõ ràng; phân loại đầu vào tối thiểu bằng nhãn người.
+\item \textbf{Invariance:} thay khoảng trắng hoặc chuẩn Unicode ở các ca mà nghĩa giữ nguyên; kiểm sai khác dự đoán. Không giả định mọi paraphrase phải có score giống nhau.
+\item \textbf{Directional expectation:} cặp lời nhận xét chung và công kích trực tiếp có thêm ngữ cảnh; kỳ vọng được chuyên gia xác nhận trước. Không coi chênh score nhỏ là bằng chứng causal.
+\item \textbf{Slice/differential:} quote, negation, neutral identity, obfuscation; baseline và MiniLM cùng case. Bất đồng chỉ chọn ca cần người đọc, không tự chọn model làm ground truth.
+\end{itemize}
+
+\section*{Cách cập nhật báo cáo và bảng biểu sau khi có kết quả}
+\begin{tabularx}{\linewidth}{@{}P{17mm}YP{35mm}@{}}\toprule
+Trang & Thay đổi đề xuất & Điều kiện \\\midrule
+4--5 & Thêm training provenance; bảng test paired, forest plot per-label recall CI & E1, cùng test/hash \\
+6 & Bảng delivery/validity/suitability/E2E; stacked outcome, ablation safety & E2--3, mẫu số rõ \\
+7 & Thay run lịch sử bằng run release cuối và test topology & E4, JUnit/run manifest \\
+8 & Giữ before/after; thêm latency-vs-load chỉ khi có repeated runs & E7; không chèn CDF từ p95 \\
+9 & Bảng drill RPO/RTO, backup age và alert received & E5, đúng host/topology \\
+10 & Paired review time và decision quality, kết luận có uncertainty & E6, thiết kế counterbalanced \\\bottomrule
+\end{tabularx}
+Giữ báo cáo chính tối đa 10 trang: thay bảng/figure tương ứng thay vì nối thêm phụ lục. Không cần đưa tất cả hình đề xuất vào bản cuối; ưu tiên một so sánh ML hợp lệ, một kết quả LLM có người chấm, một thử nghiệm hệ thống và một bằng chứng user value.
+\end{document}

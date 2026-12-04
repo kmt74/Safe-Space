@@ -1,0 +1,55 @@
+\NeedsTeXFormat{LaTeX2e}
+\ProvidesPackage{paper-style}[2026/12/01 Single-column research-paper layout]
+\RequirePackage[a4paper,left=22mm,right=22mm,top=24mm,bottom=23mm,headheight=14pt,headsep=7mm,footskip=12mm]{geometry}
+\RequirePackage{fontspec}
+\setmainfont{CharisSIL}[Path=fonts/,Extension=.ttf,UprightFont=*-Regular,BoldFont=*-Bold,ItalicFont=*-Italic,BoldItalicFont=*-BoldItalic]
+\setsansfont{texgyreheros}[Extension=.otf,UprightFont=*-regular,BoldFont=*-bold,ItalicFont=*-italic,BoldItalicFont=*-bolditalic]
+\setmonofont{texgyrecursor}[Extension=.otf,UprightFont=*-regular,BoldFont=*-bold,Scale=.82]
+\RequirePackage{amsmath,amssymb,booktabs,tabularx,array,graphicx,xcolor,enumitem}
+\RequirePackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,fit,backgrounds,calc}
+\RequirePackage{fancyhdr,titlesec,caption}
+\RequirePackage[numbers,sort&compress]{natbib}
+\RequirePackage{hyperref,xurl,placeins}
+\definecolor{ink}{HTML}{151515}
+\definecolor{linkblue}{HTML}{174BB3}
+\definecolor{softgray}{HTML}{F4F4F4}
+\definecolor{linegray}{HTML}{808080}
+\hypersetup{colorlinks=true,linkcolor=linkblue,citecolor=linkblue,urlcolor=linkblue,
+ pdftitle={Safe-Space: Kiểm duyệt nội dung trực tuyến bằng ML, LLM và giám sát của con người},pdfauthor={Nhóm 4}}
+\pagestyle{fancy}\fancyhf{}
+\fancyhead[C]{\fontsize{8}{9.5}\selectfont Safe-Space: Kiểm duyệt nội dung với ML, LLM và giám sát của con người}
+\fancyfoot[R]{\fontsize{9}{10}\selectfont\thepage}
+\renewcommand{\headrulewidth}{.35pt}\renewcommand{\footrulewidth}{.35pt}
+\fancypagestyle{firstpage}{\fancyhf{}\fancyhead[L]{\fontsize{13}{14}\selectfont\textbf{Safe-Space}}\fancyhead[R]{\fontsize{8}{9.5}\selectfont Machine Learning in Production}\fancyfoot[R]{\fontsize{9}{10}\selectfont\thepage}\renewcommand{\headrulewidth}{.35pt}\renewcommand{\footrulewidth}{.35pt}}
+\titleformat{\section}{\bfseries\fontsize{13}{16}\selectfont}{\thesection.}{.6em}{}
+\titleformat{\subsection}{\bfseries\fontsize{11}{13.2}\selectfont}{\thesubsection.}{.5em}{}
+\titleformat{\subsubsection}[runin]{\bfseries\normalsize}{}{0pt}{}[.]
+\titlespacing*{\section}{0pt}{15pt plus 3pt minus 2pt}{8pt}
+\titlespacing*{\subsection}{0pt}{10pt plus 2pt minus 1pt}{5pt}
+\titlespacing*{\subsubsection}{0pt}{6pt}{.5em}
+\titleformat{\paragraph}[runin]{\bfseries\normalsize}{}{0pt}{}[.]
+\titlespacing*{\paragraph}{0pt}{6pt}{.5em}
+\setlength{\parindent}{1.3em}\setlength{\parskip}{3pt plus 1pt minus .5pt}
+\setlength{\emergencystretch}{1.5em}
+\setlength{\tabcolsep}{5pt}\renewcommand{\arraystretch}{1.12}
+\setlength{\textfloatsep}{13pt plus 3pt minus 2pt}\setlength{\floatsep}{12pt}\setlength{\intextsep}{12pt}
+\renewcommand{\topfraction}{.9}\renewcommand{\bottomfraction}{.8}
+\renewcommand{\textfraction}{.08}\renewcommand{\floatpagefraction}{.8}
+\setcounter{topnumber}{3}\setcounter{bottomnumber}{2}\setcounter{totalnumber}{4}
+\DeclareCaptionLabelSeparator{bar}{\space|\space}
+\captionsetup{font=small,labelfont=normalfont,labelsep=bar,justification=justified,singlelinecheck=false,skip=5pt}
+\renewcommand{\tablename}{Bảng}\renewcommand{\figurename}{Hình}
+\renewcommand{\refname}{Tài liệu tham khảo}
+\setlength{\bibsep}{4pt}
+\renewcommand{\bibfont}{\fontsize{9}{11}\selectfont}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\newcolumntype{P}[1]{>{\raggedright\arraybackslash}p{#1}}
+\newcommand{\code}[1]{\nolinkurl{#1}}
+\newcommand{\tabnote}[1]{\vspace{3pt}\par\noindent{\fontsize{8.5}{10.5}\selectfont #1}\par}
+\setlist{nosep,leftmargin=1.5em,topsep=3pt}
+\tikzset{module/.style={draw=black!65,line width=.45pt,rounded corners=1pt,fill=white,align=center,font=\sffamily\fontsize{8}{9.2}\selectfont,minimum height=12mm},
+ stream/.style={-{Latex[length=1.7mm,width=1.3mm]},draw=black!70,line width=.55pt},
+ deferred/.style={stream,dashed},panel/.style={draw=black!35,rounded corners=2pt,line width=.4pt,fill=softgray}}
+\clubpenalty=10000\widowpenalty=10000\displaywidowpenalty=10000
+\raggedbottom
