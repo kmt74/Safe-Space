@@ -377,7 +377,7 @@ def test_fallback_exact_cache_reuses_only_validated_scores(monkeypatch):
     from backend.releases import load_release
     from backend.schemas import LABELS
 
-    monkeypatch.setattr(settings, "ml_mode", "distilbert")
+    monkeypatch.setattr(settings, "ml_mode", "transformer")
     monkeypatch.setattr(settings, "ml_fallback_enabled", True)
     config = {**load_release("demo", ""), "mode": "baseline", "model_version": "cached-baseline"}
     calls = []

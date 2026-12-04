@@ -20,6 +20,7 @@ from sklearn.metrics import f1_score, precision_recall_fscore_support
 from sklearn.multiclass import OneVsRestClassifier
 from sklearn.pipeline import FeatureUnion, Pipeline
 
+from backend.ml_modes import normalize_ml_mode
 from backend.releases import seal
 
 LABELS = ["toxic", "severe_toxic", "obscene", "threat", "insult", "identity_hate"]
@@ -96,7 +97,7 @@ def tune(y, p):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--mode", choices=["baseline", "distilbert"], required=True)
+    ap.add_argument("--mode", choices=["baseline", "transformer", "distilbert"], required=True)
     for name in ["train", "validation", "test", "output"]:
         ap.add_argument("--" + name, required=True)
     ap.add_argument("--epochs", type=int, default=3)
@@ -107,6 +108,7 @@ def main():
     ap.add_argument("--learning-rate", type=float, default=2e-5)
     ap.add_argument("--max-chars", type=int, default=1000)
     args = ap.parse_args()
+    args.mode = normalize_ml_mode(args.mode)
     out = Path(args.output)
     if (
         args.epochs < 1
@@ -296,7 +298,7 @@ def main():
         },
     }
     packages = ["numpy", "scipy", "scikit-learn", "joblib"] + (
-        ["torch", "transformers", "accelerate"] if args.mode == "distilbert" else []
+        ["torch", "transformers", "accelerate"] if args.mode == "transformer" else []
     )
     dependencies = {name: importlib.metadata.version(name) for name in packages}
     try:
@@ -321,7 +323,7 @@ def main():
         "platform": platform.platform(),
         "dependencies": dependencies,
         "hardware": torch.cuda.get_device_name(0)
-        if args.mode == "distilbert" and torch.cuda.is_available()
+        if args.mode == "transformer" and torch.cuda.is_available()
         else platform.processor() or "CPU",
     }
     result["inference_dependencies"] = {

@@ -301,7 +301,7 @@ def test_f10_expired_worker_lease_recovers_once_via_dispatcher(fallback_stack):
         job.status = "RUNNING"
         job.attempts = 1
         job.lease = uid()
-        job.updated = time.time() - 10
+        job.updated = time.time() - settings.brief_time_limits()["lease"] - 10
         db.scalar(select(Outbox).where(Outbox.job_id == job_id)).last_sent = 0
         db.commit()
 

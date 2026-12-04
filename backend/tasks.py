@@ -4,6 +4,7 @@ from .config import settings
 from .jobs import process_job
 
 celery = Celery("safespace", broker=settings.redis_url)
+limits = settings.brief_time_limits()
 celery.conf.update(
     task_serializer="json",
     accept_content=["json"],
@@ -12,9 +13,9 @@ celery.conf.update(
     task_reject_on_worker_lost=True,
     worker_prefetch_multiplier=1,
     broker_connection_retry_on_startup=True,
-    broker_transport_options={"visibility_timeout": 180},
-    task_soft_time_limit=70,
-    task_time_limit=80,
+    broker_transport_options={"visibility_timeout": limits["visibility"]},
+    task_soft_time_limit=limits["soft"],
+    task_time_limit=limits["hard"],
 )
 
 

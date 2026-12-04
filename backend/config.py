@@ -1,5 +1,9 @@
-from pydantic import Field
+import math
+
+from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+from .ml_modes import MLMode, normalize_ml_mode
 
 
 class Settings(BaseSettings):
@@ -11,7 +15,7 @@ class Settings(BaseSettings):
     redis_url: str = "redis://localhost:6379/0"
     ml_url: str = "http://127.0.0.1:8001"
     ml_service_token: str = "development-only-token"
-    ml_mode: str = "demo"
+    ml_mode: MLMode = "baseline"
     model_dir: str = "./artifacts/current"
     ml_fallback_enabled: bool = False
     ml_fallback_model_dir: str = "./artifacts/current"
@@ -31,7 +35,7 @@ class Settings(BaseSettings):
     anthropic_api_key: str = ""
     anthropic_model: str = ""
     gemini_api_key: str = ""
-    gemini_model: str = "gemini-3.6-flash"
+    gemini_model: str = ""
     gemini_api_base_url: str = "https://generativelanguage.googleapis.com/v1beta/models"
     allowed_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
     cookie_secure: bool = False
@@ -70,6 +74,29 @@ class Settings(BaseSettings):
     llm_calls_per_day: int = Field(200, ge=1, le=100000)
     llm_max_output_tokens: int = Field(1600, ge=128, le=8192)
     llm_max_input_chars: int = Field(80000, ge=1000, le=200000)
+
+    @field_validator("ml_mode", mode="before")
+    @classmethod
+    def canonical_ml_mode(cls, value):
+        return normalize_ml_mode(value)
+
+    def brief_time_limits(self):
+        """Cover sequential primary/fallback calls, then worker and recovery overhead."""
+        has_fallback = (
+            self.llm_provider != "demo"
+            and self.llm_fallback_provider in ("gemini", "anthropic", "openrouter")
+            and self.llm_fallback_provider != self.llm_provider
+            and bool(self.llm_fallback_model)
+        )
+        soft = math.ceil(self.llm_timeout_seconds * (2 if has_fallback else 1)) + 15
+        hard = soft + 10
+        lease = max(self.job_lease_seconds, hard + 15)
+        return {
+            "soft": soft,
+            "hard": hard,
+            "lease": lease,
+            "visibility": math.ceil(max(180, lease + 30)),
+        }
 
 
 settings = Settings()

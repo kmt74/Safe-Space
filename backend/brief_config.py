@@ -21,14 +21,41 @@ SYSTEM_INSTRUCTION = (
 )
 
 
-def generation_config():
-    provider = settings.llm_provider
+def generation_config(runtime=None):
+    runtime = runtime or settings
+    provider = runtime.llm_provider
     model = {
         "demo": "demo-template-v1",
-        "gemini": settings.gemini_model,
-        "anthropic": settings.anthropic_model,
-        "openrouter": settings.llm_model,
+        "gemini": runtime.gemini_model,
+        "anthropic": runtime.anthropic_model,
+        "openrouter": runtime.llm_model,
     }.get(provider)
-    if model is None:
+    if model is None or not model.strip():
         raise ValueError("LLM_NOT_CONFIGURED")
     return {"provider": provider, "model": model, "prompt_version": PROMPT_VERSION}
+
+
+def validate_provider_settings(runtime):
+    """Launcher preflight only: credentials are needed by the worker, not the API."""
+    primary = generation_config(runtime)
+    keys = {
+        "gemini": runtime.gemini_api_key,
+        "anthropic": runtime.anthropic_api_key,
+        "openrouter": runtime.openrouter_api_key,
+    }
+    if primary["provider"] != "demo" and not keys[primary["provider"]].strip():
+        raise ValueError(f"Configure the API key for LLM_PROVIDER={primary['provider']}.")
+    provider, model = runtime.llm_fallback_provider, runtime.llm_fallback_model
+    if not provider and not model:
+        return
+    if (
+        primary["provider"] == "demo"
+        or provider not in keys
+        or provider == primary["provider"]
+        or not model.strip()
+        or not keys[provider].strip()
+    ):
+        raise ValueError(
+            "Configure LLM_FALLBACK_PROVIDER, LLM_FALLBACK_MODEL and its API key; "
+            "the fallback must use a different real provider."
+        )

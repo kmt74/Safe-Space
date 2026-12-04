@@ -21,9 +21,9 @@ BASELINE = Path(__file__).resolve().parents[1] / "artifacts/current"
 
 def configure_primary(monkeypatch, response=503):
     primary = copy.deepcopy(load_release("demo", ""))
-    primary.update(mode="distilbert", model_version="test-primary", threshold_version="primary-v1")
+    primary.update(mode="transformer", model_version="test-primary", threshold_version="primary-v1")
     primary["thresholds"] = {label: 0.8 for label in LABELS}
-    monkeypatch.setattr(settings, "ml_mode", "distilbert")
+    monkeypatch.setattr(settings, "ml_mode", "transformer")
     monkeypatch.setattr(settings, "ml_fallback_enabled", True)
     monkeypatch.setattr(settings, "ml_fallback_model_dir", str(BASELINE))
     monkeypatch.setattr(services, "release_config", lambda: primary)
@@ -41,10 +41,12 @@ def configure_primary(monkeypatch, response=503):
                 "release_id": fingerprint(primary),
                 "content_version": json["content_version"],
                 "inference_ms": 1.0,
-                "mode": "distilbert",
+                "mode": "transformer",
             }
             if response == "mismatch":
                 data["release_id"] = "untrusted-release"
+            if response == "legacy-mode":
+                data["mode"] = "distilbert"
             return httpx.Response(
                 response if isinstance(response, int) else 200,
                 json=data,
@@ -53,6 +55,17 @@ def configure_primary(monkeypatch, response=503):
 
     monkeypatch.setattr(services.httpx, "Client", PrimaryClient)
     return primary
+
+
+def test_legacy_primary_response_does_not_trigger_fallback(client, monkeypatch):
+    configure_primary(monkeypatch, "legacy-mode")
+    monkeypatch.setattr(
+        services, "fallback_prediction", lambda text: pytest.fail("Healthy primary should be used")
+    )
+    login(client)
+    result = comment(client, "Thank you for sharing your thoughts.")
+    assert result["prediction"]["mode"] == "transformer"
+    assert result["prediction"]["fallback_used"] is False
 
 
 @pytest.mark.parametrize("failure", ["offline", "timeout", 503, 429, "mismatch"])
@@ -125,7 +138,7 @@ def test_both_models_unavailable_still_requires_manual_review_when_retries_disab
 
 
 def test_real_baseline_and_corrupt_bundle_are_checked_before_loading(monkeypatch, tmp_path):
-    monkeypatch.setattr(settings, "ml_mode", "distilbert")
+    monkeypatch.setattr(settings, "ml_mode", "transformer")
     monkeypatch.setattr(settings, "ml_fallback_enabled", True)
     monkeypatch.setattr(settings, "ml_fallback_model_dir", str(BASELINE))
     scores, manifest = fallback.fallback_prediction("Thank you for your thoughtful explanation.")
@@ -144,7 +157,7 @@ def test_real_baseline_and_corrupt_bundle_are_checked_before_loading(monkeypatch
 
 
 def test_failed_primary_can_start_with_explicit_degraded_health(monkeypatch, tmp_path):
-    monkeypatch.setattr(settings, "ml_mode", "distilbert")
+    monkeypatch.setattr(settings, "ml_mode", "transformer")
     monkeypatch.setattr(settings, "model_dir", str(tmp_path / "missing-primary"))
     monkeypatch.setattr(settings, "ml_fallback_enabled", True)
     monkeypatch.setattr(settings, "ml_fallback_model_dir", str(BASELINE))

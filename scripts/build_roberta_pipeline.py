@@ -205,7 +205,7 @@ def main():
     manifest = {
         "model_version": "roberta-v1",
         "threshold_version": "roberta-v1-calibrated-thresholds",
-        "mode": "distilbert",
+        "mode": "transformer",
         "labels": LABELS,
         "max_tokens": 512,
         "thresholds": thresholds_dict,
@@ -233,7 +233,7 @@ def main():
         "--output",
         "logs/evaluation/roberta-test",
         "--mode",
-        "distilbert",
+        "transformer",
     ]
     sub_res = subprocess.run(cmd)
     print("subprocess exit code:", sub_res.returncode)

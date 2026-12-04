@@ -1,11 +1,25 @@
 # Standalone HTTPS deployment with PostgreSQL and persistent volumes on ONE host.
 name: safespace-production
+x-llm: &llm
+  LLM_PROVIDER: ${LLM_PROVIDER:-demo}
+  LLM_MODEL: ${LLM_MODEL:-}
+  LLM_FALLBACK_PROVIDER: ${LLM_FALLBACK_PROVIDER:-}
+  LLM_FALLBACK_MODEL: ${LLM_FALLBACK_MODEL:-}
+  GEMINI_MODEL: ${GEMINI_MODEL:-}
+  GEMINI_API_BASE_URL: ${GEMINI_API_BASE_URL:-https://generativelanguage.googleapis.com/v1beta/models}
+  ANTHROPIC_MODEL: ${ANTHROPIC_MODEL:-}
+  OPENROUTER_BASE_URL: ${OPENROUTER_BASE_URL:-https://openrouter.ai/api/v1}
+x-llm-credentials: &llm-credentials
+  GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+  ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+  OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
 x-app: &app
   build:
     context: ../..
     dockerfile: deploy/docker/backend.Dockerfile
     target: app
   environment: &environment
+    <<: *llm
     APP_ENV: production
     DATABASE_URL: postgresql+psycopg://ss_api:${API_DB_PASSWORD:?Set API_DB_PASSWORD}@postgres:5432/safespace
     WORKER_DATABASE_URL: ''
@@ -32,14 +46,15 @@ x-app: &app
     ML_ANALYSIS_MAX_RETRIES: ${ML_ANALYSIS_MAX_RETRIES:-3}
     ML_ANALYSIS_RETRY_SECONDS: ${ML_ANALYSIS_RETRY_SECONDS:-30}
     ML_RULES_SHADOW_ENABLED: ${ML_RULES_SHADOW_ENABLED:-true}
-    LLM_PROVIDER: gemini
-    GEMINI_MODEL: ${GEMINI_MODEL:?Select your accessible Gemini model}
     ALLOWED_ORIGINS: https://${PUBLIC_DOMAIN:?Set PUBLIC_DOMAIN to your hostname}
     COOKIE_SECURE: 'true'
     DEMO_SEED: 'false'
     ML_TIMEOUT_SECONDS: ${ML_TIMEOUT_SECONDS:-1.2}
     LLM_TIMEOUT_SECONDS: ${LLM_TIMEOUT_SECONDS:-40}
     JOB_MAX_ATTEMPTS: ${JOB_MAX_ATTEMPTS:-3}
+    JOB_LEASE_SECONDS: ${JOB_LEASE_SECONDS:-120}
+    BRIEF_TIMING_ENABLED: ${BRIEF_TIMING_ENABLED:-false}
+    MAX_COMMENT_CHARS: ${MAX_COMMENT_CHARS:-1000}
     SPAM_ENABLED: ${SPAM_ENABLED:-true}
     SPAM_WINDOW_SECONDS: ${SPAM_WINDOW_SECONDS:-120}
     SPAM_DUPLICATE_THRESHOLD: ${SPAM_DUPLICATE_THRESHOLD:-3}
@@ -112,6 +127,8 @@ services:
       MODEL_DIR: /models
       ML_FALLBACK_ENABLED: ${ML_FALLBACK_ENABLED:-false}
       ML_FALLBACK_MODEL_DIR: /fallback-models
+      MAX_COMMENT_CHARS: ${MAX_COMMENT_CHARS:-1000}
+      ML_CALLS_PER_MINUTE: ${ML_CALLS_PER_MINUTE:-120}
     volumes:
       - ${MODEL_BUNDLE_DIR:-../../artifacts/current}:/models:ro
       - ${FALLBACK_MODEL_BUNDLE_DIR:-../../artifacts/current}:/fallback-models:ro
@@ -147,10 +164,9 @@ services:
   worker:
     <<: *app
     environment:
-      <<: *environment
+      <<: [*environment, *llm-credentials]
       DATABASE_URL: postgresql+psycopg://ss_worker:${WORKER_DB_PASSWORD:?Set WORKER_DB_PASSWORD}@postgres:5432/safespace
       WORKER_DATABASE_URL: postgresql+psycopg://ss_worker:${WORKER_DB_PASSWORD:?Set WORKER_DB_PASSWORD}@postgres:5432/safespace
-      GEMINI_API_KEY: ${GEMINI_API_KEY:?Set GEMINI_API_KEY on the deployment host}
     command: ['celery', '-A', 'backend.tasks:celery', 'worker', '--loglevel=info', '--concurrency=2']
     depends_on:
       init: {condition: service_completed_successfully}

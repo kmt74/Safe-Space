@@ -1,4 +1,17 @@
 name: safespace
+x-llm: &llm
+  LLM_PROVIDER: ${LLM_PROVIDER:-demo}
+  LLM_MODEL: ${LLM_MODEL:-}
+  LLM_FALLBACK_PROVIDER: ${LLM_FALLBACK_PROVIDER:-}
+  LLM_FALLBACK_MODEL: ${LLM_FALLBACK_MODEL:-}
+  GEMINI_MODEL: ${GEMINI_MODEL:-}
+  GEMINI_API_BASE_URL: ${GEMINI_API_BASE_URL:-https://generativelanguage.googleapis.com/v1beta/models}
+  ANTHROPIC_MODEL: ${ANTHROPIC_MODEL:-}
+  OPENROUTER_BASE_URL: ${OPENROUTER_BASE_URL:-https://openrouter.ai/api/v1}
+x-llm-credentials: &llm-credentials
+  GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+  ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+  OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
 x-app: &app
   build:
     context: ../..
@@ -6,6 +19,7 @@ x-app: &app
     target: app
   env_file: ../../.env
   environment: &environment
+    <<: *llm
     DATABASE_URL: postgresql+psycopg://ss_api:${API_DB_PASSWORD:?Set API_DB_PASSWORD in .env}@postgres:5432/safespace
     WORKER_DATABASE_URL: ''
     REDIS_URL: redis://redis:6379/0
@@ -13,8 +27,32 @@ x-app: &app
     MODEL_DIR: /models
     ML_FALLBACK_MODEL_DIR: /fallback-models
     JOB_MODE: celery
+    RATE_LIMIT_BACKEND: redis
+    ML_MODE: ${ML_MODE:-baseline}
+    ML_SERVICE_TOKEN: ${ML_SERVICE_TOKEN:?Set ML_SERVICE_TOKEN}
+    ML_FALLBACK_ENABLED: ${ML_FALLBACK_ENABLED:-false}
+    ML_CIRCUIT_FAILURES: ${ML_CIRCUIT_FAILURES:-3}
+    ML_CIRCUIT_COOLDOWN_SECONDS: ${ML_CIRCUIT_COOLDOWN_SECONDS:-20}
+    ML_ANALYSIS_RETRY_ENABLED: ${ML_ANALYSIS_RETRY_ENABLED:-true}
+    ML_ANALYSIS_MAX_RETRIES: ${ML_ANALYSIS_MAX_RETRIES:-3}
+    ML_ANALYSIS_RETRY_SECONDS: ${ML_ANALYSIS_RETRY_SECONDS:-30}
+    ML_RULES_SHADOW_ENABLED: ${ML_RULES_SHADOW_ENABLED:-true}
+    MAX_COMMENT_CHARS: ${MAX_COMMENT_CHARS:-1000}
+    ML_TIMEOUT_SECONDS: ${ML_TIMEOUT_SECONDS:-1.2}
+    ML_MAX_CONCURRENT: ${ML_MAX_CONCURRENT:-2}
+    ML_CALLS_PER_MINUTE: ${ML_CALLS_PER_MINUTE:-120}
+    PREDICTION_CACHE_SECONDS: ${PREDICTION_CACHE_SECONDS:-3600}
+    LLM_TIMEOUT_SECONDS: ${LLM_TIMEOUT_SECONDS:-40}
+    JOB_MAX_ATTEMPTS: ${JOB_MAX_ATTEMPTS:-3}
+    JOB_LEASE_SECONDS: ${JOB_LEASE_SECONDS:-120}
+    BRIEF_TIMING_ENABLED: ${BRIEF_TIMING_ENABLED:-false}
+    LLM_MAX_CONCURRENT: ${LLM_MAX_CONCURRENT:-2}
+    LLM_CALLS_PER_MINUTE: ${LLM_CALLS_PER_MINUTE:-10}
+    LLM_CALLS_PER_DAY: ${LLM_CALLS_PER_DAY:-200}
+    LLM_MAX_OUTPUT_TOKENS: ${LLM_MAX_OUTPUT_TOKENS:-1600}
+    LLM_MAX_INPUT_CHARS: ${LLM_MAX_INPUT_CHARS:-80000}
   volumes:
-    - ../../artifacts/current:/models:ro
+    - ${MODEL_BUNDLE_DIR:-../../artifacts/current}:/models:ro
     - ${FALLBACK_MODEL_BUNDLE_DIR:-../../artifacts/current}:/fallback-models:ro
   restart: unless-stopped
 services:
@@ -58,12 +96,13 @@ services:
     <<: *app
     env_file: []
     environment:
-      ML_MODE: ${ML_MODE:-demo}
+      ML_MODE: ${ML_MODE:-baseline}
       ML_SERVICE_TOKEN: ${ML_SERVICE_TOKEN:?Set ML_SERVICE_TOKEN}
       MODEL_DIR: /models
       MAX_COMMENT_CHARS: ${MAX_COMMENT_CHARS:-1000}
       ML_FALLBACK_ENABLED: ${ML_FALLBACK_ENABLED:-false}
       ML_FALLBACK_MODEL_DIR: /fallback-models
+      ML_CALLS_PER_MINUTE: ${ML_CALLS_PER_MINUTE:-120}
     command: ["uvicorn","ml_service.app:app","--host","0.0.0.0","--port","8001"]
     healthcheck:
       test: ["CMD","python","-c","import urllib.request; urllib.request.urlopen('http://localhost:8001/health')"]
@@ -94,17 +133,9 @@ services:
     env_file: []
     command: ["celery","-A","backend.tasks:celery","worker","--loglevel=info","--concurrency=2"]
     environment:
+      <<: [*environment, *llm-credentials]
       DATABASE_URL: postgresql+psycopg://ss_worker:${WORKER_DB_PASSWORD}@postgres:5432/safespace
       WORKER_DATABASE_URL: postgresql+psycopg://ss_worker:${WORKER_DB_PASSWORD}@postgres:5432/safespace
-      REDIS_URL: redis://redis:6379/0
-      JOB_MODE: celery
-      LLM_PROVIDER: ${LLM_PROVIDER:-demo}
-      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
-      GEMINI_MODEL: ${GEMINI_MODEL:-gemini-3.6-flash}
-      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
-      ANTHROPIC_MODEL: ${ANTHROPIC_MODEL:-}
-      LLM_TIMEOUT_SECONDS: ${LLM_TIMEOUT_SECONDS:-40}
-      JOB_MAX_ATTEMPTS: ${JOB_MAX_ATTEMPTS:-3}
     depends_on:
       init: {condition: service_completed_successfully}
       redis: {condition: service_healthy}

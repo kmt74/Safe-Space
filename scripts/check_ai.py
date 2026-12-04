@@ -1,4 +1,4 @@
-"""Check real ML locally; --check-llm explicitly sends one synthetic brief to a provider."""
+"""Check real ML locally; --check-llm checks the configured primary/fallback LLM chain."""
 
 import argparse
 import sys
@@ -9,6 +9,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import httpx
 
 from backend.config import settings
+from backend.ml_modes import normalize_ml_mode
 from backend.releases import fingerprint
 from backend.schemas import MLResponse, validate_brief
 from backend.services import release_config
@@ -16,21 +17,21 @@ from backend.services import release_config
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--provider", choices=["gemini", "anthropic"], default="gemini")
+    parser.add_argument("--provider", choices=["gemini", "anthropic", "openrouter"])
     parser.add_argument(
         "--check-llm",
         action="store_true",
-        help="Make one real LLM request; API quota/cost may apply.",
+        help="Make a synthetic brief request, including configured fallback if needed; API quota/cost may apply.",
     )
     args = parser.parse_args()
     if settings.ml_mode == "demo":
-        print("FAIL: set ML_MODE=baseline or distilbert and restart the local services.")
+        print("FAIL: set ML_MODE=baseline or transformer and restart the local services.")
         return 2
     with httpx.Client(timeout=15) as client:
         response = client.get(settings.ml_url + "/health")
         response.raise_for_status()
         health = response.json()
-        if health.get("mode") != settings.ml_mode:
+        if normalize_ml_mode(health.get("mode")) != settings.ml_mode:
             print("FAIL: running ML mode differs from .env; restart the services.")
             return 2
         response = client.post(
@@ -52,21 +53,26 @@ def main():
             print("FAIL: ML response does not match the selected release/content version.")
             return 1
         print("PASS: real ML inference, model=" + str(prediction.get("model_version")))
-    key = settings.gemini_api_key if args.provider == "gemini" else settings.anthropic_api_key
-    model = settings.gemini_model if args.provider == "gemini" else settings.anthropic_model
-    if not key.strip() or not model.strip():
-        print(
-            "NOT_CONFIGURED: fill the provider API key and model in .env on this machine. No LLM request sent."
-        )
+    from backend.brief_config import generation_config, validate_provider_settings
+
+    if args.provider:
+        settings.llm_provider = args.provider  # Probe only; never writes .env.
+    if settings.llm_provider == "demo":
+        print("NOT_CONFIGURED: select a real LLM_PROVIDER in .env. No LLM request sent.")
         return 2
+    validate_provider_settings(settings)
+    config = generation_config()
     if not args.check_llm:
         print(
-            "CONFIGURED: " + args.provider + ". Use --check-llm to verify one real brief request."
+            "CONFIGURED: "
+            + config["provider"]
+            + ", model="
+            + config["model"]
+            + ". Use --check-llm to verify the primary/fallback chain."
         )
         return 0
     from backend.jobs import generate
 
-    settings.llm_provider = args.provider  # Probe only; does not change .env or the running app.
     snapshot = {
         "text": "Thank you for sharing your thoughts.",
         "scores": prediction["scores"],
@@ -86,7 +92,7 @@ def main():
     validate_brief(result, snapshot)
     print(
         "PASS: real provider="
-        + args.provider
+        + snapshot["metadata"].get("generation_used", config)["provider"]
         + ", model="
         + model
         + ", brief schema/quotes/clauses valid."

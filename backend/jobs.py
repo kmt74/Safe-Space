@@ -166,14 +166,19 @@ class AllProvidersFailed(Exception):
         self.failures = failures
 
 
-def _llm_fallback_config(primary):
+def _llm_fallback_config(primary, require_key=True):
     provider, model = settings.llm_fallback_provider, settings.llm_fallback_model
     keys = {
         "gemini": settings.gemini_api_key,
         "anthropic": settings.anthropic_api_key,
         "openrouter": settings.openrouter_api_key,
     }
-    if provider not in keys or provider == primary["provider"] or not model or not keys[provider]:
+    if (
+        provider not in keys
+        or provider == primary["provider"]
+        or not model
+        or (require_key and not keys[provider])
+    ):
         return None
     return {"provider": provider, "model": model, "prompt_version": primary["prompt_version"]}
 

@@ -155,7 +155,7 @@ npm.cmd --prefix frontend ci
 
 **PostgreSQL:** `docker compose --env-file .env -f deploy/compose/postgres.yml up --build -d` dùng PostgreSQL/Redis/Celery. Cấu hình `POSTGRES_PASSWORD` (bootstrap, chỉ dùng bởi service `db-roles`), `OWNER_DB_PASSWORD`, `API_DB_PASSWORD`, `WORKER_DB_PASSWORD` và AI trong `.env`; nên tạo mật khẩu DB bằng `openssl rand -hex 32`. `init` chạy migration bằng `ss_owner`, API dùng `ss_api`, worker chỉ được đọc `review_cases`/`brief_jobs` và cập nhật các cột xử lý brief. `deploy/postgres/roles.sql` cấp quyền theo cột sau migration; `tests/integration/test_db_roles.py` kiểm quyền trên DB thật. Không chạy song song với stack local dùng cùng cổng.
 
-**DistilBERT:** cần bundle đã fine-tune và dependency phù hợp. Với Compose PostgreSQL, chọn `ML_MODE=distilbert`, đặt bundle tại `artifacts/current` rồi dùng `-f deploy/compose/postgres.yml -f deploy/compose/ml.yml`. Stack SQLite hiện cố định baseline; cần điều chỉnh cấu hình ML/build target `transformer` trước khi dùng DistilBERT.
+**Transformers (MiniLM/DistilBERT):** chọn `ML_MODE=transformer`, trỏ `MODEL_BUNDLE_DIR` tới đường dẫn host tuyệt đối của bundle đã seal và ghép overlay `-f deploy/compose/ml.yml` vào topology đang dùng (PostgreSQL hoặc SQLite). Native dùng `MODEL_DIR`. Alias `distilbert` vẫn được đọc cho cấu hình/bundle cũ; không sửa manifest đã seal chỉ để đổi tên mode.
 
 **Anthropic:** adapter có sẵn với `LLM_PROVIDER=anthropic`, `ANTHROPIC_API_KEY`, `ANTHROPIC_MODEL`; phải chọn model có hỗ trợ output schema. Stack SQLite/production hiện cố định Gemini nên cần đổi cấu hình tương ứng. Không fallback ngầm từ provider lỗi sang demo.
 
@@ -243,7 +243,7 @@ Cần CSV train/validation/test chung gồm `comment_text` và sáu cột 0/1: `
 ```powershell
 .\.venv\Scripts\python.exe training/train.py --mode baseline --train data/train.csv --validation data/validation.csv --test data/test.csv --output artifacts/baseline-v2
 .\.venv\Scripts\python.exe -m pip install -r requirements/ml.txt
-.\.venv\Scripts\python.exe training/train.py --mode distilbert --train data/train.csv --validation data/validation.csv --test data/test.csv --output artifacts/distilbert-v1 --epochs 3 --batch-size 8
+.\.venv\Scripts\python.exe training/train.py --mode transformer --train data/train.csv --validation data/validation.csv --test data/test.csv --output artifacts/distilbert-v1 --epochs 3 --batch-size 8
 .\.venv\Scripts\python.exe scripts/model_release.py verify artifacts/current
 ```
 

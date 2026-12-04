@@ -66,14 +66,19 @@ OWNER_DB_PASSWORD=replace-with-different-random-hex
 API_DB_PASSWORD=replace-with-different-random-hex
 WORKER_DB_PASSWORD=replace-with-different-random-hex
 ML_SERVICE_TOKEN=replace-with-random-token-at-least-32-characters
+LLM_PROVIDER=gemini
 GEMINI_API_KEY=replace-with-your-own-key
 GEMINI_MODEL=replace-with-your-accessible-model-name
-ML_MODE=distilbert
+ML_MODE=transformer
 MODEL_BUNDLE_DIR=/opt/safespace/models/minilm-v1
 ML_FALLBACK_ENABLED=true
 FALLBACK_MODEL_BUNDLE_DIR=/opt/safespace/models/baseline
 REGISTRATION_ENABLED=false
 ```
+
+`LLM_PROVIDER` chọn `gemini`, `anthropic` hoặc `openrouter`; model chính tương ứng là `GEMINI_MODEL`, `ANTHROPIC_MODEL` hoặc `LLM_MODEL`, cùng key theo provider. Compose không ép Gemini hoặc chọn tên model thật. Fallback tùy chọn cần `LLM_FALLBACK_PROVIDER`, `LLM_FALLBACK_MODEL` và key của provider khác. Giữ hai biến fallback trống nếu chưa có provider thứ hai; không đặt model/key mẫu thành cấu hình đang dùng. Provider/model, fallback, timeout, token budget và quota được truyền thống nhất tới API/worker/dispatcher; key chỉ cấp cho worker trong production/SQLite.
+
+Demo/Vercel lần đầu nhận cấu hình AI từ `.env`. Để cập nhật `.env.demo` sau khi sửa `.env`, chạy `python scripts/demo.py --sync-ai-env`, rồi khởi động lại bằng launcher đã dùng. Lệnh sync giữ mật khẩu DB, token service, admin và domain; không khởi động container hoặc deploy. Biến shell ưu tiên hơn file. `ML_MODE=transformer` là tên chế độ nạp bundle Transformers, gồm MiniLM, và cần overlay `ml.yml` trên các topology dùng MiniLM (kể cả SQLite). Không sửa file trong bundle đã seal để đổi tên model.
 
 Đặt đủ hai bundle tại đường dẫn host có `manifest.json`. Mật khẩu/token có thể sinh bằng `python3 -c "import secrets; print(secrets.token_hex(32))"`; sinh riêng từng giá trị. Tạo DNS trỏ domain về server, mở cổng web 80/443, giữ file môi trường chỉ người quản trị đọc được.
 

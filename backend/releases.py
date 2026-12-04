@@ -6,6 +6,7 @@ import json
 from functools import lru_cache
 from pathlib import Path
 
+from .ml_modes import normalize_ml_mode
 from .schemas import LABELS
 
 
@@ -44,7 +45,8 @@ def seal(path):
 
 @lru_cache(maxsize=8)
 def load_release(mode, directory, verify_dependencies=False):
-    if mode not in ("demo", "baseline", "distilbert"):
+    mode = normalize_ml_mode(mode)
+    if mode not in ("demo", "baseline", "transformer"):
         raise ValueError("Unsupported release mode")
     if mode == "demo":
         return {
@@ -56,7 +58,7 @@ def load_release(mode, directory, verify_dependencies=False):
         }
     path = Path(directory).resolve()
     manifest = json.loads((path / "manifest.json").read_text(encoding="utf-8"))
-    if manifest.get("mode") != mode or manifest.get("labels") != LABELS:
+    if normalize_ml_mode(manifest.get("mode")) != mode or manifest.get("labels") != LABELS:
         raise ValueError("Release mode/labels do not match runtime")
     for name in ("model_version", "threshold_version"):
         if not isinstance(manifest.get(name), str) or not manifest[name].strip():
@@ -91,7 +93,7 @@ def load_release(mode, directory, verify_dependencies=False):
             raise ValueError(f"Inference dependency mismatch: {package}; use the release lockfile")
     if mode == "baseline" and "model.joblib" not in hashes:
         raise ValueError("Missing baseline model")
-    if mode == "distilbert" and (
+    if mode == "transformer" and (
         not {"config.json", "tokenizer_config.json"}.issubset(hashes)
         or not any(
             n in hashes

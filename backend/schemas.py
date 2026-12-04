@@ -2,6 +2,8 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
 
+from .ml_modes import MLMode, normalize_ml_mode
+
 LABELS = ["toxic", "severe_toxic", "obscene", "threat", "insult", "identity_hate"]
 Nonblank = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
 
@@ -14,7 +16,12 @@ class MLResponse(BaseModel):
     release_id: Nonblank
     content_version: int = Field(ge=1)
     inference_ms: float = Field(ge=0)
-    mode: Literal["demo", "baseline", "distilbert"]
+    mode: MLMode
+
+    @field_validator("mode", mode="before")
+    @classmethod
+    def canonical_mode(cls, value):
+        return normalize_ml_mode(value)
 
     @field_validator("scores", mode="before")
     @classmethod

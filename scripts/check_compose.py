@@ -34,6 +34,8 @@ def main():
             for key in (
                 "ML_SERVICE_TOKEN",
                 "GEMINI_API_KEY",
+                "ANTHROPIC_API_KEY",
+                "OPENROUTER_API_KEY",
                 "POSTGRES_PASSWORD",
                 "OWNER_DB_PASSWORD",
                 "API_DB_PASSWORD",
@@ -42,7 +44,18 @@ def main():
         }
     )
     environment.update(
-        GEMINI_MODEL="validation-model",
+        LLM_PROVIDER="openrouter",
+        LLM_MODEL="validation-primary",
+        GEMINI_MODEL="",
+        LLM_FALLBACK_PROVIDER="anthropic",
+        LLM_FALLBACK_MODEL="validation-fallback",
+        LLM_TIMEOUT_SECONDS="23",
+        LLM_MAX_OUTPUT_TOKENS="2345",
+        LLM_CALLS_PER_MINUTE="7",
+        LLM_CALLS_PER_DAY="99",
+        ML_MODE="baseline",
+        ML_FALLBACK_ENABLED="true",
+        MAX_COMMENT_CHARS="777",
         PUBLIC_DOMAIN="validation.example.test",
         ACME_EMAIL="ops@example.test",
     )
@@ -63,6 +76,44 @@ def main():
             check=True,
         )
         configuration = json.loads(result.stdout)
+        if name not in ("integration", "pg-races"):
+            services = configuration["services"]
+            for service in ("api", "worker", "dispatcher"):
+                env = services[service]["environment"]
+                for key in (
+                    "LLM_PROVIDER",
+                    "LLM_MODEL",
+                    "GEMINI_MODEL",
+                    "LLM_FALLBACK_PROVIDER",
+                    "LLM_FALLBACK_MODEL",
+                    "LLM_TIMEOUT_SECONDS",
+                    "LLM_MAX_OUTPUT_TOKENS",
+                    "LLM_CALLS_PER_MINUTE",
+                    "LLM_CALLS_PER_DAY",
+                    "ML_MODE",
+                    "ML_FALLBACK_ENABLED",
+                    "MAX_COMMENT_CHARS",
+                ):
+                    if str(env.get(key, "")) != environment[key]:
+                        raise ValueError(f"{name}/{service}: {key} does not honor env")
+            worker = services["worker"]["environment"]
+            for key in ("OPENROUTER_API_KEY", "ANTHROPIC_API_KEY"):
+                if worker.get(key) != environment[key]:
+                    raise ValueError(f"{name}/worker: missing provider credentials")
+            if services["ml"]["environment"]["MAX_COMMENT_CHARS"] != "777":
+                raise ValueError(f"{name}/ml: MAX_COMMENT_CHARS differs from API")
+            if name in ("production", "demo", "vercel-backend", "sqlite"):
+                for service in ("api", "ml", "dispatcher", "init"):
+                    env = services[service]["environment"]
+                    if any(
+                        env.get(key)
+                        for key in (
+                            "GEMINI_API_KEY",
+                            "ANTHROPIC_API_KEY",
+                            "OPENROUTER_API_KEY",
+                        )
+                    ):
+                        raise ValueError(f"{name}/{service}: LLM keys belong only to worker")
         if name == "pg-races":
             for service, port in (("api", "18010"), ("ml-proxy", "19011"), ("llm-mock", "19012")):
                 published = configuration["services"][service].get("ports", [])

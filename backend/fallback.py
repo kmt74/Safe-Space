@@ -19,7 +19,7 @@ _readiness = {"ready": False, "model_version": None, "error": None}
 
 
 def fallback_enabled():
-    return settings.ml_fallback_enabled and settings.ml_mode == "distilbert"
+    return settings.ml_fallback_enabled and settings.ml_mode == "transformer"
 
 
 @lru_cache(maxsize=2)

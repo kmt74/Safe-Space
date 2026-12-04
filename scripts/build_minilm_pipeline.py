@@ -146,7 +146,7 @@ def main():
     manifest = {
         "model_version": "minilm-v1",
         "threshold_version": "minilm-v1-calibrated-thresholds",
-        "mode": "distilbert",
+        "mode": "transformer",
         "labels": LABELS,
         "max_tokens": 512,
         "thresholds": thresholds_dict,
@@ -171,7 +171,7 @@ def main():
         "--output",
         "logs/evaluation/minilm-test",
         "--mode",
-        "distilbert",
+        "transformer",
     ]
     subprocess.run(cmd)
 

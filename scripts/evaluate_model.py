@@ -46,6 +46,7 @@ from sklearn.metrics import f1_score, precision_recall_fscore_support
 
 # Allow importing backend modules from the repo root
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from backend.ml_modes import normalize_ml_mode
 from backend.releases import fingerprint, load_release
 from backend.schemas import LABELS
 
@@ -88,7 +89,9 @@ def predict_baseline(model: Any, texts: list[str]) -> np.ndarray:
     return model.predict_proba(texts)
 
 
-def predict_distilbert(model: Any, tokenizer: Any, texts: list[str], max_tokens: int) -> np.ndarray:
+def predict_transformer(
+    model: Any, tokenizer: Any, texts: list[str], max_tokens: int
+) -> np.ndarray:
     """Return probability matrix (N, 6) for a HuggingFace DistilBERT model.
     Uses length-sorted dynamic batching for 2-3x faster CPU inference,
     then restores the exact original order.
@@ -149,7 +152,7 @@ def predict_cascade(
     final_probs = np.copy(b_probs)
     if len(forward_indices) > 0:
         forward_texts = [texts[i] for i in forward_indices]
-        d_probs = predict_distilbert(d_model, tokenizer, forward_texts, max_tokens)
+        d_probs = predict_transformer(d_model, tokenizer, forward_texts, max_tokens)
         final_probs[forward_indices] = d_probs
 
     return final_probs
@@ -263,7 +266,7 @@ def evaluate(
         str(bundle_dir.resolve()),
         verify_dependencies=False,  # allow mismatched env; logged in report
     )
-    detected_mode: str = manifest["mode"]
+    detected_mode: str = normalize_ml_mode(manifest["mode"])
     thresholds_dict: dict[str, float] = manifest["thresholds"]
     thresholds = np.array([thresholds_dict[label_key] for label_key in LABELS])
     model_version: str = manifest["model_version"]
@@ -284,7 +287,7 @@ def evaluate(
         model = joblib.load(bundle_dir / "model.joblib")
         y_prob = predict_baseline(model, texts)
 
-    elif detected_mode == "distilbert":
+    elif detected_mode == "transformer":
         from transformers import AutoModelForSequenceClassification, AutoTokenizer
 
         tokenizer = AutoTokenizer.from_pretrained(str(bundle_dir), local_files_only=True)
@@ -303,7 +306,7 @@ def evaluate(
             gate = manifest.get("gate_threshold", 0.05)
             y_prob = predict_cascade(b_model, model, tokenizer, texts, max_tokens, gate)
         else:
-            y_prob = predict_distilbert(model, tokenizer, texts, max_tokens)
+            y_prob = predict_transformer(model, tokenizer, texts, max_tokens)
 
     else:
         raise ValueError(f"Unsupported mode '{detected_mode}' for standalone evaluation")
@@ -373,8 +376,8 @@ def _detect_mode(bundle_dir: Path) -> str:
     if not manifest_path.exists():
         raise FileNotFoundError(f"No manifest.json found in bundle: {bundle_dir}")
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-    mode = manifest.get("mode")
-    if mode not in ("baseline", "distilbert"):
+    mode = normalize_ml_mode(manifest.get("mode"))
+    if mode not in ("baseline", "transformer"):
         raise ValueError(f"Unsupported or missing mode in manifest: {mode!r}")
     return mode
 
@@ -448,7 +451,7 @@ def main() -> None:
     )
     parser.add_argument(
         "--mode",
-        choices=["baseline", "distilbert"],
+        choices=["baseline", "transformer", "distilbert"],
         default=None,
         help="Force a specific mode (default: auto-detect from manifest)",
     )

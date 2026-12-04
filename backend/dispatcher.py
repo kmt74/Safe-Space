@@ -15,12 +15,13 @@ log = logging.getLogger("dispatcher")
 
 def tick():
     now = time.time()
+    lease_seconds = settings.brief_time_limits()["lease"]
     with Session() as db:
         expired = list(
             db.scalars(
                 select(BriefJob).where(
                     BriefJob.status == "RUNNING",
-                    BriefJob.updated < now - settings.job_lease_seconds,
+                    BriefJob.updated < now - lease_seconds,
                 )
             )
         )
@@ -30,7 +31,7 @@ def tick():
                 .where(
                     BriefJob.id == job.id,
                     BriefJob.status == "RUNNING",
-                    BriefJob.updated < now - settings.job_lease_seconds,
+                    BriefJob.updated < now - lease_seconds,
                 )
                 .values(
                     status="RETRY" if job.attempts < settings.job_max_attempts else "FAILED",

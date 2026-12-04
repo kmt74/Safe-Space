@@ -1,6 +1,7 @@
-"""Run a PostgreSQL/MiniLM demo behind a temporary HTTPS Cloudflare Quick Tunnel."""
+"""Run a PostgreSQL demo with the AI configuration selected in env."""
 
 import argparse
+import io
 import json
 import os
 import re
@@ -12,12 +13,44 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 import httpx
-from dotenv import dotenv_values, set_key
+from dotenv import dotenv_values
+from dotenv import set_key as dotenv_set_key
+from dotenv.parser import parse_stream
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from backend.brief_config import validate_provider_settings
+from backend.config import Settings
+from backend.ml_modes import normalize_ml_mode
 
 ROOT = Path(__file__).resolve().parents[1]
 ENV = ROOT / ".env.demo"
 FILES = ["production.yml", "ml.yml", "demo.yml"]
 CORE = ["postgres", "db-roles", "redis", "ml", "init", "api", "worker", "dispatcher", "web"]
+
+
+def set_key(path, key, value):
+    try:
+        return dotenv_set_key(path, key, value)
+    except PermissionError as exc:
+        if getattr(exc, "winerror", None) not in (5, 32):
+            raise
+        # Windows editors may allow writes while holding a handle that prevents rename.
+        # Keep the original file/ACL and let its write permission govern this fallback.
+        quoted = value.replace("'", "\\'")
+        line = f"{key}='{quoted}'\n"
+        with Path(path).open("r+", encoding="utf-8", newline="") as stream:
+            original = stream.read()
+            bindings = list(parse_stream(io.StringIO(original)))
+            updated = "".join(
+                line if binding.key == key else binding.original.string for binding in bindings
+            )
+            if not any(binding.key == key for binding in bindings):
+                updated += ("" if not updated or updated.endswith("\n") else "\n") + line
+            stream.seek(0)
+            stream.write(updated)
+            stream.truncate()
+        return True, key, value
 
 
 def compose(*args, capture=False, environment=None):
@@ -36,32 +69,67 @@ def compose(*args, capture=False, environment=None):
     return result
 
 
-def prepare():
-    if ENV.exists():
-        return
-    source = dotenv_values(ROOT / ".env")
-    primary = Path(source.get("MODEL_DIR") or "artifacts/minilm-v1/minilm-v1")
-    baseline = Path(source.get("ML_FALLBACK_MODEL_DIR") or "artifacts/current")
-    for bundle in (primary, baseline):
+def ai_environment(env_file=None):
+    """Read native settings once; translate only host paths for Docker mounts."""
+    env_file = env_file or ROOT / ".env"
+    runtime = Settings(_env_file=env_file)
+    validate_provider_settings(runtime)
+    if runtime.llm_provider == "demo":
+        raise ValueError("Public demo requires a real LLM_PROVIDER and its model/API key.")
+    source = {**dotenv_values(env_file), **os.environ}
+    values = {}
+    for name, value in runtime.model_dump().items():
+        if name.startswith(("ml_", "llm_", "gemini_", "anthropic_", "openrouter_")) or name in (
+            "job_max_attempts",
+            "job_lease_seconds",
+            "max_comment_chars",
+            "prediction_cache_seconds",
+            "brief_timing_enabled",
+        ):
+            values[name.upper()] = str(value).lower() if isinstance(value, bool) else str(value)
+    bundles = [("MODEL_BUNDLE_DIR", runtime.model_dir, runtime.ml_mode)]
+    if runtime.ml_fallback_enabled:
+        if runtime.ml_mode != "transformer":
+            raise ValueError("ML_FALLBACK_ENABLED requires ML_MODE=transformer.")
+        bundles.append(("FALLBACK_MODEL_BUNDLE_DIR", runtime.ml_fallback_model_dir, "baseline"))
+    for key, native_path, mode in bundles:
+        bundle = Path(source.get(key) or native_path)
+        if not bundle.is_absolute():
+            bundle = ROOT / bundle
+        if mode == "demo":
+            raise ValueError("Public demo requires ML_MODE=baseline or transformer.")
         if not (bundle / "manifest.json").is_file():
             raise RuntimeError(f"Missing model bundle: {bundle}")
-    for bundle, mode in ((primary, "distilbert"), (baseline, "baseline")):
         manifest = json.loads((bundle / "manifest.json").read_text(encoding="utf-8"))
-        if manifest.get("mode") != mode:
-            raise RuntimeError(f"Expected {mode} bundle at {bundle}; check MODEL_DIR in .env")
-    if not source.get("GEMINI_API_KEY") or not source.get("GEMINI_MODEL"):
-        raise RuntimeError("Configure GEMINI_API_KEY and GEMINI_MODEL in the local .env first.")
+        if normalize_ml_mode(manifest.get("mode")) != mode:
+            raise RuntimeError(f"Expected {mode} bundle at {bundle}; check {key}/MODEL_DIR.")
+        values[key] = bundle.resolve().as_posix()
+    # Container paths and networking are supplied by Compose, not native settings.
+    for key in ("MODEL_DIR", "ML_FALLBACK_MODEL_DIR", "ML_URL", "ML_SERVICE_TOKEN"):
+        values.pop(key, None)
+    if not runtime.ml_fallback_enabled:
+        fallback = Path(source.get("FALLBACK_MODEL_BUNDLE_DIR") or runtime.ml_fallback_model_dir)
+        if not fallback.is_absolute():
+            fallback = ROOT / fallback
+        values["FALLBACK_MODEL_BUNDLE_DIR"] = fallback.resolve().as_posix()
+    return values
+
+
+def prepare(sync_ai=False):
+    if ENV.exists() and not sync_ai:
+        ai_environment(ENV)  # Check the deployed selection without overwriting it.
+        return
+    ai_values = ai_environment()
+    if ENV.exists():
+        for name, value in ai_values.items():
+            set_key(ENV, name, value)
+        return
     values = {
         "PUBLIC_DOMAIN": "demo-not-ready.example.invalid",
         "ACME_EMAIL": "demo@example.invalid",
-        "ML_MODE": "distilbert",
-        "MODEL_BUNDLE_DIR": primary.resolve().as_posix(),
-        "ML_FALLBACK_ENABLED": "true",
-        "FALLBACK_MODEL_BUNDLE_DIR": baseline.resolve().as_posix(),
+        **ai_values,
         "REGISTRATION_ENABLED": "false",
         "DEMO_LOCAL_PORT": "18080",
-        "GEMINI_API_KEY": source["GEMINI_API_KEY"],
-        "GEMINI_MODEL": source["GEMINI_MODEL"],
         "DEMO_ADMIN_EMAIL": "admin@thraeds.local",
         "DEMO_ADMIN_PASSWORD": secrets.token_urlsafe(24),
     }
@@ -134,8 +202,9 @@ def wait_public(url):
                 response = client.get(url + "/api/health")
                 response.raise_for_status()
                 health = response.json()
-                if health.get("registration_enabled") and health.get("ml_fallback", {}).get(
-                    "ready"
+                fallback = health.get("ml_fallback", {})
+                if health.get("registration_enabled") and (
+                    not fallback.get("enabled") or fallback.get("ready")
                 ):
                     return
             except (httpx.HTTPError, ValueError):
@@ -218,11 +287,19 @@ def main():
         "--stop", action="store_true", help="Stop only the demo; preserve DB volumes."
     )
     parser.add_argument("--status", action="store_true")
+    parser.add_argument(
+        "--sync-ai-env",
+        action="store_true",
+        help="Copy AI settings from .env/shell to .env.demo without changing DB/admin secrets or starting services.",
+    )
     parser.add_argument("--backend-only", action="store_true", help="Serve only /api for Vercel.")
     parser.add_argument("--frontend-origin", help="Update the allowed HTTPS frontend origin.")
     args = parser.parse_args()
     os.chdir(ROOT)
-    if args.frontend_origin:
+    if args.sync_ai_env:
+        prepare(sync_ai=True)
+        print("AI configuration synced to .env.demo; restart the backend to apply it.")
+    elif args.frontend_origin:
         if not ENV.exists():
             raise RuntimeError("Start the backend first.")
         print("Frontend origin: " + configure_frontend(args.frontend_origin))

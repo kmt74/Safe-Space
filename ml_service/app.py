@@ -42,7 +42,7 @@ async def lifespan(app):
                 import joblib
 
                 model = joblib.load(path / "model.joblib")
-            elif settings.ml_mode == "distilbert":
+            elif settings.ml_mode == "transformer":
                 from transformers import AutoModelForSequenceClassification, AutoTokenizer
 
                 tokenizer = AutoTokenizer.from_pretrained(path, local_files_only=True)

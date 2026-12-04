@@ -14,8 +14,13 @@ from scripts.deploy_vercel import validate_upload
 
 
 @pytest.fixture(autouse=True)
-def isolated():
+def isolated(monkeypatch):
     # Override the application fixture: these tests operate only on temporary config files.
+    for name in demo.Settings.model_fields:
+        if name.startswith(("ml_", "llm_", "gemini_", "anthropic_", "openrouter_")):
+            monkeypatch.delenv(name.upper(), raising=False)
+    for name in ("MODEL_BUNDLE_DIR", "FALLBACK_MODEL_BUNDLE_DIR", "MODEL_DIR"):
+        monkeypatch.delenv(name, raising=False)
     yield
 
 
@@ -26,6 +31,7 @@ def test_demo_setup_generates_separate_secrets_and_preserves_existing_config(tmp
         (path / "manifest.json").write_text(json.dumps({"mode": mode}))
     (tmp_path / ".env").write_text(
         f"MODEL_DIR={primary.as_posix()}\nML_FALLBACK_MODEL_DIR={baseline.as_posix()}\n"
+        "ML_MODE=transformer\nML_FALLBACK_ENABLED=true\nLLM_PROVIDER=gemini\n"
         "GEMINI_API_KEY=fixture-value\nGEMINI_MODEL=fixture-model\n"
     )
     target = tmp_path / ".env.demo"
@@ -45,12 +51,133 @@ def test_demo_setup_generates_separate_secrets_and_preserves_existing_config(tmp
     assert len(set(passwords)) == 4 and all(len(value) == 64 for value in passwords)
     assert values["REGISTRATION_ENABLED"] == "false"
     assert values["MODEL_BUNDLE_DIR"] == primary.as_posix()
+    assert values["ML_MODE"] == "transformer"
     assert values["GEMINI_API_KEY"] == "fixture-value"
     with target.open("a") as stream:
         stream.write("# Existing local customization must survive setup.\n")
     existing = target.read_bytes()
+    # Regular startup must use .env.demo even if native settings have since changed.
+    (tmp_path / ".env").write_text("LLM_PROVIDER=unconfigured-native-provider\n")
     demo.prepare()
     assert target.read_bytes() == existing
+
+
+@pytest.mark.parametrize(
+    "provider,model_key,key_name",
+    [
+        ("openrouter", "LLM_MODEL", "OPENROUTER_API_KEY"),
+        ("anthropic", "ANTHROPIC_MODEL", "ANTHROPIC_API_KEY"),
+    ],
+)
+def test_sync_ai_env_honors_provider_limits_and_preserves_deployment_secrets(
+    tmp_path, monkeypatch, provider, model_key, key_name
+):
+    bundle = tmp_path / "models"
+    bundle.mkdir()
+    (bundle / "manifest.json").write_text('{"mode":"baseline"}')
+    (tmp_path / ".env").write_text(
+        f"ML_MODE=baseline\nMODEL_DIR=models\nLLM_PROVIDER={provider}\n"
+        f"{model_key}=selected-primary\n{key_name}=fixture-primary-key\n"
+        "LLM_FALLBACK_PROVIDER=gemini\nLLM_FALLBACK_MODEL=selected-fallback\n"
+        "GEMINI_API_KEY=fixture-fallback-key\nLLM_MAX_OUTPUT_TOKENS=2345\n"
+        "ML_SERVICE_TOKEN=must-not-replace-deployment-token\n"
+    )
+    target = tmp_path / ".env.demo"
+    target.write_text(
+        "POSTGRES_PASSWORD=existing-db-password\nML_SERVICE_TOKEN=existing-token\n"
+        "DEMO_ADMIN_PASSWORD=existing-admin-password\nPUBLIC_DOMAIN=existing.test\n"
+        "LLM_PROVIDER=gemini\nGEMINI_MODEL=old-model\n"
+    )
+    monkeypatch.setattr(demo, "ROOT", tmp_path)
+    monkeypatch.setattr(demo, "ENV", target)
+    monkeypatch.setenv("LLM_TIMEOUT_SECONDS", "17")
+    demo.prepare(sync_ai=True)
+    values = dotenv_values(target)
+    assert values["LLM_PROVIDER"] == provider
+    assert values[model_key] == "selected-primary"
+    assert values["LLM_FALLBACK_PROVIDER"] == "gemini"
+    assert values["LLM_FALLBACK_MODEL"] == "selected-fallback"
+    assert values["GEMINI_API_KEY"] == "fixture-fallback-key"
+    assert values["GEMINI_MODEL"] == ""  # No invented primary Gemini model.
+    assert values["LLM_TIMEOUT_SECONDS"] == "17.0"
+    assert values["LLM_MAX_OUTPUT_TOKENS"] == "2345"
+    assert values["MODEL_BUNDLE_DIR"] == bundle.as_posix()
+    assert values["ML_FALLBACK_ENABLED"] == "false"
+    assert values["POSTGRES_PASSWORD"] == "existing-db-password"
+    assert values["DEMO_ADMIN_PASSWORD"] == "existing-admin-password"
+    assert values["ML_SERVICE_TOKEN"] == "existing-token"
+    assert values["PUBLIC_DOMAIN"] == "existing.test"
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        "",  # Real provider must have an explicit model.
+        "GEMINI_MODEL=primary\nLLM_FALLBACK_PROVIDER=gemini\nLLM_FALLBACK_MODEL=other\n",
+        "GEMINI_MODEL=primary\nLLM_FALLBACK_PROVIDER=openrouter\nLLM_FALLBACK_MODEL=other\n",
+    ],
+)
+def test_invalid_provider_settings_do_not_partially_overwrite_env(tmp_path, monkeypatch, extra):
+    (tmp_path / ".env").write_text("LLM_PROVIDER=gemini\nGEMINI_API_KEY=fixture-key\n" + extra)
+    target = tmp_path / ".env.demo"
+    target.write_text("POSTGRES_PASSWORD=preserve-me\n")
+    before = target.read_bytes()
+    monkeypatch.setattr(demo, "ROOT", tmp_path)
+    monkeypatch.setattr(demo, "ENV", target)
+    with pytest.raises(ValueError):
+        demo.prepare(sync_ai=True)
+    assert target.read_bytes() == before
+
+
+def test_api_can_check_fallback_config_without_worker_credentials(monkeypatch):
+    from backend.config import settings
+    from backend.jobs import _llm_fallback_config
+
+    monkeypatch.setattr(settings, "llm_fallback_provider", "anthropic")
+    monkeypatch.setattr(settings, "llm_fallback_model", "selected-fallback")
+    monkeypatch.setattr(settings, "anthropic_api_key", "")
+    primary = {"provider": "gemini", "prompt_version": "fixture-prompt"}
+    assert _llm_fallback_config(primary) is None
+    assert _llm_fallback_config(primary, require_key=False)["model"] == "selected-fallback"
+
+
+def test_sync_handles_windows_editor_rename_lock_without_changing_other_values(
+    tmp_path, monkeypatch
+):
+    target = tmp_path / ".env.demo"
+    target.write_text("# Preserve this comment\nPOSTGRES_PASSWORD='preserve-me'\nLLM_MODEL='old'\n")
+
+    def locked(*args, **kwargs):
+        error = PermissionError("rename blocked by an editor handle")
+        error.winerror = 5
+        raise error
+
+    monkeypatch.setattr(demo, "dotenv_set_key", locked)
+    demo.set_key(target, "LLM_MODEL", "new'model")
+    demo.set_key(target, "LLM_FALLBACK_PROVIDER", "anthropic")
+    values = dotenv_values(target)
+    assert values["LLM_MODEL"] == "new'model"
+    assert values["POSTGRES_PASSWORD"] == "preserve-me"
+    assert values["LLM_FALLBACK_PROVIDER"] == "anthropic"
+    assert target.read_text().startswith("# Preserve this comment\n")
+
+
+@pytest.mark.parametrize("timeout,fallback", [(40, False), (40, True), (75, True)])
+def test_worker_and_recovery_limits_cover_the_configured_provider_chain(timeout, fallback):
+    runtime = demo.Settings(
+        _env_file=None,
+        llm_provider="gemini",
+        llm_timeout_seconds=timeout,
+        llm_fallback_provider="anthropic" if fallback else "",
+        llm_fallback_model="fixture-model" if fallback else "",
+        job_lease_seconds=120,
+    )
+    limits = runtime.brief_time_limits()
+    assert limits["soft"] > timeout * (2 if fallback else 1)
+    assert limits["hard"] > limits["soft"]
+    assert limits["lease"] > limits["hard"]
+    assert limits["lease"] >= runtime.job_lease_seconds
+    assert limits["visibility"] > limits["lease"]
 
 
 def test_frontend_origin_is_exact_https_not_a_url_with_credentials_or_a_path():

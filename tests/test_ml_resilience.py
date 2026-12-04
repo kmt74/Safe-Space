@@ -68,7 +68,7 @@ def test_open_breaker_skips_http_and_uses_fallback(client, monkeypatch):
 
 
 def test_api_startup_warms_fallback_once_even_when_primary_is_healthy(monkeypatch):
-    monkeypatch.setattr(settings, "ml_mode", "distilbert")
+    monkeypatch.setattr(settings, "ml_mode", "transformer")
     monkeypatch.setattr(settings, "ml_fallback_enabled", True)
     monkeypatch.setattr(settings, "ml_fallback_model_dir", "./artifacts/current")
     fallback._baseline.cache_clear()

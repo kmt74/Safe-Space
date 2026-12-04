@@ -1,24 +1,55 @@
-# Real baseline ML + Gemini + Redis/Celery, retaining the local SQLite database.
+# Env-selected ML and LLM + Redis/Celery, retaining the local SQLite database.
 name: safespace-sqlite
+x-llm: &llm
+  LLM_PROVIDER: ${LLM_PROVIDER:-demo}
+  LLM_MODEL: ${LLM_MODEL:-}
+  LLM_FALLBACK_PROVIDER: ${LLM_FALLBACK_PROVIDER:-}
+  LLM_FALLBACK_MODEL: ${LLM_FALLBACK_MODEL:-}
+  GEMINI_MODEL: ${GEMINI_MODEL:-}
+  GEMINI_API_BASE_URL: ${GEMINI_API_BASE_URL:-https://generativelanguage.googleapis.com/v1beta/models}
+  ANTHROPIC_MODEL: ${ANTHROPIC_MODEL:-}
+  OPENROUTER_BASE_URL: ${OPENROUTER_BASE_URL:-https://openrouter.ai/api/v1}
+x-llm-credentials: &llm-credentials
+  GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+  ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+  OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
 x-app: &app
   build:
     context: ../..
     dockerfile: deploy/docker/backend.Dockerfile
     target: app
   environment: &environment
+    <<: *llm
     APP_ENV: development
     DATABASE_URL: sqlite:////app/data/safespace.db
     WORKER_DATABASE_URL: ''
     REDIS_URL: redis://redis:6379/0
     JOB_MODE: celery
     ML_URL: http://ml:8001
-    ML_MODE: baseline
+    ML_MODE: ${ML_MODE:-baseline}
     ML_SERVICE_TOKEN: ${ML_SERVICE_TOKEN:?Set ML_SERVICE_TOKEN in .env}
     MODEL_DIR: /models
-    LLM_PROVIDER: gemini
-    GEMINI_MODEL: ${GEMINI_MODEL:-gemini-3.6-flash}
+    ML_FALLBACK_ENABLED: ${ML_FALLBACK_ENABLED:-false}
+    ML_FALLBACK_MODEL_DIR: /fallback-models
+    ML_CIRCUIT_FAILURES: ${ML_CIRCUIT_FAILURES:-3}
+    ML_CIRCUIT_COOLDOWN_SECONDS: ${ML_CIRCUIT_COOLDOWN_SECONDS:-20}
+    ML_ANALYSIS_RETRY_ENABLED: ${ML_ANALYSIS_RETRY_ENABLED:-true}
+    ML_ANALYSIS_MAX_RETRIES: ${ML_ANALYSIS_MAX_RETRIES:-3}
+    ML_ANALYSIS_RETRY_SECONDS: ${ML_ANALYSIS_RETRY_SECONDS:-30}
+    ML_RULES_SHADOW_ENABLED: ${ML_RULES_SHADOW_ENABLED:-true}
     LLM_TIMEOUT_SECONDS: ${LLM_TIMEOUT_SECONDS:-40}
     JOB_MAX_ATTEMPTS: ${JOB_MAX_ATTEMPTS:-3}
+    JOB_LEASE_SECONDS: ${JOB_LEASE_SECONDS:-120}
+    BRIEF_TIMING_ENABLED: ${BRIEF_TIMING_ENABLED:-false}
+    RATE_LIMIT_BACKEND: redis
+    ML_MAX_CONCURRENT: ${ML_MAX_CONCURRENT:-2}
+    ML_CALLS_PER_MINUTE: ${ML_CALLS_PER_MINUTE:-120}
+    PREDICTION_CACHE_SECONDS: ${PREDICTION_CACHE_SECONDS:-3600}
+    LLM_MAX_CONCURRENT: ${LLM_MAX_CONCURRENT:-2}
+    LLM_CALLS_PER_MINUTE: ${LLM_CALLS_PER_MINUTE:-10}
+    LLM_CALLS_PER_DAY: ${LLM_CALLS_PER_DAY:-200}
+    LLM_MAX_OUTPUT_TOKENS: ${LLM_MAX_OUTPUT_TOKENS:-1600}
+    LLM_MAX_INPUT_CHARS: ${LLM_MAX_INPUT_CHARS:-80000}
     ALLOWED_ORIGINS: http://localhost:8080,http://127.0.0.1:8080
     COOKIE_SECURE: 'false'
     DEMO_SEED: 'false'
@@ -28,6 +59,7 @@ x-app: &app
   volumes:
     - ../../data:/app/data
     - ${MODEL_BUNDLE_DIR:-../../artifacts/current}:/models:ro
+    - ${FALLBACK_MODEL_BUNDLE_DIR:-../../artifacts/current}:/fallback-models:ro
   restart: unless-stopped
 services:
   redis:
@@ -42,11 +74,13 @@ services:
   ml:
     <<: *app
     environment:
-      ML_MODE: baseline
+      ML_MODE: ${ML_MODE:-baseline}
       ML_SERVICE_TOKEN: ${ML_SERVICE_TOKEN:?Set ML_SERVICE_TOKEN in .env}
       MODEL_DIR: /models
       MAX_COMMENT_CHARS: ${MAX_COMMENT_CHARS:-1000}
-    volumes: ['${MODEL_BUNDLE_DIR:-../../artifacts/current}:/models:ro']
+      ML_FALLBACK_ENABLED: ${ML_FALLBACK_ENABLED:-false}
+      ML_FALLBACK_MODEL_DIR: /fallback-models
+      ML_CALLS_PER_MINUTE: ${ML_CALLS_PER_MINUTE:-120}
     command: ['uvicorn', 'ml_service.app:app', '--host', '0.0.0.0', '--port', '8001']
     ports: ['127.0.0.1:8001:8001']
     healthcheck:
@@ -73,8 +107,7 @@ services:
   worker:
     <<: *app
     environment:
-      <<: *environment
-      GEMINI_API_KEY: ${GEMINI_API_KEY:?Fill GEMINI_API_KEY in .env}
+      <<: [*environment, *llm-credentials]
     command: ['celery', '-A', 'backend.tasks:celery', 'worker', '--loglevel=info', '--concurrency=2']
     depends_on:
       init: {condition: service_completed_successfully}

@@ -20,7 +20,7 @@ test('public demo: real ML, Gemini, moderation, notifications and content appeal
     expect(healthResponse.status()).toBe(200);
     const health = await healthResponse.json();
     expect(health.registration_enabled).toBe(true);
-    expect(health.ml_mode).toBe('distilbert');
+    expect(health.ml_mode).toBe('transformer');
     expect(health.llm_provider).toBe('gemini');
     expect(health.job_mode).toBe('celery');
     checks.push('public health: real ML/Gemini/Celery');

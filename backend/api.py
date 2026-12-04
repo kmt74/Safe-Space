@@ -113,7 +113,7 @@ async def lifespan(app):
     from .jobs import _llm_fallback_config
 
     generation = generation_config()
-    if generation["provider"] != "demo" and not _llm_fallback_config(generation):
+    if generation["provider"] != "demo" and not _llm_fallback_config(generation, require_key=False):
         alert_fallback_not_configured()
     yield
 

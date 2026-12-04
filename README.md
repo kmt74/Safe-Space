@@ -72,7 +72,7 @@ Nội dung được hỗ trợ là **tiếng Anh, tối đa 1.000 ký tự**. N�
 | Backend | Python **3.12**, FastAPI, Pydantic, SQLAlchemy 2, Alembic |
 | Frontend | Node.js **22**, React 19, TypeScript 5.7, Vite 6 |
 | Dữ liệu / job Docker | PostgreSQL **16**, Redis **7**, Celery |
-| Model | TF-IDF + Logistic Regression; MiniLM qua `ML_MODE=distilbert` |
+| Model | TF-IDF + Logistic Regression; MiniLM qua `ML_MODE=transformer` |
 | HTTPS | Cloudflare Quick Tunnel cho demo; Caddy **2** cho domain riêng |
 | Kiểm tra | Pytest, Playwright, Ruff **0.14.5**, Prettier |
 
@@ -174,7 +174,7 @@ Kiểm tra bundle, không sửa thủ công model hoặc manifest:
 Tạo API key của mình trong [Google AI Studio](https://aistudio.google.com/docs/get-started). Sửa `.env` theo đường dẫn thực tế; thay hai giá trị Gemini mẫu bằng key và model tài khoản của bạn được phép dùng:
 
 ```dotenv
-ML_MODE=distilbert
+ML_MODE=transformer
 MODEL_DIR=./artifacts/minilm-v1/minilm-v1
 ML_FALLBACK_ENABLED=true
 ML_FALLBACK_MODEL_DIR=./artifacts/current
@@ -184,9 +184,15 @@ GEMINI_MODEL=replace-with-your-accessible-model-name
 DEMO_SEED=false
 ```
 
-Mode `distilbert` được dùng trong code để nạp bundle Transformers, bao gồm MiniLM. Docker build target `transformer` có PyTorch/Transformers; native muốn chạy MiniLM cần cài runtime phù hợp bundle ngoài bộ baseline dependencies.
+Mode `transformer` nạp bundle Transformers, bao gồm MiniLM. Tên cũ `distilbert` được nhận như alias trong env, manifest và phản hồi ML cũ; runtime/API dùng tên chuẩn `transformer`. Manifest đã seal được giữ nguyên để bảo toàn release ID và checksum. Docker build target `transformer` có PyTorch/Transformers; native muốn chạy MiniLM cần cài runtime phù hợp bundle ngoài bộ baseline dependencies. Khởi động lại cả API, ML và worker sau khi đổi mode.
 
-Lần đầu, launcher public đọc model/Gemini từ `.env`, tạo mật khẩu DB/token/admin ngẫu nhiên vào **`.env.demo`**. File này được giữ qua các lần chạy. Sau khi đã tạo, muốn đổi cấu hình Docker thì sửa `.env.demo` (`MODEL_BUNDLE_DIR`, `FALLBACK_MODEL_BUNDLE_DIR`, `GEMINI_API_KEY`, `GEMINI_MODEL`) và chạy lại launcher. Không xóa file để đổi mật khẩu DB đang có.
+Lần đầu, launcher public đọc cấu hình AI từ `.env` (biến shell được ưu tiên), chuyển đường dẫn bundle sang đường dẫn tuyệt đối trên host và tạo mật khẩu DB/token/admin riêng trong **`.env.demo`**. Các lần khởi động sau giữ nguyên file này. Muốn đồng bộ lựa chọn ML, provider/model LLM, fallback và các giới hạn AI từ `.env` mà giữ mật khẩu DB/token/admin, chạy:
+
+```powershell
+.\.venv\Scripts\python.exe scripts/demo.py --sync-ai-env
+```
+
+Lệnh chỉ cập nhật cấu hình, không khởi động hoặc deploy. Sau đó chạy lại launcher đang dùng để áp dụng. Có thể sửa trực tiếp `.env.demo` nếu cần cấu hình Docker riêng; không xóa file này để đổi mật khẩu DB đang có. Khi dùng Compose trực tiếp, truyền `--env-file` tới đúng file; `MODEL_BUNDLE_DIR`/`FALLBACK_MODEL_BUNDLE_DIR` phải là đường dẫn host tuyệt đối. Launcher tự chuyển từ `MODEL_DIR`/`ML_FALLBACK_MODEL_DIR` khi không có override host.
 
 ## 4. Demo miễn phí qua HTTPS, dùng PostgreSQL mới
 
@@ -261,7 +267,7 @@ Git push/merge **không tự cập nhật tunnel hoặc model**. Thiết lập b
 2. Đăng `Thank you for the thoughtful discussion.`; thử thích/lưu/repost, mở bài và phản hồi nhiều cấp.
 3. Thử xóa nội dung của mình, đăng xuất rồi đăng nhập lại.
 4. Admin/moderator mở hàng đợi, xem brief, chọn lý do và quyết định; tác giả kiểm tra thông báo.
-5. Mở `/api/health` trên cùng địa chỉ web. Docker MiniLM + fallback cần `ml_mode=distilbert`, `ml_fallback.ready=true`, `job_mode=celery`. API health không tự chứng minh model chính đang suy luận; ML health có thêm `primary_available`.
+5. Mở `/api/health` trên cùng địa chỉ web. Docker MiniLM + fallback cần `ml_mode=transformer`, `ml_fallback.ready=true`, `job_mode=celery`. API health không tự chứng minh model chính đang suy luận; ML health có thêm `primary_available`.
 
 Với native, `scripts/check_ai.py` kiểm tra model thật; thêm `--check-llm` gửi một yêu cầu brief thật tới provider khi đã có key/model và chấp nhận dùng quota.
 
@@ -296,19 +302,26 @@ API nạp sẵn TF-IDF đã kiểm checksum. Khi MiniLM lỗi, fallback dùng ch
 
 | Biến | Ý nghĩa / mặc định |
 | --- | --- |
-| `ML_FALLBACK_ENABLED`, `ML_FALLBACK_MODEL_DIR` | Bật fallback local cho `ML_MODE=distilbert`, đường dẫn baseline native |
+| `ML_FALLBACK_ENABLED`, `ML_FALLBACK_MODEL_DIR` | Bật fallback local cho `ML_MODE=transformer`, đường dẫn baseline native |
 | `ML_CIRCUIT_FAILURES`, `ML_CIRCUIT_COOLDOWN_SECONDS` | 3 lượt lỗi vận hành; tạm ngừng gọi model chính 20 giây, sau đó cho một probe trong mỗi tiến trình |
 | `ML_ANALYSIS_RETRY_ENABLED`, `ML_ANALYSIS_MAX_RETRIES`, `ML_ANALYSIS_RETRY_SECONDS` | Thử lại tối đa 3 lần sau 30, 60, 120 giây khi cả hai model không dùng được do lỗi tạm thời |
 | `ML_RULES_SHADOW_ENABLED` | `true`: chỉ ghi rule vào audit, không thay quyết định |
 | `DATABASE_URL`, `WORKER_DATABASE_URL`, `JOB_MODE`, `REDIS_URL` | Kết nối DB và job; Docker ghi đè theo từng service |
 | `ALLOWED_ORIGINS`, `COOKIE_SECURE`, `REGISTRATION_ENABLED` | Origin frontend, cookie HTTPS và quyền đăng ký |
 | `MODEL_BUNDLE_DIR`, `FALLBACK_MODEL_BUNDLE_DIR` | Đường dẫn bundle trên host Docker; native dùng `MODEL_DIR`, `ML_FALLBACK_MODEL_DIR` |
-| `LLM_PROVIDER` | `demo`, `gemini`, `anthropic`; demo/Vercel Docker hiện dùng Gemini |
+| `LLM_PROVIDER` | `demo`, `gemini`, `anthropic`, `openrouter`; local và Docker cùng đọc từ env, public cần provider thật |
+| `GEMINI_MODEL`, `ANTHROPIC_MODEL`, `LLM_MODEL` | Model chính cho Gemini, Anthropic, OpenRouter tương ứng; không có tên model thật mặc định |
+| `LLM_FALLBACK_PROVIDER`, `LLM_FALLBACK_MODEL` | Cùng để trống để tắt; bật bằng provider khác provider chính, model cụ thể và API key của provider đó |
+| `GEMINI_API_KEY`, `ANTHROPIC_API_KEY`, `OPENROUTER_API_KEY` | Key theo provider; production/SQLite Docker chỉ cấp key cho worker tạo brief |
+| `LLM_TIMEOUT_SECONDS`, `LLM_MAX_OUTPUT_TOKENS`, `LLM_MAX_INPUT_CHARS` | Timeout mỗi lần gọi và giới hạn đầu ra/đầu vào, được truyền tới worker |
+| `JOB_LEASE_SECONDS` | Lease phục hồi tối thiểu; timeout Celery, lease thực tế và Redis visibility được tính theo timeout của chuỗi provider chính/dự phòng |
 | `BACKEND_ORIGIN` | URL HTTPS backend ở Vercel; không thêm `/api`, không chứa secret |
 
 Nội dung đang thử lại vẫn kín ở `PENDING_ANALYSIS`, chưa tạo ca cho mod. Hết lượt lỗi thì chuyển `UNANALYZED`; lỗi đầu vào/quyền/chính sách không được coi an toàn. Migration `007` lưu lịch/số lượt vào DB; dispatcher phải chạy để phục hồi. Không tự đổi ngưỡng vì dịch vụ lỗi.
 
 Mẫu đầy đủ ở [config/.env.example](config/.env.example). Đánh giá fallback dùng `scripts/evaluate_fallback.py` với validation/test đúng checksum trong `evaluation/data_protocol.json`; output là đề xuất, không tự sửa artifact/ngưỡng đang dùng.
+
+Fallback LLM thử provider chính rồi provider dự phòng trong cùng attempt khi lỗi mạng/HTTP hoặc đầu ra không hợp lệ. Cả hai đều qua cùng lớp kiểm tra dữ liệu, schema, quote và policy. Hết attempt thì báo admin, moderator vẫn có thể xử lý thủ công. `scripts/check_ai.py` dùng provider đã chọn trong env, hỗ trợ cả OpenRouter; `--check-llm` có thể gọi thêm fallback và dùng quota của cả hai provider. Thiếu model/key hoặc fallback cấu hình dở dang được launcher báo trước khi ghi `.env.demo`; không tự chọn model thay thế hoặc dùng bản demo khi provider thật lỗi.
 
 ## Chống spam và hạn chế tài khoản
 
@@ -370,8 +383,8 @@ Runner account E2E dùng API/DB tạm, Vite ở 18100/15173; không chạy cùng
 
 | Hiện tượng | Cách kiểm tra |
 | --- | --- |
-| `Missing model bundle` / `Expected distilbert bundle` | Nhận đúng MiniLM bundle; `MODEL_DIR` trỏ tới thư mục có `manifest.json`, không phải thư mục ZIP ngoài cùng |
-| `.env` đổi nhưng Docker vẫn dùng cấu hình cũ | Sau lần tạo đầu tiên, sửa `.env.demo` và chạy lại launcher |
+| `Missing model bundle` / `Expected transformer bundle` | Nhận đúng MiniLM bundle; `MODEL_DIR` trỏ tới thư mục có `manifest.json`, không phải thư mục ZIP ngoài cùng |
+| `.env` đổi nhưng Docker vẫn dùng cấu hình cũ | Chạy `scripts/demo.py --sync-ai-env` rồi chạy lại launcher, hoặc sửa trực tiếp `.env.demo` |
 | Vercel báo chưa link / không tìm thấy project | Tạo project trong tài khoản/team của mình, link thư mục `frontend`; kiểm tra `npx vercel whoami` |
 | Giao diện tải nhưng API 502/503 hoặc không đăng nhập được | Bật Docker/backend; chạy `scripts/deploy_vercel.py --restart-backend` để cập nhật tunnel/origin |
 | `Origin không được phép` | Dùng domain production in từ launcher; preview URL khác không tự được cấp quyền |
