@@ -1,4 +1,5 @@
 import math
+from typing import Literal
 
 from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -29,6 +30,8 @@ class Settings(BaseSettings):
     llm_model: str = ""
     openrouter_api_key: str = ""
     openrouter_base_url: str = "https://openrouter.ai/api/v1"
+    openrouter_output_mode: Literal["json_schema", "tool"] = "json_schema"
+    openrouter_reasoning: Literal["default", "enabled", "disabled"] = "default"
     llm_fallback_provider: str = ""
     llm_fallback_model: str = ""
     brief_timing_enabled: bool = False
@@ -36,6 +39,7 @@ class Settings(BaseSettings):
     anthropic_model: str = ""
     gemini_api_key: str = ""
     gemini_model: str = ""
+    gemini_thinking_level: Literal["default", "minimal", "low", "medium", "high"] = "default"
     gemini_api_base_url: str = "https://generativelanguage.googleapis.com/v1beta/models"
     allowed_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
     cookie_secure: bool = False

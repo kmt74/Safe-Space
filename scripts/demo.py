@@ -27,6 +27,29 @@ ROOT = Path(__file__).resolve().parents[1]
 ENV = ROOT / ".env.demo"
 FILES = ["production.yml", "ml.yml", "demo.yml"]
 CORE = ["postgres", "db-roles", "redis", "ml", "init", "api", "worker", "dispatcher", "web"]
+LLM_CREDENTIALS = ("GEMINI_API_KEY", "ANTHROPIC_API_KEY", "OPENROUTER_API_KEY")
+
+
+def llm_credentials():
+    """Load private credentials at launch time; never copy them into .env.demo."""
+    private = dotenv_values(ROOT / ".env")
+    return {name: os.environ.get(name, private.get(name) or "") for name in LLM_CREDENTIALS}
+
+
+def remove_llm_credentials(path):
+    """Remove legacy copied API keys while preserving unrelated settings and comments."""
+    with Path(path).open("r+", encoding="utf-8", newline="") as stream:
+        original = stream.read()
+        bindings = list(parse_stream(io.StringIO(original)))
+        if any(binding.error for binding in bindings):
+            raise ValueError("Invalid demo env syntax; API keys were not removed.")
+        updated = "".join(
+            binding.original.string for binding in bindings if binding.key not in LLM_CREDENTIALS
+        )
+        if updated != original:
+            stream.seek(0)
+            stream.write(updated)
+            stream.truncate()
 
 
 def set_key(path, key, value):
@@ -61,7 +84,11 @@ def compose(*args, capture=False, environment=None):
     for file in files:
         command.extend(["-f", str(ROOT / "deploy/compose" / file)])
     result = subprocess.run(
-        [*command, *args], cwd=ROOT, env=environment, capture_output=capture, text=True
+        [*command, *args],
+        cwd=ROOT,
+        env={**os.environ, **llm_credentials(), **(environment or {})},
+        capture_output=capture,
+        text=True,
     )
     if result.returncode:
         # Captured commands may contain credentials/configuration: do not echo their output.
@@ -72,13 +99,18 @@ def compose(*args, capture=False, environment=None):
 def ai_environment(env_file=None):
     """Read native settings once; translate only host paths for Docker mounts."""
     env_file = env_file or ROOT / ".env"
-    runtime = Settings(_env_file=env_file)
+    runtime = Settings(
+        _env_file=env_file,
+        **{name.lower(): value for name, value in llm_credentials().items()},
+    )
     validate_provider_settings(runtime)
     if runtime.llm_provider == "demo":
         raise ValueError("Public demo requires a real LLM_PROVIDER and its model/API key.")
     source = {**dotenv_values(env_file), **os.environ}
     values = {}
     for name, value in runtime.model_dump().items():
+        if name.upper() in LLM_CREDENTIALS:
+            continue
         if name.startswith(("ml_", "llm_", "gemini_", "anthropic_", "openrouter_")) or name in (
             "job_max_attempts",
             "job_lease_seconds",
@@ -118,9 +150,11 @@ def ai_environment(env_file=None):
 def prepare(sync_ai=False):
     if ENV.exists() and not sync_ai:
         ai_environment(ENV)  # Check the deployed selection without overwriting it.
+        remove_llm_credentials(ENV)
         return
     ai_values = ai_environment()
     if ENV.exists():
+        remove_llm_credentials(ENV)
         for name, value in ai_values.items():
             set_key(ENV, name, value)
         return
@@ -290,7 +324,7 @@ def main():
     parser.add_argument(
         "--sync-ai-env",
         action="store_true",
-        help="Copy AI settings from .env/shell to .env.demo without changing DB/admin secrets or starting services.",
+        help="Copy AI settings, excluding API keys, to .env.demo without changing DB/admin secrets or starting services.",
     )
     parser.add_argument("--backend-only", action="store_true", help="Serve only /api for Vercel.")
     parser.add_argument("--frontend-origin", help="Update the allowed HTTPS frontend origin.")

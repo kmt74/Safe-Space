@@ -21,7 +21,7 @@ sys.path.insert(0, str(ROOT))
 from backend.brief_config import PROMPT_VERSION  # noqa: E402
 from backend.config import settings  # noqa: E402
 from backend.jobs import _generate  # noqa: E402
-from backend.schemas import validate_brief  # noqa: E402
+from backend.llm_safety import prepare_context, validate_output  # noqa: E402
 
 SAMPLES = ROOT / "evaluation" / "brief_samples.json"
 DEFAULT_OUT = ROOT / "evaluation" / "brief_results"
@@ -102,6 +102,13 @@ def main():
     )
     parser.add_argument("--model", action="append", help="model override; may be repeated")
     parser.add_argument(
+        "--candidate",
+        action="append",
+        metavar="PROVIDER=MODEL",
+        help="compare explicit provider/model pairs; repeat for a mixed-provider run",
+    )
+    parser.add_argument("--sample-id", action="append", help="run only these sample IDs")
+    parser.add_argument(
         "--rounds", type=int, default=1, help="repeat the fixed sample order this many times"
     )
     parser.add_argument(
@@ -113,7 +120,7 @@ def main():
         "--request-gap-seconds",
         type=float,
         default=3.1,
-        help="minimum pause after each OpenRouter request to stay below 20 requests/minute",
+        help="minimum pause between requests to the same provider",
     )
     parser.add_argument(
         "--output-dir", type=Path, default=DEFAULT_OUT, help="directory for result JSON files"
@@ -134,15 +141,38 @@ def main():
     if args.request_gap_seconds < 0:
         parser.error("--request-gap-seconds cannot be negative")
     samples = json.loads(SAMPLES.read_text(encoding="utf-8"))
+    if args.sample_id:
+        unknown = set(args.sample_id) - {sample["id"] for sample in samples}
+        if unknown:
+            parser.error(f"unknown sample IDs: {', '.join(sorted(unknown))}")
+        samples = [sample for sample in samples if sample["id"] in args.sample_id]
     providers = []
-    if settings.llm_provider == "openrouter" and settings.openrouter_api_key:
+    if args.candidate:
+        if args.model:
+            parser.error("use --candidate or --model, not both")
+        keys = {
+            "gemini": settings.gemini_api_key,
+            "openrouter": settings.openrouter_api_key,
+            "anthropic": settings.anthropic_api_key,
+        }
+        for candidate in args.candidate:
+            provider, separator, model = candidate.partition("=")
+            if not separator or provider not in keys or not model.strip():
+                parser.error(
+                    "--candidate must be gemini=MODEL, openrouter=MODEL or anthropic=MODEL"
+                )
+            if args.live and not keys[provider].strip():
+                parser.error(f"missing credentials for {provider}; no requests sent")
+            providers.append((provider, model.strip()))
+    elif settings.llm_provider == "openrouter" and settings.openrouter_api_key:
         models = args.model or [settings.llm_model]
         providers.extend(("openrouter", model) for model in models if model)
-    if settings.gemini_api_key and settings.llm_provider in ("gemini", ""):
+    if not args.candidate and settings.gemini_api_key and settings.llm_provider in ("gemini", ""):
         models = args.model or [settings.gemini_model]
         providers.extend(("gemini", model) for model in models)
     if (
-        settings.anthropic_api_key
+        not args.candidate
+        and settings.anthropic_api_key
         and settings.anthropic_model
         and settings.llm_provider in ("anthropic", "")
     ):
@@ -206,7 +236,7 @@ def main():
     consecutive_429 = {}
     stopped_models = set()
     rows_by_model = {index: [] for index in range(1, len(providers) + 1)}
-    previous_finished = None
+    previous_finished = {}
     for index, (provider, model) in enumerate(providers, start=1):
         model_key[f"model-{index}"] = {"provider": provider, "model": model}
     (output_dir / "model_key.json").write_text(
@@ -229,6 +259,10 @@ def main():
                 "max_requests": args.max_requests,
                 "timeout_seconds": settings.llm_timeout_seconds,
                 "max_output_tokens": settings.llm_max_output_tokens,
+                "openrouter_output_mode": settings.openrouter_output_mode,
+                "openrouter_reasoning": settings.openrouter_reasoning,
+                "gemini_thinking_level": settings.gemini_thinking_level,
+                "validation": "production prepare_context + validate_output",
                 "request_gap_seconds": args.request_gap_seconds,
                 "dispatch_order": "round-robin by sample_id",
             },
@@ -243,8 +277,13 @@ def main():
         if model_alias in stopped_models:
             continue
         snapshot = build_snapshot(sample, provider, model)
-        if provider == "openrouter" and previous_finished is not None:
-            time.sleep(max(0, args.request_gap_seconds - (time.perf_counter() - previous_finished)))
+        if provider in previous_finished:
+            time.sleep(
+                max(
+                    0,
+                    args.request_gap_seconds - (time.perf_counter() - previous_finished[provider]),
+                )
+            )
         started = time.perf_counter()
         diagnostics = {}
         row = {
@@ -255,14 +294,16 @@ def main():
             "round": round_number,
         }
         valid_json = False
-        failure_stage = "provider_or_response_parse"
+        failure_stage = "input_safety"
         try:
+            prepared = prepare_context(snapshot)
+            failure_stage = "provider_or_response_parse"
             data, returned_model, token_usage = _generate(
-                snapshot, include_usage=True, diagnostics=diagnostics
+                prepared.payload, include_usage=True, diagnostics=diagnostics
             )
             valid_json = True
             failure_stage = "brief_validation"
-            brief = validate_brief(data, snapshot)
+            brief = validate_output(data, prepared)
             output_chars = len(json.dumps(brief, ensure_ascii=False))
             row.update(
                 {
@@ -290,6 +331,8 @@ def main():
             )
             if diagnostics.get("raw_response_body"):
                 row["raw_response_body"] = diagnostics["raw_response_body"]
+            if isinstance(exc, ValueError) and re.fullmatch(r"[A-Z_]{3,80}", str(exc)):
+                row["error_code"] = str(exc)
         for field in (
             "finish_reason",
             "response_model",
@@ -337,8 +380,7 @@ def main():
             f"[{model_alias} {round_number}/{sample['id']}] {result_label} {row['latency_s']:.2f}s",
             flush=True,
         )
-        if provider == "openrouter":
-            previous_finished = time.perf_counter()
+        previous_finished[provider] = time.perf_counter()
         (output_dir / "all_results.json").write_text(
             json.dumps(all_results, ensure_ascii=False, indent=2), encoding="utf-8"
         )
@@ -346,7 +388,7 @@ def main():
         (output_dir / f"{slug}.json").write_text(
             json.dumps(rows_by_model[index], ensure_ascii=False, indent=2), encoding="utf-8"
         )
-        if provider == "openrouter" and should_stop_model:
+        if should_stop_model:
             print(
                 f"Stopping {model_alias} after 3 consecutive HTTP 429 responses; "
                 "continuing other models. Partial results were saved.",

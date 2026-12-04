@@ -52,12 +52,14 @@ def test_demo_setup_generates_separate_secrets_and_preserves_existing_config(tmp
     assert values["REGISTRATION_ENABLED"] == "false"
     assert values["MODEL_BUNDLE_DIR"] == primary.as_posix()
     assert values["ML_MODE"] == "transformer"
-    assert values["GEMINI_API_KEY"] == "fixture-value"
+    assert all(key not in values for key in demo.LLM_CREDENTIALS)
     with target.open("a") as stream:
         stream.write("# Existing local customization must survive setup.\n")
     existing = target.read_bytes()
     # Regular startup must use .env.demo even if native settings have since changed.
-    (tmp_path / ".env").write_text("LLM_PROVIDER=unconfigured-native-provider\n")
+    (tmp_path / ".env").write_text(
+        "LLM_PROVIDER=unconfigured-native-provider\nGEMINI_API_KEY=fixture-value\n"
+    )
     demo.prepare()
     assert target.read_bytes() == existing
 
@@ -87,6 +89,7 @@ def test_sync_ai_env_honors_provider_limits_and_preserves_deployment_secrets(
         "POSTGRES_PASSWORD=existing-db-password\nML_SERVICE_TOKEN=existing-token\n"
         "DEMO_ADMIN_PASSWORD=existing-admin-password\nPUBLIC_DOMAIN=existing.test\n"
         "LLM_PROVIDER=gemini\nGEMINI_MODEL=old-model\n"
+        "GEMINI_API_KEY=legacy-copied-key\nOPENROUTER_API_KEY=legacy-router-key\n"
     )
     monkeypatch.setattr(demo, "ROOT", tmp_path)
     monkeypatch.setattr(demo, "ENV", target)
@@ -97,7 +100,7 @@ def test_sync_ai_env_honors_provider_limits_and_preserves_deployment_secrets(
     assert values[model_key] == "selected-primary"
     assert values["LLM_FALLBACK_PROVIDER"] == "gemini"
     assert values["LLM_FALLBACK_MODEL"] == "selected-fallback"
-    assert values["GEMINI_API_KEY"] == "fixture-fallback-key"
+    assert all(key not in values for key in demo.LLM_CREDENTIALS)
     assert values["GEMINI_MODEL"] == ""  # No invented primary Gemini model.
     assert values["LLM_TIMEOUT_SECONDS"] == "17.0"
     assert values["LLM_MAX_OUTPUT_TOKENS"] == "2345"
@@ -107,6 +110,31 @@ def test_sync_ai_env_honors_provider_limits_and_preserves_deployment_secrets(
     assert values["DEMO_ADMIN_PASSWORD"] == "existing-admin-password"
     assert values["ML_SERVICE_TOKEN"] == "existing-token"
     assert values["PUBLIC_DOMAIN"] == "existing.test"
+
+
+def test_demo_compose_injects_private_keys_without_command_line_secrets(tmp_path, monkeypatch):
+    (tmp_path / ".env").write_text(
+        "GEMINI_API_KEY=private-fixture\nOPENROUTER_API_KEY=router-fixture\n"
+    )
+    target = tmp_path / ".env.demo"
+    target.write_text("LLM_PROVIDER=gemini\n")
+    monkeypatch.setattr(demo, "ROOT", tmp_path)
+    monkeypatch.setattr(demo, "ENV", target)
+    monkeypatch.setenv("GEMINI_API_KEY", "shell-fixture")
+    captured = []
+
+    def run(command, **kwargs):
+        captured.append((command, kwargs))
+        return subprocess.CompletedProcess(command, 0)
+
+    monkeypatch.setattr(demo.subprocess, "run", run)
+    demo.compose("config", "--quiet", capture=True, environment={"CUSTOM_FLAG": "kept"})
+    command, kwargs = captured[0]
+    assert kwargs["env"]["GEMINI_API_KEY"] == "shell-fixture"
+    assert kwargs["env"]["OPENROUTER_API_KEY"] == "router-fixture"
+    assert kwargs["env"]["CUSTOM_FLAG"] == "kept"
+    assert all(secret not in str(command) for secret in ("shell-fixture", "router-fixture"))
+    assert all(key not in dotenv_values(target) for key in demo.LLM_CREDENTIALS)
 
 
 @pytest.mark.parametrize(
