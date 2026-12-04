@@ -89,8 +89,16 @@ class Settings(BaseSettings):
         has_fallback = (
             self.llm_provider != "demo"
             and self.llm_fallback_provider in ("gemini", "anthropic", "openrouter")
-            and self.llm_fallback_provider != self.llm_provider
-            and bool(self.llm_fallback_model)
+            and bool(self.llm_fallback_model.strip())
+            and (
+                self.llm_fallback_provider != self.llm_provider
+                or self.llm_fallback_model.strip()
+                != {
+                    "gemini": self.gemini_model,
+                    "anthropic": self.anthropic_model,
+                    "openrouter": self.llm_model,
+                }.get(self.llm_provider, "").strip()
+            )
         )
         soft = math.ceil(self.llm_timeout_seconds * (2 if has_fallback else 1)) + 15
         hard = soft + 10

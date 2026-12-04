@@ -83,7 +83,7 @@ def fallback_used(primary, fallback):
         "FALLBACK_USED",
         "WARNING",
         "Đang dùng model dự phòng",
-        "Model chính gặp lỗi; hệ thống đã chuyển sang nhà cung cấp dự phòng.",
+        "Model chính gặp lỗi; hệ thống đã chuyển sang model dự phòng.",
         "Kiểm tra tình trạng và hạn mức của model chính.",
         {"provider": primary, "fallback_provider": fallback},
     )

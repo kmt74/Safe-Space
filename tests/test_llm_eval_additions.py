@@ -68,9 +68,14 @@ class TestLlmFallbackConfig:
             assert _llm_fallback_config(_PRIMARY_GEMINI) is None
 
     def test_fallback_same_as_primary_returns_none(self):
-        # gemini primary → gemini fallback → no-op
-        with self._patch(provider="gemini", model="gemini-1.5-pro", gemini_key="k"):
+        with self._patch(provider="gemini", model="gemini-1.5-flash", gemini_key="k"):
             assert _llm_fallback_config(_PRIMARY_GEMINI) is None
+
+    def test_same_provider_different_model_is_allowed(self):
+        with self._patch(provider="gemini", model=" gemini-1.5-pro ", gemini_key="k"):
+            result = _llm_fallback_config(_PRIMARY_GEMINI)
+        assert result["provider"] == "gemini"
+        assert result["model"] == "gemini-1.5-pro"
 
     def test_no_model_returns_none(self):
         with self._patch(provider="anthropic", model="", anthropic_key="k"):

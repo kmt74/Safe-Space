@@ -141,7 +141,7 @@ def test_demo_compose_injects_private_keys_without_command_line_secrets(tmp_path
     "extra",
     [
         "",  # Real provider must have an explicit model.
-        "GEMINI_MODEL=primary\nLLM_FALLBACK_PROVIDER=gemini\nLLM_FALLBACK_MODEL=other\n",
+        "GEMINI_MODEL=primary\nLLM_FALLBACK_PROVIDER=gemini\nLLM_FALLBACK_MODEL=primary\n",
         "GEMINI_MODEL=primary\nLLM_FALLBACK_PROVIDER=openrouter\nLLM_FALLBACK_MODEL=other\n",
     ],
 )
@@ -234,6 +234,27 @@ def test_worker_and_recovery_limits_cover_the_configured_provider_chain(timeout,
     assert limits["lease"] > limits["hard"]
     assert limits["lease"] >= runtime.job_lease_seconds
     assert limits["visibility"] > limits["lease"]
+
+
+@pytest.mark.parametrize("same_model", [False, True])
+def test_same_provider_fallback_preflight_and_worker_limits(same_model):
+    from backend.brief_config import validate_provider_settings
+
+    runtime = demo.Settings(
+        _env_file=None,
+        llm_provider="openrouter",
+        llm_model="fixture/primary",
+        openrouter_api_key="fixture-key",
+        llm_fallback_provider="openrouter",
+        llm_fallback_model=" fixture/primary " if same_model else "fixture/fallback",
+        llm_timeout_seconds=40,
+    )
+    if same_model:
+        with pytest.raises(ValueError, match="different provider/model pair"):
+            validate_provider_settings(runtime)
+    else:
+        validate_provider_settings(runtime)
+    assert runtime.brief_time_limits()["soft"] == (55 if same_model else 95)
 
 
 def test_frontend_origin_is_exact_https_not_a_url_with_credentials_or_a_path():

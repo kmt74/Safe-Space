@@ -148,7 +148,7 @@ def generate(snapshot):
             )
             failures.append({"provider": provider, "kind": kind, "http_status": status})
             continue
-        if provider != config["provider"]:
+        if provider_config is fallback:
             alert_fallback_used(config["provider"], provider)
         snapshot.setdefault("metadata", {})["generation_used"] = {
             "provider": provider,
@@ -167,7 +167,7 @@ class AllProvidersFailed(Exception):
 
 
 def _llm_fallback_config(primary, require_key=True):
-    provider, model = settings.llm_fallback_provider, settings.llm_fallback_model
+    provider, model = settings.llm_fallback_provider, settings.llm_fallback_model.strip()
     keys = {
         "gemini": settings.gemini_api_key,
         "anthropic": settings.anthropic_api_key,
@@ -175,7 +175,7 @@ def _llm_fallback_config(primary, require_key=True):
     }
     if (
         provider not in keys
-        or provider == primary["provider"]
+        or (provider, model) == (primary["provider"], (primary.get("model") or "").strip())
         or not model
         or (require_key and not keys[provider])
     ):

@@ -281,6 +281,74 @@ class OpenRouterEvalTests(unittest.TestCase):
         self.assertNotIn(api_key, diagnostics["raw_response_body"])
         self.assertIn("[REDACTED]", diagnostics["raw_response_body"])
 
+    def test_same_openrouter_provider_falls_back_to_second_model(self):
+        for failure in ("http", "timeout", "schema", "evidence"):
+            with self.subTest(failure=failure):
+                calls = []
+
+                def handler(request):
+                    payload = json.loads(request.content)
+                    calls.append(payload["model"])
+                    if len(calls) == 1:
+                        if failure == "http":
+                            return httpx.Response(503)
+                        if failure == "timeout":
+                            raise httpx.ReadTimeout("fixture timeout", request=request)
+                        invalid = {"summary": "incomplete"}
+                        if failure == "evidence":
+                            invalid = {
+                                **_brief(),
+                                "observed_evidence": [
+                                    {"quote": "invented quote", "explanation": "Invalid."}
+                                ],
+                            }
+                        content = invalid
+                    else:
+                        content = _brief()
+                    return httpx.Response(
+                        200,
+                        json={
+                            "model": payload["model"],
+                            "choices": [
+                                {
+                                    "finish_reason": "stop",
+                                    "message": {"content": json.dumps(content)},
+                                }
+                            ],
+                        },
+                    )
+
+                with (
+                    patch.multiple(
+                        settings,
+                        openrouter_api_key="fixture-key",
+                        openrouter_output_mode="json_schema",
+                        llm_fallback_provider="openrouter",
+                        llm_fallback_model="fixture/fallback",
+                    ),
+                    patch.object(
+                        jobs.httpx,
+                        "Client",
+                        lambda **kw: HttpClient(transport=httpx.MockTransport(handler), **kw),
+                    ),
+                    patch.object(jobs, "alert_fallback_used") as alert,
+                ):
+                    snapshot = _snapshot()
+                    original = snapshot["metadata"]["generation"].copy()
+                    result, model = jobs.generate(snapshot)
+                self.assertEqual(result, _brief())
+                self.assertEqual(calls, [original["model"], "fixture/fallback"])
+                self.assertEqual(model, "fixture/fallback")
+                self.assertEqual(snapshot["metadata"]["generation"], original)
+                self.assertEqual(
+                    snapshot["metadata"]["generation_used"],
+                    {
+                        "provider": "openrouter",
+                        "model": "fixture/fallback",
+                    },
+                )
+                alert.assert_called_once_with("openrouter", "openrouter")
+
     def test_parser_handles_fenced_and_block_content(self):
         contents = [
             "```json\n" + json.dumps(_brief()) + "\n```",

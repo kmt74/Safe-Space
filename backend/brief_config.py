@@ -56,11 +56,11 @@ def validate_provider_settings(runtime):
     if (
         primary["provider"] == "demo"
         or provider not in keys
-        or provider == primary["provider"]
+        or (provider, model.strip()) == (primary["provider"], primary["model"])
         or not model.strip()
         or not keys[provider].strip()
     ):
         raise ValueError(
             "Configure LLM_FALLBACK_PROVIDER, LLM_FALLBACK_MODEL and its API key; "
-            "the fallback must use a different real provider."
+            "the fallback must use a different provider/model pair."
         )
