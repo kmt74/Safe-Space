@@ -373,8 +373,11 @@ test('missing policy permits manual review and old briefs remain labelled stale'
     }),
   );
   await page.goto('/');
-  await page.getByRole('button', { name: /^Kiểm duyệt/ }).click();
-  await page.getByRole('button', { name: 'Mở case', exact: true }).click();
+  await page
+    .getByRole('navigation', { name: 'Kiểm duyệt', exact: true })
+    .getByRole('button', { name: 'Kiểm duyệt', exact: true })
+    .click();
+  await page.getByRole('cell', { name: /ML flag/ }).click();
   await expect(page.getByText(/Chưa có policy để tạo brief/)).toBeVisible();
   await expect(page.getByText('Đang tạo brief…')).toHaveCount(0);
   await expect(page.getByRole('heading', { name: 'Quyết định của moderator' })).toBeVisible();
