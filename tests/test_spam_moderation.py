@@ -419,6 +419,7 @@ def test_llm_capacity_failure_still_allows_manual_decisions(client, monkeypatch)
     item = comment(client)
     login(client, "mod@test.local")
     monkeypatch.setattr(settings, "llm_provider", "gemini")
+    monkeypatch.setattr(settings, "gemini_model", "test-model")
     opened = client.post("/api/cases/" + item["case_id"] + "/open").json()
     monkeypatch.setattr(
         jobs, "take", lambda *args: (_ for _ in ()).throw(guardrails.ResourceBusy())
