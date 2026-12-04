@@ -1,0 +1,1 @@
+run_id,participant_id,assignment_group,block_index,case_set,case_id,condition,started_utc,total_elapsed_ms,llm_wait_ms,active_review_ms,decision,reference_decision,correct,serious_error,confidence_1_7,perceived_workload_1_7,brief_outcome,notes_ref

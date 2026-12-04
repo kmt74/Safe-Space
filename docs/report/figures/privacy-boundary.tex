@@ -1,0 +1,16 @@
+\begin{tikzpicture}
+\begin{scope}[on background layer]
+\path[panel] (-1.55,-.83) rectangle (7.45,1.1);
+\path[draw=black!50,dashed,line width=.45pt,fill=white,rounded corners=2pt] (7.72,-.83) rectangle (10.75,1.1);
+\path[panel] (11.02,-.83) rectangle (14.2,1.1);
+\end{scope}
+\node[anchor=west,font=\sffamily\fontsize{8}{9.5}\selectfont\bfseries] at (-1.3,.8) {Server: bản gốc và mapping};
+\node[font=\sffamily\fontsize{8}{9.5}\selectfont\bfseries] at (9.23,.8) {Provider};
+\node[font=\sffamily\fontsize{8}{9.5}\selectfont\bfseries] at (12.61,.8) {Server};
+\node[module,text width=21mm] (snapshot) at (0,0) {Snapshot\\đã ghim version};
+\node[module,text width=22mm] (redact) at (3.12,0) {Allowlist\\Screen + Redact};
+\node[module,text width=22mm] (payload) at (6.24,0) {Context đã che\\Mapping ở lại};
+\node[module,text width=21mm] (provider) at (9.23,0) {LLM\\JSON brief};
+\node[module,text width=23mm] (output) at (12.61,0) {Validate\\Map quote};
+\draw[stream] (snapshot)--(redact);\draw[stream] (redact)--(payload);\draw[stream] (payload)--(provider);\draw[stream] (provider)--(output);
+\end{tikzpicture}

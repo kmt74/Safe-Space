@@ -219,7 +219,7 @@ def prepare_context(snapshot):
             if (
                 config.get("provider") not in ("demo", "gemini", "anthropic", "openrouter")
                 or not isinstance(config.get("model"), str)
-                or not re.fullmatch(r"[a-zA-Z0-9./_-]{1,160}", config["model"])
+                or not re.fullmatch(r"[a-zA-Z0-9./_:-]{1,160}", config["model"])
                 or not isinstance(config.get("prompt_version"), str)
                 or not re.fullmatch(r"[a-zA-Z0-9_-]{1,100}", config["prompt_version"])
             ):

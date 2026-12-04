@@ -148,7 +148,7 @@ def generate(snapshot):
             )
             failures.append({"provider": provider, "kind": kind, "http_status": status})
             continue
-        if provider != config["provider"]:
+        if provider_config is fallback:
             alert_fallback_used(config["provider"], provider)
         snapshot.setdefault("metadata", {})["generation_used"] = {
             "provider": provider,
@@ -167,7 +167,7 @@ class AllProvidersFailed(Exception):
 
 
 def _llm_fallback_config(primary, require_key=True):
-    provider, model = settings.llm_fallback_provider, settings.llm_fallback_model
+    provider, model = settings.llm_fallback_provider, settings.llm_fallback_model.strip()
     keys = {
         "gemini": settings.gemini_api_key,
         "anthropic": settings.anthropic_api_key,
@@ -175,7 +175,7 @@ def _llm_fallback_config(primary, require_key=True):
     }
     if (
         provider not in keys
-        or provider == primary["provider"]
+        or (provider, model) == (primary["provider"], (primary.get("model") or "").strip())
         or not model
         or (require_key and not keys[provider])
     ):
@@ -183,18 +183,22 @@ def _llm_fallback_config(primary, require_key=True):
     return {"provider": provider, "model": model, "prompt_version": primary["prompt_version"]}
 
 
-def _safe_openrouter_body(body):
+def _safe_provider_body(body):
     """Return a response body suitable for local failure diagnostics."""
     text = body or ""
-    api_key = settings.openrouter_api_key
-    if api_key:
-        text = text.replace(api_key, "[REDACTED]")
+    for api_key in (
+        settings.openrouter_api_key,
+        settings.gemini_api_key,
+        settings.anthropic_api_key,
+    ):
+        if api_key:
+            text = text.replace(api_key, "[REDACTED]")
     text = re.sub(r"(?i)\bBearer\s+[^\s\"']+", "Bearer [REDACTED]", text)
     text = re.sub(r"\b(?:sk-or-|sk-ant-|AIza)[A-Za-z0-9_-]{8,}\b", "[REDACTED]", text)
     return text
 
 
-def _parse_openrouter_result(result, diagnostics=None):
+def _parse_openrouter_result(result, diagnostics=None, *, output_mode="json_schema"):
     choices = result.get("choices") or []
     choice = choices[0] if choices else {}
     message = choice.get("message") or {}
@@ -213,6 +217,20 @@ def _parse_openrouter_result(result, diagnostics=None):
         usage = result.get("usage") or {}
         details = usage.get("completion_tokens_details") or {}
         diagnostics["reasoning_tokens"] = details.get("reasoning_tokens")
+
+    if finish_reason not in ("stop", "tool_calls"):
+        raise ValueError("LLM_INCOMPLETE_RESPONSE")
+    if output_mode == "tool":
+        calls = message.get("tool_calls") or []
+        if len(calls) != 1 or calls[0].get("type") != "function":
+            raise ValueError("LLM_INCOMPLETE_RESPONSE")
+        function = calls[0].get("function") or {}
+        if function.get("name") != "moderator_brief":
+            raise ValueError("LLM_INCOMPLETE_RESPONSE")
+        arguments = function.get("arguments")
+        if not isinstance(arguments, str) or not arguments.strip():
+            raise ValueError("LLM_INCOMPLETE_RESPONSE")
+        return json.loads(arguments)
 
     content = message.get("content")
     if isinstance(content, list):
@@ -268,15 +286,35 @@ def _generate(snapshot, include_usage=False, diagnostics=None):
                 {"role": "user", "content": json.dumps(snapshot, ensure_ascii=False)},
             ],
             "max_tokens": settings.llm_max_output_tokens,
-            "response_format": {
+        }
+        if settings.openrouter_output_mode == "tool":
+            payload["tools"] = [
+                {
+                    "type": "function",
+                    "function": {
+                        "name": "moderator_brief",
+                        "description": (
+                            "Trả về brief cho moderator bằng tiếng Việt: summary, ai_assessment, "
+                            "explanation và points_to_check đều phải viết tiếng Việt. Chỉ quote "
+                            "giữ nguyên văn tiếng Anh từ bình luận. Chỉ khớp điều khoản khi đủ "
+                            "điều kiện trong policy. Hàm này không thực hiện hành động kiểm duyệt."
+                        ),
+                        "parameters": Brief.model_json_schema(),
+                    },
+                }
+            ]
+            payload["tool_choice"] = {"type": "function", "function": {"name": "moderator_brief"}}
+        else:
+            payload["response_format"] = {
                 "type": "json_schema",
                 "json_schema": {
                     "name": "moderator_brief",
                     "strict": True,
                     "schema": Brief.model_json_schema(),
                 },
-            },
-        }
+            }
+        if settings.openrouter_reasoning != "default":
+            payload["reasoning"] = {"enabled": settings.openrouter_reasoning == "enabled"}
         with httpx.Client(timeout=settings.llm_timeout_seconds) as client:
             response = client.post(
                 f"{settings.openrouter_base_url.rstrip('/')}/chat/completions",
@@ -288,10 +326,12 @@ def _generate(snapshot, include_usage=False, diagnostics=None):
             )
             if diagnostics is not None:
                 diagnostics["http_status"] = response.status_code
-                diagnostics["raw_response_body"] = _safe_openrouter_body(response.text)
+                diagnostics["raw_response_body"] = _safe_provider_body(response.text)
             response.raise_for_status()
             body = response.json()
-        brief = _parse_openrouter_result(body, diagnostics)
+        brief = _parse_openrouter_result(
+            body, diagnostics, output_mode=settings.openrouter_output_mode
+        )
         actual_model = body.get("model") or model
         usage = body.get("usage") or {}
         if include_usage:
@@ -318,15 +358,27 @@ def _generate(snapshot, include_usage=False, diagnostics=None):
                 "responseSchema": GEMINI_BRIEF_SCHEMA,
             },
         }
+        if settings.gemini_thinking_level != "default":
+            payload["generationConfig"]["thinkingConfig"] = {
+                "thinkingLevel": settings.gemini_thinking_level
+            }
         # The durable job dispatcher owns retries. One provider call per job attempt
         # keeps nested retries from exceeding Celery's task time limit.
         with httpx.Client(timeout=settings.llm_timeout_seconds) as client:
             r = client.post(url, headers={"x-goog-api-key": settings.gemini_api_key}, json=payload)
+            if diagnostics is not None:
+                diagnostics["http_status"] = r.status_code
+                diagnostics["raw_response_body"] = _safe_provider_body(r.text)
             r.raise_for_status()
             result = r.json()
         if not result:
             raise ValueError("LLM_INCOMPLETE_RESPONSE")
         candidates = result.get("candidates", [])
+        if diagnostics is not None:
+            diagnostics["finish_reason"] = candidates[0].get("finishReason") if candidates else None
+            diagnostics["reasoning_tokens"] = (result.get("usageMetadata") or {}).get(
+                "thoughtsTokenCount"
+            )
         if not candidates or candidates[0].get("finishReason") != "STOP":
             raise ValueError("LLM_INCOMPLETE_RESPONSE")
         text = "".join(

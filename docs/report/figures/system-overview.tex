@@ -1,0 +1,22 @@
+\begin{tikzpicture}
+\begin{scope}[on background layer]
+\path[panel] (-1.48,-.88) rectangle (14.18,1.13);
+\path[panel] (-1.48,-3.18) rectangle (14.18,-1.17);
+\end{scope}
+\node[anchor=west,font=\sffamily\fontsize{8.5}{10}\selectfont\bfseries] at (-1.25,.82) {(a) Tiếp nhận và phân luồng nội dung};
+\node[module,text width=23mm] (input) at (0,0) {Comment\\tiếng Anh};
+\node[module,text width=24mm] (admit) at (3.18,0) {Xác thực\\Admission};
+\node[module,text width=24mm] (ml) at (6.36,0) {MiniLM\\TF-IDF fallback};
+\node[module,text width=24mm] (policy) at (9.54,0) {Thresholds\\Policy routing};
+\node[module,text width=24mm] (state) at (12.72,0) {Publish / Hold\\Pending / Review};
+\draw[stream] (input)--(admit);\draw[stream] (admit)--(ml);\draw[stream] (ml)--(policy);\draw[stream] (policy)--(state);
+\node[anchor=west,font=\sffamily\fontsize{8.5}{10}\selectfont\bfseries] at (-1.25,-1.48) {(b) Review bất đồng bộ và quyết định của moderator};
+\node[module,text width=23mm] (case) at (0,-2.3) {Case + context\\Report / Appeal};
+\node[module,text width=24mm] (job) at (3.18,-2.3) {Snapshot + Job\\Outbox / Lease};
+\node[module,text width=24mm] (llm) at (6.36,-2.3) {Safety boundary\\LLM provider};
+\node[module,text width=24mm] (validate) at (9.54,-2.3) {Quote / Policy\\Output validation};
+\node[module,text width=24mm] (human) at (12.72,-2.3) {Moderator\\Decision + Reason};
+\draw[deferred] (case)--(job);\draw[deferred] (job)--(llm);\draw[deferred] (llm)--(validate);\draw[stream] (validate)--(human);
+\node[anchor=west,font=\sffamily\fontsize{8}{9.5}\selectfont] at (-1.25,-3.61) {\textbf{PostgreSQL:} nội dung, predictions, cases, jobs, decisions và audit};
+\node[anchor=west,font=\sffamily\fontsize{8}{9.5}\selectfont] at (-1.25,-4.04) {\textbf{Redis:} queue, quota, cache và lease \hspace{5mm} \textbf{API:} quyền, policy và nhất quán trạng thái};
+\end{tikzpicture}

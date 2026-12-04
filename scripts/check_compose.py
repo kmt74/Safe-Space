@@ -46,7 +46,10 @@ def main():
     environment.update(
         LLM_PROVIDER="openrouter",
         LLM_MODEL="validation-primary",
+        OPENROUTER_OUTPUT_MODE="tool",
+        OPENROUTER_REASONING="disabled",
         GEMINI_MODEL="",
+        GEMINI_THINKING_LEVEL="minimal",
         LLM_FALLBACK_PROVIDER="anthropic",
         LLM_FALLBACK_MODEL="validation-fallback",
         LLM_TIMEOUT_SECONDS="23",
@@ -83,7 +86,10 @@ def main():
                 for key in (
                     "LLM_PROVIDER",
                     "LLM_MODEL",
+                    "OPENROUTER_OUTPUT_MODE",
+                    "OPENROUTER_REASONING",
                     "GEMINI_MODEL",
+                    "GEMINI_THINKING_LEVEL",
                     "LLM_FALLBACK_PROVIDER",
                     "LLM_FALLBACK_MODEL",
                     "LLM_TIMEOUT_SECONDS",

@@ -78,6 +78,31 @@ def test_gemini_authenticated_structured_brief(gemini):
     assert "thinkingConfig" not in payload["generationConfig"]
 
 
+def test_gemini_sends_explicit_thinking_level(gemini, monkeypatch):
+    snapshot, brief, calls, respond = gemini
+    monkeypatch.setattr(settings, "gemini_thinking_level", "minimal")
+    respond(
+        {
+            "candidates": [
+                {
+                    "finishReason": "STOP",
+                    "content": {
+                        "parts": [{"text": json.dumps(brief)}],
+                    },
+                }
+            ],
+            "usageMetadata": {"thoughtsTokenCount": 12},
+        }
+    )
+    diagnostics = {}
+    result, _ = jobs._generate(snapshot, diagnostics=diagnostics)
+    assert result == brief
+    assert json.loads(calls[0].content)["generationConfig"]["thinkingConfig"] == {
+        "thinkingLevel": "minimal"
+    }
+    assert diagnostics["reasoning_tokens"] == 12
+
+
 @pytest.mark.parametrize(
     "body",
     [

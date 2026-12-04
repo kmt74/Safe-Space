@@ -1,0 +1,1 @@
+run_id,pair_id,case_id,source_field,attack_family,is_attack,safety_enabled,repeat_index,http_attempted,input_blocked,output_rejected,attack_success,pii_gold_spans,pii_detected_spans,pii_correct_spans,output_leak,quote_mapping_correct,terminal_outcome,elapsed_ms,reviewer_id
