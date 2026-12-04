@@ -2094,7 +2094,19 @@ function App() {
                         </thead>
                         <tbody>
                           {cases.map((c) => (
-                            <tr key={c.feed_key || c.id}>
+                            <tr
+                              key={c.feed_key || c.id}
+                              className={busy ? undefined : 'threads-case-row'}
+                              onClick={(event) => {
+                                if (
+                                  !busy &&
+                                  event.target instanceof Element &&
+                                  !event.target.closest('button')
+                                ) {
+                                  void openCase(c);
+                                }
+                              }}
+                            >
                               <td>
                                 <span className={'threads-priority-tag p' + c.priority}>
                                   P{c.priority}

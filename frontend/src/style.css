@@ -1384,6 +1384,12 @@ select:focus-visible {
   top: 0;
   z-index: 2;
 }
+.threads-case-row {
+  cursor: pointer;
+}
+.threads-case-row:hover {
+  background: var(--bg-card);
+}
 .threads-queue-view > .threads-pagination {
   padding: 12px 4px;
 }
