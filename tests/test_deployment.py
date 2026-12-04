@@ -129,6 +129,34 @@ def test_invalid_provider_settings_do_not_partially_overwrite_env(tmp_path, monk
     assert target.read_bytes() == before
 
 
+@pytest.mark.parametrize(
+    "provider,model_field,key_field",
+    [
+        ("gemini", "gemini_model", "gemini_api_key"),
+        ("anthropic", "anthropic_model", "anthropic_api_key"),
+        ("openrouter", "llm_model", "openrouter_api_key"),
+        ("unsupported-provider", "gemini_model", "gemini_api_key"),
+    ],
+)
+@pytest.mark.parametrize("model", ["", "   "])
+def test_snapshot_allows_manual_review_but_launcher_rejects_missing_model(
+    provider, model_field, key_field, model
+):
+    from backend.brief_config import generation_config, validate_provider_settings
+
+    runtime = demo.Settings(
+        _env_file=None,
+        llm_provider=provider,
+        **{
+            model_field: model,
+            key_field: "fixture-only-key",
+        },
+    )
+    assert generation_config(runtime)["model"] == ""
+    with pytest.raises(ValueError, match="LLM_NOT_CONFIGURED"):
+        validate_provider_settings(runtime)
+
+
 def test_api_can_check_fallback_config_without_worker_credentials(monkeypatch):
     from backend.config import settings
     from backend.jobs import _llm_fallback_config

@@ -323,6 +323,8 @@ Mẫu đầy đủ ở [config/.env.example](config/.env.example). Đánh giá f
 
 Fallback LLM thử provider chính rồi provider dự phòng trong cùng attempt khi lỗi mạng/HTTP hoặc đầu ra không hợp lệ. Cả hai đều qua cùng lớp kiểm tra dữ liệu, schema, quote và policy. Hết attempt thì báo admin, moderator vẫn có thể xử lý thủ công. `scripts/check_ai.py` dùng provider đã chọn trong env, hỗ trợ cả OpenRouter; `--check-llm` có thể gọi thêm fallback và dùng quota của cả hai provider. Thiếu model/key hoặc fallback cấu hình dở dang được launcher báo trước khi ghi `.env.demo`; không tự chọn model thay thế hoặc dùng bản demo khi provider thật lỗi.
 
+Kiểm tra cấu hình ở launcher không chặn luồng moderator của API đang chạy: thiếu model vẫn cho mở ca và quyết định thủ công; worker đánh dấu brief `FAILED / LLM_NOT_CONFIGURED`. Sau khi sửa cấu hình, moderator yêu cầu tạo lại brief sẽ có job mới dùng lựa chọn hiện tại, giữ nguyên job lỗi trong lịch sử.
+
 ## Chống spam và hạn chế tài khoản
 
 Vào **Kiểm duyệt → Cảnh báo spam** để xem danh sách gọn các đợt đang chờ, đã xử lý và khiếu nại tài khoản. Bấm **Xem hồ sơ** để mở popup với ba tab **Bằng chứng · Quyết định · Lịch sử**. Nút **Nghi spam · Xem hồ sơ** ở bình luận trong hàng đợi hoặc chi tiết ca mở thẳng đúng cảnh báo, giữ nguyên ca đang xem khi đóng popup. Cảnh báo là nghi ngờ, không phải kết luận vi phạm.

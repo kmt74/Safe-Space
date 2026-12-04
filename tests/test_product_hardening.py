@@ -8,8 +8,10 @@ import sys
 import httpx
 import pytest
 from conftest import FakeML, comment, login
+from fastapi.testclient import TestClient
 
 from backend import jobs, services
+from backend.api import app
 from backend.config import settings
 from backend.db import Session, make_engine
 from backend.models import BriefJob, Comment, Notification, ReviewCase
@@ -299,17 +301,40 @@ def test_public_registration_can_be_disabled(client, monkeypatch):
     assert response.status_code == 403
 
 
-def test_unconfigured_llm_does_not_prevent_manual_review(client, monkeypatch):
+@pytest.mark.parametrize(
+    "provider,model_field,model",
+    [
+        (provider, model_field, model)
+        for provider, model_field in (
+            ("gemini", "gemini_model"),
+            ("anthropic", "anthropic_model"),
+            ("openrouter", "llm_model"),
+        )
+        for model in ("", "   ")
+    ]
+    + [("unsupported-provider", "gemini_model", "ignored-model")],
+)
+def test_unconfigured_llm_does_not_prevent_manual_review(monkeypatch, provider, model_field, model):
+    # Set configuration before startup, then exercise the entire human-review path.
+    monkeypatch.setattr(settings, "llm_provider", provider)
+    monkeypatch.setattr(settings, model_field, model)
+    monkeypatch.setattr(jobs, "_generate", lambda *a, **k: pytest.fail("No provider call expected"))
+    with TestClient(app) as client:
+        _unconfigured_manual_review(client)
+
+
+def _unconfigured_manual_review(client):
+    assert client.get("/api/health").status_code == 200
     login(client)
     c = comment(client)
-    monkeypatch.setattr(settings, "llm_provider", "gemini")
-    monkeypatch.setattr(settings, "gemini_model", "")
     login(client, "mod@test.local")
     opened = client.post(f"/api/cases/{c['case_id']}/open")
     assert opened.status_code == 200
     case = opened.json()
     jobs.process_job(case["brief"]["id"])
-    assert client.get(f"/api/cases/{case['id']}").json()["brief"]["error"] == "LLM_NOT_CONFIGURED"
+    brief = client.get(f"/api/cases/{case['id']}").json()["brief"]
+    assert brief["status"] == "FAILED"
+    assert brief["error"] == "LLM_NOT_CONFIGURED"
     assert (
         client.post(
             f"/api/cases/{case['id']}/decision",
@@ -321,6 +346,59 @@ def test_unconfigured_llm_does_not_prevent_manual_review(client, monkeypatch):
         ).status_code
         == 200
     )
+
+
+@pytest.mark.parametrize(
+    "provider,model_field,key_field",
+    [
+        ("gemini", "gemini_model", "gemini_api_key"),
+        ("anthropic", "anthropic_model", "anthropic_api_key"),
+        ("openrouter", "llm_model", "openrouter_api_key"),
+    ],
+)
+def test_retry_after_configuring_model_preserves_failure_and_uses_new_selection(
+    client, monkeypatch, provider, model_field, key_field
+):
+    monkeypatch.setattr(settings, "llm_provider", provider)
+    monkeypatch.setattr(settings, model_field, "")
+    login(client)
+    c = comment(client)
+    login(client, "mod@test.local")
+    opened = client.post(f"/api/cases/{c['case_id']}/open").json()
+    old_id = opened["brief"]["id"]
+    jobs.process_job(old_id)
+    assert client.get(f"/api/cases/{opened['id']}").json()["brief"]["error"] == "LLM_NOT_CONFIGURED"
+
+    monkeypatch.setattr(settings, model_field, "configured-model")
+    monkeypatch.setattr(settings, key_field, "fixture-only-key")
+    calls = []
+
+    def generate(snapshot):
+        calls.append(snapshot["metadata"]["generation"])
+        return {
+            "summary": "Cần xem xét nội dung.",
+            "observed_evidence": [{"quote": "idiot", "explanation": "Trích dẫn từ bình luận."}],
+            "ai_assessment": "Moderator cần đối chiếu policy.",
+            "matched_policy_clauses": [],
+            "suggested_action": "REQUEST_MORE_REVIEW",
+            "points_to_check": ["Kiểm tra ngữ cảnh."],
+        }, "configured-model"
+
+    monkeypatch.setattr(jobs, "_generate", generate)
+    retried = client.post(f"/api/cases/{opened['id']}/brief")
+    assert retried.status_code == 200
+    new_id = retried.json()["id"]
+    assert new_id != old_id
+    assert client.post(f"/api/cases/{opened['id']}/brief").json()["id"] == new_id
+    jobs.process_job(new_id)
+    with Session() as db:
+        old, new = db.get(BriefJob, old_id), db.get(BriefJob, new_id)
+        assert old.status == "FAILED" and old.error == "LLM_NOT_CONFIGURED"
+        assert old.snapshot["metadata"]["generation"]["model"] == ""
+        assert (
+            new.status == "READY" and new.provider == provider and new.model == "configured-model"
+        )
+    assert len(calls) == 1 and calls[0]["provider"] == provider
 
 
 def test_explicit_retry_upgrades_unsupported_prompt_without_rewriting_history(client):

@@ -98,7 +98,7 @@ def generate(snapshot):
     config = snapshot.get("metadata", {}).get("generation") or generation_config()
     if config.get("prompt_version") != PROMPT_VERSION:
         raise ValueError("PROMPT_VERSION_UNSUPPORTED")
-    if config["provider"] != "demo" and not config.get("model"):
+    if config["provider"] != "demo" and not (config.get("model") or "").strip():
         raise ValueError("LLM_NOT_CONFIGURED")
     if len(json.dumps(snapshot, ensure_ascii=False)) > settings.llm_max_input_chars:
         raise ResourceBusy(60)

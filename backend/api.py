@@ -696,7 +696,10 @@ def retry_brief(case_id: str, u=Depends(moderator), db=Depends(get_db)):
     )
     if previous and (
         not previous.snapshot.get("metadata", {}).get("generation")
-        or (previous.status == "FAILED" and previous.error == "PROMPT_VERSION_UNSUPPORTED")
+        or (
+            previous.status == "FAILED"
+            and previous.error in ("PROMPT_VERSION_UNSUPPORTED", "LLM_NOT_CONFIGURED")
+        )
     ):
         case.context_version = uid()  # Retain the old failure and request a new, versioned brief.
     job = make_job(db, case, retry=True)

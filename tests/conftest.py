@@ -195,8 +195,15 @@ class FakeML:
         )
 
 
+@pytest.fixture(scope="session")
+def seed_password_hashes():
+    # Seed data is identical across isolated DBs. Compute real, independently salted
+    # production hashes once; login verification and authentication tests stay real.
+    return tuple(password_hash("TestingPass42!") for _ in range(4))
+
+
 @pytest.fixture(autouse=True)
-def isolated(monkeypatch):
+def isolated(monkeypatch, seed_password_hashes):
     Base.metadata.drop_all(engine)
     Base.metadata.create_all(engine)
     limits.clear()
@@ -205,17 +212,14 @@ def isolated(monkeypatch):
     FakeML.error = False
     with Session() as db:
         db.add(Policy(name="Policy v1", clauses=CLAUSES))
-        for role, email in [
+        users = [
             ("author", "author@test.local"),
             ("author", "other@test.local"),
             ("moderator", "mod@test.local"),
             ("admin", "admin@test.local"),
-        ]:
-            db.add(
-                User(
-                    name=role, email=email, password_hash=password_hash("TestingPass42!"), role=role
-                )
-            )
+        ]
+        for (role, email), hashed_password in zip(users, seed_password_hashes, strict=True):
+            db.add(User(name=role, email=email, password_hash=hashed_password, role=role))
         db.commit()
     monkeypatch.setattr(services.httpx, "Client", FakeML)
     yield

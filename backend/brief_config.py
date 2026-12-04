@@ -22,6 +22,7 @@ SYSTEM_INSTRUCTION = (
 
 
 def generation_config(runtime=None):
+    """Snapshot the selection; missing LLM settings must not block human review."""
     runtime = runtime or settings
     provider = runtime.llm_provider
     model = {
@@ -29,10 +30,8 @@ def generation_config(runtime=None):
         "gemini": runtime.gemini_model,
         "anthropic": runtime.anthropic_model,
         "openrouter": runtime.llm_model,
-    }.get(provider)
-    if model is None or not model.strip():
-        raise ValueError("LLM_NOT_CONFIGURED")
-    return {"provider": provider, "model": model, "prompt_version": PROMPT_VERSION}
+    }.get(provider, "")
+    return {"provider": provider, "model": model.strip(), "prompt_version": PROMPT_VERSION}
 
 
 def validate_provider_settings(runtime):
@@ -43,6 +42,8 @@ def validate_provider_settings(runtime):
         "anthropic": runtime.anthropic_api_key,
         "openrouter": runtime.openrouter_api_key,
     }
+    if primary["provider"] not in ("demo", *keys) or not primary["model"]:
+        raise ValueError("LLM_NOT_CONFIGURED")
     if primary["provider"] != "demo" and not keys[primary["provider"]].strip():
         raise ValueError(f"Configure the API key for LLM_PROVIDER={primary['provider']}.")
     provider, model = runtime.llm_fallback_provider, runtime.llm_fallback_model

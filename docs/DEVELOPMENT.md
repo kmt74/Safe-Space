@@ -43,6 +43,8 @@ npm.cmd --prefix frontend run build
 
 CI trong `.github/workflows/ci.yml` chạy lint/format, unit tests, PostgreSQL role tests trên DB tạm, build frontend, browser mock, account E2E với API/DB local thật, và build/smoke image. CI không tự deploy. Integration/race/fault PostgreSQL, domain/HTTPS, restore/reboot và chất lượng nghiệp vụ vẫn cần chạy trên môi trường nghiệm thu riêng; các test skip không được tính là PASS.
 
+Fixture người dùng tính bốn password hash PBKDF2 thật với salt riêng một lần cho mỗi pytest session, rồi dùng lại khi dựng lại DB cô lập cho từng test. Login vẫn chạy hàm kiểm tra mật khẩu thật; test đăng ký, nâng cấp hash cũ và xác thực không giảm số vòng PBKDF2. Cách này tránh tính lại cùng dữ liệu seed cho hàng trăm test.
+
 ## Báo cáo và dữ liệu sinh ra
 
 Báo cáo đã bàn giao được giữ nguyên nội dung trong `docs/reports/`. `logs/`, `backups/`, `.cache/`, DB local và output Playwright là dữ liệu sinh ra, không commit. Baseline hiện có trong `artifacts/current` là artifact được bàn giao; không xóa hoặc thay bundle trong một lượt dọn source.
