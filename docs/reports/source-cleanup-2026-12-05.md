@@ -44,4 +44,8 @@ Chromium ban đầu thiếu revision tương ứng dependency đang cài nên br
 
 Không gọi provider LLM thật, không huấn luyện/đổi model, không chạy quality benchmark/human study, không deploy HTTPS/domain và không thực hiện restore production/off-site trên dữ liệu người dùng. Các gate này vẫn cần nghiệm thu theo [PLAN](../PLAN.md) và [DB checklist](../DB_RELEASE_CHECKLIST.md).
 
-Thay đổi workflow CI mới đã kiểm cú pháp và chạy các lệnh tương ứng local; chưa có run GitHub Actions cho working tree chưa push. Environment riêng tư, DB người dùng, bundle baseline, dependencies lock và migration history được giữ nguyên.
+Tại thời điểm lập bảng local, workflow CI mới đã kiểm cú pháp và chạy các lệnh tương ứng local, chưa push. Environment riêng tư, DB người dùng, bundle baseline, dependencies lock và migration history được giữ nguyên.
+
+## Theo dõi CI sau khi push
+
+Lượt CI đầu của [PR #15](https://github.com/kmt74/Safe-Space/pull/15) đạt checks, images và PostgreSQL races nhưng phát hiện hai giả định thời gian trong SQLite fault/recovery: suite chạy nhanh chạm budget LLM 10 calls/phút dùng chung, và timeout 40 giây ngắn hơn effective lease 45 giây. Test Compose dùng budget riêng cho mock provider; ca worker recovery lấy timeout từ effective lease cộng khoảng chờ dispatch/startup. Không thay giới hạn production hoặc bỏ assertion phục hồi. Trạng thái nghiệm thu cuối được ghi nhận trên PR và các workflow run tương ứng.

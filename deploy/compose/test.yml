@@ -23,6 +23,9 @@ x-test-app: &test-app
     GEMINI_API_BASE_URL: http://llm-mock:9000/v1beta/models
     LLM_TEST_CONTROL_TOKEN: integration-test-control-token
     LLM_TIMEOUT_SECONDS: "5"
+    # Fault/recovery tests share a mock provider; do not exhaust production budgets.
+    LLM_CALLS_PER_MINUTE: "1000"
+    LLM_CALLS_PER_DAY: "100000"
     JOB_LEASE_SECONDS: "8"
     ALLOWED_ORIGINS: http://localhost:18000,http://127.0.0.1:18000
     COOKIE_SECURE: "false"

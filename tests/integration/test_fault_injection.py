@@ -180,6 +180,15 @@ def test_worker_lost_after_claim_is_recovered_by_lease_and_dispatcher():
     author, marker = make_author()
     moderator = make_moderator()
     try:
+        # The effective lease includes worker time limits, even when the configured
+        # JOB_LEASE_SECONDS is smaller. Allow dispatch and startup after expiry.
+        recovery_timeout = float(
+            run_in_api_container(
+                "from backend.config import settings; "
+                "print(settings.brief_time_limits()['lease'] "
+                "+ 2 * settings.dispatcher_interval_seconds + 20)"
+            )
+        )
         submitted = _json(submit_comment(author, marker)[0], 201)
         assert submitted["status"] == "HELD"
         set_fault(LLM_CONTROL_URL, "hold")
@@ -208,7 +217,7 @@ def test_worker_lost_after_claim_is_recovered_by_lease_and_dispatcher():
             case["id"],
             lambda brief: brief["status"] == "READY",
             "worker recovery after death while holding a job lease",
-            timeout=40,
+            timeout=recovery_timeout,
         )
         assert recovered["attempts"] >= 2
         assert recovered["result"]["observed_evidence"][0]["quote"] == submitted["text"]
