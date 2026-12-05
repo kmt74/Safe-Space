@@ -28,14 +28,8 @@ from typing import Any, Dict, List, Optional, Set, Tuple
 
 import pandas as pd
 
-LABELS: List[str] = [
-    "toxic",
-    "severe_toxic",
-    "obscene",
-    "threat",
-    "insult",
-    "identity_hate",
-]
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from backend.labels import LABELS  # noqa: E402
 
 
 def sha256_file(path: Path) -> str:

@@ -6,6 +6,7 @@ import os
 import sqlite3
 import subprocess
 import sys
+import zipfile
 from pathlib import Path
 
 import pytest
@@ -78,3 +79,47 @@ def test_release_prepare_keeps_source_immutable_and_rejects_overwrite(tmp_path):
         for path in source.iterdir()
         if path.is_file()
     }
+
+
+def test_source_package_excludes_local_data_even_without_gitignore(tmp_path, monkeypatch):
+    from scripts import package_source
+
+    repository = tmp_path / "repository"
+    repository.mkdir()
+    subprocess.run(["git", "init", "--quiet", str(repository)], check=True)
+    allowed = [
+        "README.md",
+        "backend/app.py",
+        "config/.env.example",
+        "docs/report/data/evidence.json",
+        "deploy/ops/ops.env.example",
+    ]
+    private = [
+        ".env",
+        ".env.demo",
+        ".local-pids.json",
+        ".aws/credentials",
+        "frontend/.vercel/project.json",
+        "output/responses.json",
+        "outputs/report.html",
+        "tmp/screenshot.png",
+        "data/database.db",
+        "logs/admin.txt",
+        "backups/snapshot.dump",
+        "frontend/node_modules/module/index.js",
+        "frontend/dist/index.html",
+        "config/service.key",
+        "deploy/ops/ops.env",
+    ]
+    for name in allowed + private:
+        path = repository / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("fixture")
+    # Exclusions must also hold for accidentally tracked local files.
+    subprocess.run(["git", "-C", str(repository), "add", ".env", "output"], check=True)
+    output = tmp_path / "source.zip"
+    monkeypatch.setattr(package_source, "root", repository)
+    monkeypatch.setattr(sys, "argv", ["package_source.py", "--output", str(output)])
+    package_source.main()
+    with zipfile.ZipFile(output) as archive:
+        assert sorted(archive.namelist()) == sorted("safespace/" + name for name in allowed)

@@ -20,10 +20,9 @@ from sklearn.metrics import f1_score, precision_recall_fscore_support
 from sklearn.multiclass import OneVsRestClassifier
 from sklearn.pipeline import FeatureUnion, Pipeline
 
+from backend.labels import LABELS
 from backend.ml_modes import normalize_ml_mode
 from backend.releases import seal
-
-LABELS = ["toxic", "severe_toxic", "obscene", "threat", "insult", "identity_hate"]
 
 
 def load(path):

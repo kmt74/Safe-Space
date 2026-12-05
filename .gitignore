@@ -1,5 +1,6 @@
 .env
 .env.*
+*.env
 !.env.example
 *.pem
 *.key
@@ -25,3 +26,6 @@ test-results/
 
 model_zips/
 *.zip
+output/
+outputs/
+tmp/

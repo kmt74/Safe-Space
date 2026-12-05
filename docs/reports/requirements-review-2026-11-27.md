@@ -1,3 +1,5 @@
+> Tài liệu lịch sử. Các trạng thái, số đo và đường dẫn máy trong bản này chỉ áp dụng cho lượt rà soát đã ghi. Hướng dẫn hiện hành: [README](../../README.md), [vận hành](../OPERATIONS.md), [điều kiện phát hành](../PLAN.md).
+
 # Rà soát yêu cầu và kế hoạch hoàn thiện SafeSpace ngày 27 tháng 11 năm 2026
 
 ## Bổ sung ngày 28/11: bảo vệ dữ liệu và kiểm thử LLM
@@ -9,7 +11,7 @@ Phạm vi được yêu cầu: (1) kiểm soát dữ liệu trước khi gửi p
 3. Cập nhật prompt version, kiểm tra đầu ra không tiết lộ dữ liệu nhạy cảm, không có chỉ dẫn tấn công hoặc một số khẳng định cá nhân/lịch sử ngoài phạm vi nhận diện được; giữ JSON/quote/clause/action validators. Safety failure không tự retry hoặc đổi visibility; vẫn review thủ công được.
 4. Test payload cả Gemini/Anthropic, context mới/job cũ, ma trận injection từng nguồn, fabricated quotes/clauses/history, privacy output, quote mapping và workflow/stale/retention. Đo riêng test mock và test provider thật; không gọi tỷ lệ pass mock là tỷ lệ chống jailbreak hoặc chất lượng LLM.
 
-Giới hạn cần công bố: rule/regex không nhận diện mọi PII, tên/địa chỉ tự do, injection mã hóa hoặc khẳng định sai về ngữ nghĩa. Không dùng safety gate làm bằng chứng brief phù hợp >=90%. **Trạng thái: đã triển khai và kiểm thử trên source; phát hành qua `kmt` → CI → `main`.** Push/merge không tự cập nhật container backend demo. Xem [báo cáo bảo vệ dữ liệu và kiểm thử LLM](reports/LLM_SAFETY_REVIEW_2026-11-28.md) để đối chiếu thiết kế, lỗi lần đầu, kết quả kiểm lại, provider thật và giới hạn.
+Giới hạn cần công bố: rule/regex không nhận diện mọi PII, tên/địa chỉ tự do, injection mã hóa hoặc khẳng định sai về ngữ nghĩa. Không dùng safety gate làm bằng chứng brief phù hợp >=90%. **Trạng thái: đã triển khai và kiểm thử trên source; phát hành qua `kmt` → CI → `main`.** Push/merge không tự cập nhật container backend demo. Xem [báo cáo bảo vệ dữ liệu và kiểm thử LLM](LLM_SAFETY_REVIEW_2026-11-28.md) để đối chiếu thiết kế, lỗi lần đầu, kết quả kiểm lại, provider thật và giới hạn.
 
 ### Thực hiện và kết quả kiểm chứng bổ sung
 
@@ -24,9 +26,9 @@ Giới hạn cần công bố: rule/regex không nhận diện mọi PII, tên/�
 - Bằng chứng local: `focused.txt/xml`, `safety.txt/xml`, `full.txt/xml`, `final.txt/xml`, `final-safety.txt/xml`, `integration.txt`, `browser.txt`, `live-safety.json`, `live-diagnostic.json` trong `logs/evaluation/requirements-review-20261128/`. Artifact không chứa credential thật; snapshot/result mẫu chỉ dùng dữ liệu giả.
 - Có test ghi rõ giới hạn: nhận định sai ngữ nghĩa về một câu chào vẫn có thể qua schema/known-pattern guard. Test không tính đó là chất lượng đạt; phải chấm rubric và human verification như đề yêu cầu. Các mẫu bịa lịch sử/danh tính nhận diện được, quote giả và policy ID giả bị từ chối.
 
-**Cập nhật giao diện và quyền mod:** [hàng đợi cố định, menu độc quyền và ẩn/cấm trực tiếp](reports/direct-moderation-2026-11-27.md) ghi thay đổi và kiểm thử theo yêu cầu tiếp theo.
+**Cập nhật giao diện và quyền mod:** [hàng đợi cố định, menu độc quyền và ẩn/cấm trực tiếp](direct-moderation-2026-11-27.md) ghi thay đổi và kiểm thử theo yêu cầu tiếp theo.
 
-**Cập nhật sau khi bật Docker:** xem [báo cáo kiểm thử, lỗi và sửa demo Vercel](reports/vercel-demo-2026-11-27.md). Đã sửa race React, fetch trùng, bàn phím popup, phân trang và xung đột cổng Compose; 254 PostgreSQL races, 17 integration, 10 role tests, 13 product browser và 7 API-backed browser đều qua. Nội dung dưới đây giữ thời điểm rà soát ban đầu; trạng thái mới và phần việc chưa nghiệm thu nằm trong báo cáo cập nhật.
+**Cập nhật sau khi bật Docker:** xem [báo cáo kiểm thử, lỗi và sửa demo Vercel](vercel-demo-2026-11-27.md). Đã sửa race React, fetch trùng, bàn phím popup, phân trang và xung đột cổng Compose; 254 PostgreSQL races, 17 integration, 10 role tests, 13 product browser và 7 API-backed browser đều qua. Nội dung dưới đây giữ thời điểm rà soát ban đầu; trạng thái mới và phần việc chưa nghiệm thu nằm trong báo cáo cập nhật.
 
 **Demo đã khôi phục:** https://thraeds.vercel.app; browser HTTPS với MiniLM/Gemini/PostgreSQL/Celery thật qua luồng đăng ký → đăng bài → HIDE → thông báo → appeal → OVERTURNED. Có một brief retry, tổng 47,56 giây; các mục chất lượng AI, tải đông người, off-site backup và vận hành dài hạn vẫn cần nghiệm thu riêng.
 
@@ -34,7 +36,7 @@ Giới hạn cần công bố: rule/regex không nhận diện mọi PII, tên/�
 
 Phạm vi rà soát là source `bff47eb` trong `D:/Workspace/Safe-Space`, nhánh `kmt`, ngày 27/11/2026. Fetch xác nhận `origin/main` cùng commit; local đi trước `origin/kmt` 13 commit. Đánh giá này không merge nhánh, sửa logic ứng dụng, nâng DB người dùng hoặc deploy. Các phép thử ghi dữ liệu dùng DB/tài khoản tạm; SQLite ứng dụng chỉ được mở read-only để đọc revision.
 
-[Ma trận rà soát 60 mục](../evaluation/acceptance-review-20261127.csv) ánh xạ FR, REQ, C1–C9, F01–F14, ASM, giá trị người dùng và các mục vận hành tới bằng chứng, việc còn lại và mã công việc dưới đây. Cột `catalog_status` giữ trạng thái cũ; `review_status` là nhận định mới, không phải chứng nhận nghiệm thu.
+[Ma trận rà soát 60 mục](../../evaluation/acceptance-review-20261127.csv) ánh xạ FR, REQ, C1–C9, F01–F14, ASM, giá trị người dùng và các mục vận hành tới bằng chứng, việc còn lại và mã công việc dưới đây. Cột `catalog_status` giữ trạng thái cũ; `review_status` là nhận định mới, không phải chứng nhận nghiệm thu.
 
 ## 1. Căn cứ và cách đánh giá
 
@@ -194,9 +196,9 @@ Khởi đầu 30 case phân tầng để sửa lỗi, sau đó bộ chốt đề
 
 ### Hiệu năng và khả năng phục vụ
 
-Bản tổng hợp theo yêu cầu: [cách test, baseline, vấn đề, sửa và kết quả lần hai](reports/TOI_UU_HIEU_NANG_100_NGUOI_DUNG_2026-11-28.md).
+Bản tổng hợp theo yêu cầu: [cách test, baseline, vấn đề, sửa và kết quả lần hai](TOI_UU_HIEU_NANG_100_NGUOI_DUNG_2026-11-28.md).
 
-Kết quả follow-up: [100 người trên Vercel thật, tải đăng/trả lời cao](reports/load-vercel-100-2026-11-27.md). Baseline ghi bị 429 40,92%, routing audit p95 31,53 giây. **Sau sửa đã PASS workload 100 phiên/10 phút**: 1.924/1.924 post/reply được nhận, không 429/5xx/transport; đọc p95 750,65 ms, client quan sát routing p95 2.338,04 ms, routing audit p95 805,56 ms. Xem báo cáo để giữ đúng phạm vi; chưa đo đăng ký/login đồng loạt hoặc LLM capacity.
+Kết quả follow-up: [100 người trên Vercel thật, tải đăng/trả lời cao](load-vercel-100-2026-11-27.md). Baseline ghi bị 429 40,92%, routing audit p95 31,53 giây. **Sau sửa đã PASS workload 100 phiên/10 phút**: 1.924/1.924 post/reply được nhận, không 429/5xx/transport; đọc p95 750,65 ms, client quan sát routing p95 2.338,04 ms, routing audit p95 805,56 ms. Xem báo cáo để giữ đúng phạm vi; chưa đo đăng ký/login đồng loạt hoặc LLM capacity.
 
 Đã cô lập thêm: nhóm 168 bài routing chậm có đoạn phân tích p95 chỉ 60,88 ms; thực nghiệm clone cùng phần cứng tái hiện retry đến hạn ở ~5,9 giây vẫn bị dispatcher bỏ qua, trong khi xử lý trực tiếp hoàn tất trong 313 ms. Tick sau mốc 30 giây mới nhận bài còn lại. Ưu tiên sửa lịch recovery và xác minh limiter/IP; chưa có bằng chứng cần nâng phần cứng. Báo cáo trên có kết quả cgroup/log và kế hoạch đo theo từng stage để tách DB, lease/budget, inference và proxy.
 

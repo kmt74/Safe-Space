@@ -4,6 +4,7 @@
 !.env.example
 **/.env
 **/.env.*
+**/*.env
 **/.vercel
 frontend/node_modules
 frontend/dist
@@ -22,4 +23,7 @@ work
 docs
 evaluation
 training
+output
+outputs
+tmp
 **/__pycache__

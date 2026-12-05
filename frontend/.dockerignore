@@ -5,4 +5,5 @@ playwright-report
 e2e
 .env
 .env.*
+*.env
 .vercel

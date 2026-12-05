@@ -2,9 +2,9 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
 
+from .labels import LABELS as LABELS
 from .ml_modes import MLMode, normalize_ml_mode
 
-LABELS = ["toxic", "severe_toxic", "obscene", "threat", "insult", "identity_hate"]
 Nonblank = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
 
 

@@ -12,19 +12,14 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import sys
 from pathlib import Path
-from typing import Any, Dict, List, Set
+from typing import Any, Dict, Set
 
 import pandas as pd
 
-LABELS: List[str] = [
-    "toxic",
-    "severe_toxic",
-    "obscene",
-    "threat",
-    "insult",
-    "identity_hate",
-]
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from backend.labels import LABELS  # noqa: E402
 
 
 def normalize_text(series: pd.Series) -> pd.Series:

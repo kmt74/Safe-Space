@@ -40,7 +40,10 @@ FALLBACK_RUN_TIMESTAMP = None
 
 
 def _fallback_results_path():
-    return Path(__file__).resolve().parents[1] / "evaluation" / "fallback_results.csv"
+    root = Path(__file__).resolve().parents[1]
+    return Path(
+        os.environ.get("FALLBACK_RESULTS_PATH", root / ".cache/pytest/fallback_results.csv")
+    )
 
 
 def _mark_prior_fallback_rows_not_latest():

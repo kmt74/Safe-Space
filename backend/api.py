@@ -110,10 +110,12 @@ async def lifespan(app):
     primary_circuit.reset()
     verify_runtime(release_config)  # Warm both paths; bundles are pinned until restart.
     from .brief_config import generation_config
-    from .jobs import _llm_fallback_config
+    from .llm_config import fallback_selection
 
     generation = generation_config()
-    if generation["provider"] != "demo" and not _llm_fallback_config(generation, require_key=False):
+    if generation["provider"] != "demo" and not fallback_selection(
+        settings, generation, require_key=False
+    ):
         alert_fallback_not_configured()
     yield
 
