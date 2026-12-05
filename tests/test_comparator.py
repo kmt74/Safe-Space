@@ -2,9 +2,14 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
+import sys
+
 import numpy as np
 import pandas as pd
 import pytest
+from sklearn.metrics import precision_recall_fscore_support
 
 from backend.schemas import LABELS
 from scripts.compare_models import (
@@ -12,6 +17,7 @@ from scripts.compare_models import (
     compute_slice_metrics,
     define_slices,
     generate_markdown_report,
+    load_paired_evaluations,
 )
 
 
@@ -90,6 +96,7 @@ def test_compute_slice_metrics_empty(sample_predictions):
     mask = pd.Series([False] * len(sample_predictions))
     metrics = compute_slice_metrics(sample_predictions, mask)
     assert metrics["count"] == 0
+    assert metrics["non_toxic_count"] == 0
     assert metrics["any_toxic_recall"] == 0.0
 
 
@@ -216,4 +223,115 @@ def test_generate_markdown_report():
     assert "# SafeSpace ML Model Comparison & Evaluation Report — ML-04" in report
     assert "Executive Summary & Acceptance Verification" in report
     assert "Slice Analysis" in report
-    assert "Hand-off Recommendations for Person 1" in report
+    assert "Release Verification and Hand-off" in report
+    assert "85.00%" in report
+    assert "84.28%" not in report
+    assert "Seal Verified" not in report
+    assert "MODEL_BUNDLE_PATH" not in report
+
+
+@pytest.fixture
+def paired_outputs(tmp_path, sample_predictions):
+    test_csv = tmp_path / "test.csv"
+    test = sample_predictions[["comment_text", *[f"true_{label}" for label in LABELS]]].rename(
+        columns={f"true_{label}": label for label in LABELS}
+    )
+    test.to_csv(test_csv, index=False)
+    metrics = compute_slice_metrics(
+        sample_predictions, pd.Series(True, index=sample_predictions.index)
+    )
+    truth = sample_predictions[[f"true_{label}" for label in LABELS]].to_numpy()
+    predictions = sample_predictions[[f"pred_{label}" for label in LABELS]].to_numpy()
+    precision, recall, f1, _ = precision_recall_fscore_support(
+        truth, predictions, average=None, zero_division=0
+    )
+    metrics["per_label"] = {
+        label: {
+            "precision": float(precision[i]),
+            "recall": float(recall[i]),
+            "f1": float(f1[i]),
+            "false_negatives": int(((truth[:, i] == 1) & (predictions[:, i] == 0)).sum()),
+            "support": int(truth[:, i].sum()),
+        }
+        for i, label in enumerate(LABELS)
+    }
+    directories = [tmp_path / "baseline", tmp_path / "candidate"]
+    for directory in directories:
+        directory.mkdir()
+        sample_predictions.to_csv(directory / "predictions.csv", index=False)
+        (directory / "ml_metrics.json").write_text(
+            json.dumps(
+                {
+                    "provenance": {
+                        "test_sha256": hashlib.sha256(test_csv.read_bytes()).hexdigest()
+                    },
+                    "metrics": metrics,
+                }
+            )
+        )
+    return (*directories, test_csv)
+
+
+@pytest.mark.parametrize(
+    "mismatch", ["missing", "hash", "rows", "text", "labels", "flags", "metrics"]
+)
+def test_comparison_rejects_incomplete_or_unpaired_evidence(paired_outputs, mismatch):
+    baseline, candidate, test_csv = paired_outputs
+    metrics_path, predictions_path = candidate / "ml_metrics.json", candidate / "predictions.csv"
+    metrics = json.loads(metrics_path.read_text())
+    predictions = pd.read_csv(predictions_path)
+    if mismatch == "missing":
+        predictions_path.unlink()
+        # A manifest alone must never be treated as another model's predictions.
+        (candidate / "manifest.json").write_text(json.dumps(metrics))
+    elif mismatch == "hash":
+        metrics["provenance"]["test_sha256"] = "different-split"
+    elif mismatch == "rows":
+        predictions = predictions.iloc[::-1]
+    elif mismatch == "text":
+        predictions.loc[0, "comment_text"] = "Different sample"
+    elif mismatch == "labels":
+        predictions.loc[0, "true_toxic"] = 1 - predictions.loc[0, "true_toxic"]
+    elif mismatch == "flags":
+        predictions.loc[0, "flagged"] = 1 - predictions.loc[0, "flagged"]
+    else:
+        metrics["metrics"]["human_review_rate"] = -1
+    metrics_path.write_text(json.dumps(metrics))
+    if mismatch != "missing":
+        predictions.to_csv(predictions_path, index=False)
+    with pytest.raises((ValueError, FileNotFoundError)):
+        load_paired_evaluations(baseline, candidate, test_csv)
+
+
+def test_comparison_cli_generates_observed_report_and_preserves_existing_output(
+    paired_outputs, tmp_path, monkeypatch
+):
+    from scripts import compare_models
+
+    baseline, candidate, test_csv = paired_outputs
+    report, summary = tmp_path / "report.md", tmp_path / "summary.json"
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "compare_models.py",
+            "--baseline-dir",
+            str(baseline),
+            "--candidate-dir",
+            str(candidate),
+            "--test-csv",
+            str(test_csv),
+            "--output-report",
+            str(report),
+            "--output-json",
+            str(summary),
+        ],
+    )
+    compare_models.main()
+    result = json.loads(summary.read_text())
+    assert result["baseline"] == result["distilbert"]
+    assert "not a fresh seal verification" in report.read_text(encoding="utf-8")
+    original = report.read_bytes()
+    with pytest.raises(SystemExit):
+        compare_models.main()
+    assert report.read_bytes() == original

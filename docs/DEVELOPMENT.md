@@ -39,16 +39,18 @@ docker build -t safespace-web:check frontend
 npm.cmd --prefix frontend run build
 ```
 
-`check_compose.py` dùng cấu hình giả, không đọc `.env`/credential thật, không gọi Docker daemon hay khởi động container. Nó kiểm tra 8 topology, đường dẫn build/mount, cổng private của production và origin demo/Vercel chỉ bind loopback.
+`check_compose.py` dùng cấu hình giả, không đọc `.env`/credential thật, không gọi Docker daemon hay khởi động container. Nó kiểm tra các topology, đường dẫn build/mount, cổng private của production và origin demo/Vercel chỉ bind loopback. `check_docs.py` kiểm local links trong tài liệu hiện hành; không truy cập mạng.
 
-CI trong `.github/workflows/ci.yml` chạy lint/format, unit tests, PostgreSQL role tests trên DB tạm, build frontend, browser mock, account E2E với API/DB local thật, và build/smoke image. CI không tự deploy. Integration/race/fault PostgreSQL, domain/HTTPS, restore/reboot và chất lượng nghiệp vụ vẫn cần chạy trên môi trường nghiệm thu riêng; các test skip không được tính là PASS.
+CI trong `.github/workflows/ci.yml` chạy lint/format/doc links, unit tests, PostgreSQL role tests trên DB tạm, build frontend, browser mock, account E2E với API/DB local thật, integration/race qua `scripts/test_stack.py` và build/smoke image. CI không tự deploy. Domain/HTTPS, restore/reboot trên host đích, provider thật và chất lượng nghiệp vụ vẫn cần nghiệm thu riêng; các test skip không được tính là PASS. Xem [TESTING](TESTING.md) để chạy đúng tầng kiểm thử.
 
 Fixture người dùng tính bốn password hash PBKDF2 thật với salt riêng một lần cho mỗi pytest session, rồi dùng lại khi dựng lại DB cô lập cho từng test. Login vẫn chạy hàm kiểm tra mật khẩu thật; test đăng ký, nâng cấp hash cũ và xác thực không giảm số vòng PBKDF2. Cách này tránh tính lại cùng dữ liệu seed cho hàng trăm test.
 
 ## Báo cáo và dữ liệu sinh ra
 
-Báo cáo đã bàn giao được giữ nguyên nội dung trong `docs/reports/`. `logs/`, `backups/`, `.cache/`, DB local và output Playwright là dữ liệu sinh ra, không commit. Baseline hiện có trong `artifacts/current` là artifact được bàn giao; không xóa hoặc thay bundle trong một lượt dọn source.
+Báo cáo đã bàn giao và các kế hoạch theo host/ngày được lưu trong [docs/reports/](reports/README.md), tách khỏi hướng dẫn hiện hành. `logs/`, `backups/`, `.cache/`, `output/`, `outputs/`, `tmp/`, DB local và output Playwright không commit hoặc đóng gói source. Baseline hiện có trong `artifacts/current` là artifact được bàn giao; không xóa hoặc thay bundle trong một lượt dọn source.
 
-Các script sinh bằng chứng một lần cho schema 003 đã được bỏ khỏi `scripts/`; báo cáo cũ vẫn được giữ. Dùng regression migration/account, integrity và release/backup trong `tests/` thay cho script ghi đè các đường dẫn test cố định. Nghiệm thu downgrade/full rollback trên topology production vẫn là một gate riêng, không suy ra từ các test này.
+Probe rollback cố định schema 003 đã được bỏ khỏi `scripts/`; báo cáo cũ vẫn được giữ. Dùng regression migration/account, integrity và release/backup trong `tests/`; diễn tập rollback release đích theo [OPERATIONS](OPERATIONS.md). Nghiệm thu downgrade/full rollback trên topology production vẫn là gate riêng, không suy ra từ các test này.
+
+`scripts/package_source.py` mặc định ghi ZIP mới trong `output/`, loại secret/dữ liệu máy kể cả khi vô tình đã được Git theo dõi. Dùng `--model` khi cần kèm bundle đã verify; không gửi raw output hoặc DB người dùng trong source package.
 
 Release cần gắn source revision, image/model version, schema và môi trường; backup trước migration, giữ bản cũ tương thích và diễn tập restore/rollback theo [kế hoạch](PLAN.md). Các cấu hình hiện có chưa phải bằng chứng ứng dụng đã sẵn sàng phục vụ public.

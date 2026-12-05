@@ -25,7 +25,7 @@ export function useDialog(
       event.stopPropagation();
       const controls = Array.from(
         panel.current?.querySelectorAll<HTMLElement>(
-          'button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), a[href], [tabindex="0"]',
+          'button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), summary, a[href], [tabindex="0"]',
         ) ?? [],
       ).filter((element) => element.tabIndex >= 0 && element.getClientRects().length);
       const first = controls[0];

@@ -14,14 +14,12 @@ from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import f1_score, precision_recall_fscore_support
 from sklearn.multiclass import OneVsRestClassifier
 
-sys.path.insert(0, ".")
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from backend.labels import LABELS
 from backend.releases import fingerprint, seal
 
-LABELS = ["toxic", "severe_toxic", "obscene", "threat", "insult", "identity_hate"]
 BUNDLE_DIR = Path("artifacts/fasttext-v1")
 OUTPUT_DIR = Path("logs/evaluation/fasttext-test")
-BUNDLE_DIR.mkdir(parents=True, exist_ok=True)
-OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
 
 
 def tokenize(text: str) -> list[str]:
@@ -95,6 +93,8 @@ def calc_metrics(y, p, t):
 
 
 def main():
+    BUNDLE_DIR.mkdir(parents=True, exist_ok=True)
+    OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
     print("=== TRAINING FASTTEXT (FACEBOOK AI) ===")
     train_df = pd.read_csv("data/clean/train.csv")
     val_df = pd.read_csv("data/clean/validation.csv")

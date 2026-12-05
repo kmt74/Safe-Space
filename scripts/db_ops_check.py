@@ -17,6 +17,18 @@ from datetime import UTC, datetime
 from http.cookiejar import CookieJar
 from pathlib import Path
 
+from alembic.script import ScriptDirectory
+
+
+def source_revision() -> str:
+    """Read the source migration head without connecting to an application database."""
+    revision = ScriptDirectory(
+        str(Path(__file__).resolve().parents[1] / "migrations")
+    ).get_current_head()
+    if revision is None:
+        raise ValueError("No migration head found in this source checkout")
+    return revision
+
 
 def get_json(url: str) -> dict:
     request = urllib.request.Request(url, headers={"Accept": "application/json"})
@@ -93,7 +105,11 @@ def main() -> int:
         help="Optional sanitized JSON exported from authenticated /api/ops",
     )
     parser.add_argument("--max-oldest-job-seconds", type=int, default=900)
-    parser.add_argument("--expected-revision", default="010")
+    parser.add_argument(
+        "--expected-revision",
+        default=None,
+        help="Expected schema revision; defaults to source head",
+    )
     parser.add_argument("--max-db-size-gb", type=float)
     parser.add_argument("--max-active-connections", type=int)
     parser.add_argument("--admin-email-env", default="DB_MONITOR_ADMIN_EMAIL")
@@ -101,6 +117,8 @@ def main() -> int:
     parser.add_argument("--require-ops", action="store_true")
     parser.add_argument("--alert-webhook-env", default="DB_ALERT_WEBHOOK")
     args = parser.parse_args()
+    if args.expected_revision is None:
+        args.expected_revision = source_revision()
     if args.max_backup_age_hours <= 0 or args.max_oldest_job_seconds < 0:
         parser.error("Monitoring age and job thresholds must be positive")
     if args.max_db_size_gb is not None and args.max_db_size_gb <= 0:

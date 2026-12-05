@@ -2,8 +2,7 @@ import { useState } from 'react';
 import { ArrowUpRight } from 'lucide-react';
 import { BrandMark } from './brand';
 
-type Item = Record<string, any>;
-type Call = (path: string, method?: string, body?: unknown) => Promise<any>;
+import type { ApiCall as Call, Item } from './api';
 export function AuthScreen({
   call,
   health,

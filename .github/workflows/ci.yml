@@ -34,6 +34,7 @@ jobs:
       - run: python -m ruff check
       - run: python -m ruff format --check
       - run: npm --prefix frontend run format:check
+      - run: python scripts/check_docs.py
       - run: python scripts/check_compose.py
       - run: python scripts/test_pg_roles.py
       - run: python -m pytest -q
@@ -54,6 +55,37 @@ jobs:
             frontend/test-results/
             frontend/playwright-report/
             logs/evaluation/accounts-e2e/
+          retention-days: 7
+
+  integration:
+    name: integration (${{ matrix.suite }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - suite: sqlite
+            arguments: ""
+          - suite: postgres-races
+            arguments: --postgres
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements/linux.lock
+      - run: python -m pip install -r requirements/linux.lock
+      - run: python scripts/test_stack.py ${{ matrix.arguments }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: integration-${{ matrix.suite }}
+          path: |
+            .cache/verification/
+            logs/evaluation/integration/
+            logs/evaluation/pg-races/
           retention-days: 7
 
   images:

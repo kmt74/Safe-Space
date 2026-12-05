@@ -1,3 +1,5 @@
+> Tài liệu lịch sử. Các trạng thái, số đo và đường dẫn máy trong bản này chỉ áp dụng cho lượt rà soát đã ghi. Hướng dẫn hiện hành: [README](../../README.md), [vận hành](../OPERATIONS.md), [điều kiện phát hành](../PLAN.md).
+
 # Kế hoạch rà soát và cải tiến database Safe-Space
 
 Checklist này được sắp theo thứ tự thực hiện. Không nâng cấp hay thay đổi DB thật trước khi hoàn thành các bước kiểm tra và sao lưu tương ứng.
@@ -75,9 +77,9 @@ Checklist này được sắp theo thứ tự thực hiện. Không nâng cấp 
 
 | Nguồn | Công cụ/kiểm tra | Đích | Kết quả |
 | --- | --- | --- | --- |
-| Personal PostgreSQL: project `safespace-personal`, DB `safespace`, volume `safespace-personal_production_postgres`, revision `007` | `pg_dump -Fc`; archive đọc được bằng `pg_restore --list`; SHA-256 bản trong container khớp file host | [safespace-personal-20261122-220805.dump](../backups/task4-20261122-220805/safespace-personal-20261122-220805.dump) (56,665 bytes) | SHA-256 `474ccda0364aa67461dcb999d64b7834fd6c2f47ddaa37e2db2d3ea8be6ad3b6` |
-| Demo PostgreSQL: project `safespace-demo`, DB `safespace`, volume `safespace-demo_production_postgres`, revision `007` | `pg_dump -Fc`; archive đọc được bằng `pg_restore --list`; SHA-256 bản trong container khớp file host | [safespace-demo-20261122-220805.dump](../backups/task4-20261122-220805/safespace-demo-20261122-220805.dump) (56,664 bytes) | SHA-256 `b92761ff966e4c71bae1ecf3e24554af0139e014b78899385795acf34553f275` |
-| SQLite local: `/app/data/safespace.db`, bind từ `data/safespace.db`, revision `004` | `scripts/sqlite_backup.py backup`; kiểm tra `integrity_check`, `foreign_key_check` trên nguồn và bản sao; SHA-256 bản container khớp file host | [safespace-sqlite-20261122-220805.db](../backups/task4-20261122-220805/safespace-sqlite-20261122-220805.db) (286,720 bytes) | Integrity `ok`, 0 lỗi FK; SHA-256 `157f92ab6034f8cf2fd62fd951605833fae367668b4044a651e3ebd085039997` |
+| Personal PostgreSQL: project `safespace-personal`, DB `safespace`, volume `safespace-personal_production_postgres`, revision `007` | `pg_dump -Fc`; archive đọc được bằng `pg_restore --list`; SHA-256 bản trong container khớp file host | safespace-personal-20261122-220805.dump (`../../backups/task4-20261122-220805/safespace-personal-20261122-220805.dump`, hồ sơ gốc ngoài Git) (56,665 bytes) | SHA-256 `474ccda0364aa67461dcb999d64b7834fd6c2f47ddaa37e2db2d3ea8be6ad3b6` |
+| Demo PostgreSQL: project `safespace-demo`, DB `safespace`, volume `safespace-demo_production_postgres`, revision `007` | `pg_dump -Fc`; archive đọc được bằng `pg_restore --list`; SHA-256 bản trong container khớp file host | safespace-demo-20261122-220805.dump (`../../backups/task4-20261122-220805/safespace-demo-20261122-220805.dump`, hồ sơ gốc ngoài Git) (56,664 bytes) | SHA-256 `b92761ff966e4c71bae1ecf3e24554af0139e014b78899385795acf34553f275` |
+| SQLite local: `/app/data/safespace.db`, bind từ `data/safespace.db`, revision `004` | `scripts/sqlite_backup.py backup`; kiểm tra `integrity_check`, `foreign_key_check` trên nguồn và bản sao; SHA-256 bản container khớp file host | safespace-sqlite-20261122-220805.db (`../../backups/task4-20261122-220805/safespace-sqlite-20261122-220805.db`, hồ sơ gốc ngoài Git) (286,720 bytes) | Integrity `ok`, 0 lỗi FK; SHA-256 `157f92ab6034f8cf2fd62fd951605833fae367668b4044a651e3ebd085039997` |
 
 Các file nằm trong `backups/task4-20261122-220805/`; thư mục này được `.gitignore` bỏ qua. Chúng là bản backup trên cùng host/repository, chưa được mã hóa hoặc chuyển ra ngoài host, nên không thay thế backup off-site. PostgreSQL dump là archive của từng database; khi restore cần áp lại định nghĩa/grants role từ `deploy/postgres/` theo quy trình trong `docs/OPERATIONS.md`. Kết quả restore được ghi ở Task 5.
 
@@ -87,7 +89,7 @@ Các file nằm trong `backups/task4-20261122-220805/`; thư mục này được
 
 | Backup nguồn | Đích restore | Kiểm tra dữ liệu/quyền | Workflow và thời gian |
 | --- | --- | --- | --- |
-| SQLite `backups/task4-20261122-220805/safespace-sqlite-20261122-220805.db` | [safespace-sqlite-restored.db](../backups/task5-restore-20261122-221841/safespace-sqlite-restored.db) | `scripts/sqlite_backup.py restore` kiểm integrity/FK/schema trên source và target; revision `004`, integrity `ok`, 0 lỗi FK; SHA-256 `157f92ab6034f8cf2fd62fd951605833fae367668b4044a651e3ebd085039997` khớp nguồn | Thời gian restore đo bằng lần chạy lặp tới file mới: `1.832 s`. SQLite restore chưa chạy workflow HTTP riêng. |
+| SQLite `backups/task4-20261122-220805/safespace-sqlite-20261122-220805.db` | safespace-sqlite-restored.db (`../../backups/task5-restore-20261122-221841/safespace-sqlite-restored.db`, hồ sơ gốc ngoài Git) | `scripts/sqlite_backup.py restore` kiểm integrity/FK/schema trên source và target; revision `004`, integrity `ok`, 0 lỗi FK; SHA-256 `157f92ab6034f8cf2fd62fd951605833fae367668b4044a651e3ebd085039997` khớp nguồn | Thời gian restore đo bằng lần chạy lặp tới file mới: `1.832 s`. SQLite restore chưa chạy workflow HTTP riêng. |
 | Personal PostgreSQL dump trong Task 4 | Database clone `task5_personal` trong PostgreSQL test tạm | `pg_restore --exit-on-error` thành công; revision `007`, 0 FK chưa validate. Grants kiểm tra đúng: API đọc/insert comment, update status nhưng không update text; worker đọc case/job nhưng không đọc comments hoặc insert decisions. | `scripts/smoke_workflow.py`: **PASS**, `14.528 s`; brief `READY`, decision đóng case, decision record/audit/notification đều xác nhận. `pg_restore`: `2.500 s`. |
 | Demo PostgreSQL dump trong Task 4 | Database clone `task5_demo` trong cùng cluster test tạm, độc lập với `task5_personal` | `pg_restore --exit-on-error` thành công; revision `007`, 0 FK chưa validate. Cùng ma trận grants API/worker như personal. | Workflow clone ghi comment `HIDDEN`, brief `READY`, decision `HIDE`, audit `3` sự kiện và notification `2`; `pg_restore`: `2.148 s`. |
 
@@ -104,23 +106,23 @@ DB PostgreSQL thử nghiệm dùng role test và chỉ chứa bản restore cộ
 ## Danh sách công việc
 
 - [x] **Task 1 — Xác định DB đang được ứng dụng sử dụng**
-  - Kiểm tra cấu hình DB của API, worker và dispatcher trong từng môi trường; đối chiếu với [backend/config.py](../backend/config.py) và các Compose tương ứng.
+  - Kiểm tra cấu hình DB của API, worker và dispatcher trong từng môi trường; đối chiếu với [backend/config.py](../../backend/config.py) và các Compose tương ứng.
   - Xác định tiến trình Safe-Space nào đang chạy, vai trò của nó và DB mà tiến trình sử dụng. Nếu dùng Docker, kiểm tra trạng thái các service bằng Compose.
   - Phân biệt cấu hình trong `.env` với cấu hình đã được nạp vào tiến trình đang chạy; không in hoặc chia sẻ mật khẩu.
   - **Hoàn thành khi:** xác định được DB active của từng tiến trình, vị trí lưu và môi trường (local, test hay production).
 
 - [x] **Task 2 — Lập bản đồ nơi lưu dữ liệu**
   - Ghi lại DB ứng dụng, Redis, test DB, đường dẫn file/volume, môi trường sử dụng và dịch vụ truy cập.
-  - Đối chiếu [Compose SQLite](../deploy/compose/sqlite.yml), [Compose PostgreSQL](../deploy/compose/postgres.yml), [Compose production](../deploy/compose/production.yml) và [hướng dẫn triển khai](../deploy/README.md).
+  - Đối chiếu [Compose SQLite](../../deploy/compose/sqlite.yml), [Compose PostgreSQL](../../deploy/compose/postgres.yml), [Compose production](../../deploy/compose/production.yml) và [hướng dẫn triển khai](../../deploy/README.md).
   - **Hoàn thành khi:** phân biệt rõ dữ liệu local, test và production; xác nhận Redis là hạ tầng job, không phải DB nghiệp vụ chính.
 
 - [x] **Task 3 — Lập ma trận yêu cầu, dữ liệu và kiểm thử**
-  - Dùng [tài liệu yêu cầu hệ thống](../../../CHỦ-ĐỀ-2-1.docx) để đối chiếu FR-01 đến FR-09 với bảng/cột, thao tác đọc/ghi, quyền truy cập, chính sách lưu giữ và test.
+  - Dùng tài liệu yêu cầu hệ thống (`../../../../CHỦ-ĐỀ-2-1.docx`, hồ sơ gốc ngoài Git) để đối chiếu FR-01 đến FR-09 với bảng/cột, thao tác đọc/ghi, quyền truy cập, chính sách lưu giữ và test.
   - Kiểm tra các luồng comment, prediction, moderation case, brief/job, decision, appeal và audit.
   - **Hoàn thành khi:** mỗi yêu cầu có nơi lưu dữ liệu và cách kiểm chứng; các mục chưa có bằng chứng được đánh dấu rõ.
 
 - [x] **Task 4 — Sao lưu DB trước khi kiểm tra/nâng cấp**
-  - Chọn công cụ theo loại DB: [SQLite backup tool](../scripts/sqlite_backup.py) hoặc quy trình PostgreSQL trong [OPERATIONS.md](OPERATIONS.md).
+  - Chọn công cụ theo loại DB: [SQLite backup tool](../../scripts/sqlite_backup.py) hoặc quy trình PostgreSQL trong [OPERATIONS.md](../OPERATIONS.md).
   - Lưu backup ở vị trí khác DB nguồn; không ghi đè backup cũ.
   - **Hoàn thành khi:** có bản backup mới, xác minh được tính toàn vẹn và nguồn/đích được ghi nhận.
 
@@ -130,7 +132,7 @@ DB PostgreSQL thử nghiệm dùng role test và chỉ chứa bản restore cộ
   - **Hoàn thành khi:** bản khôi phục chạy được workflow cần thiết; thời gian backup/restore được ghi lại.
 
 - [ ] **Task 6 — Đối chiếu schema và migration**
-  - So sánh schema của DB active với migration hiện có trong [migrations/](../migrations/).
+  - So sánh schema của DB active với migration hiện có trong [migrations/](../../migrations).
   - Trên DB thử nghiệm ở Task 5, kiểm tra và thử nâng đến revision mới nhất; repo hiện có migration đến `007`.
   - **Hoàn thành khi:** bản thử nghiệm đạt đúng revision, kiểm tra toàn vẹn đạt và regression tests liên quan thành công.
 
@@ -140,7 +142,7 @@ DB PostgreSQL thử nghiệm dùng role test và chỉ chứa bản restore cộ
   - **Hoàn thành khi:** kế hoạch được duyệt và có kết quả thử nghiệm nâng cấp/rollback trên bản sao.
 
 - [ ] **Task 8 — Rà soát quyền và vòng đời dữ liệu**
-  - Kiểm tra role owner/API/worker và grants trong [roles.sql](../deploy/postgres/roles.sql).
+  - Kiểm tra role owner/API/worker và grants trong [roles.sql](../../deploy/postgres/roles.sql).
   - Thống nhất dữ liệu cần bảo vệ, mã hóa ổ đĩa/backup, retention, quy trình ẩn/xóa dữ liệu và xử lý token/session hết hạn.
   - **Hoàn thành khi:** có ma trận quyền đã kiểm thử và chính sách lưu/xóa dữ liệu được thống nhất.
 
@@ -152,7 +154,7 @@ DB PostgreSQL thử nghiệm dùng role test và chỉ chứa bản restore cộ
 - [ ] **Task 10 — Tự động hóa backup và diễn tập restore**
   - Thiết lập lịch backup ra ngoài host, mã hóa, retention, kiểm tra backup mới nhất và cảnh báo khi job thất bại.
   - Windows personal có tác vụ `SafeSpace Personal PostgreSQL Backup` lúc 12:00 giờ Hà Nội. Script `deploy/ops/personal-backup.ps1` chạy dưới tài khoản Windows đã cấu hình OAuth Drive, cần phiên đăng nhập và Docker Desktop đang chạy. Lượt chạy thử từ Task Scheduler ngày 25/11/2026 trả mã `0`, xác minh backup trên Drive và health local. Cần xác nhận lần tự chạy lúc 12:00. Xem `LastTaskResult` trong Task Scheduler và `D:/SafeSpace-Backups/staging/personal-backup-last-run.log` để kiểm tra lần chạy gần nhất.
-  - Restore thử sang DB mới; kiểm tra quyền, schema và workflow; ghi RPO/RTO đo được. Xem các mục tiêu đề xuất trong [PLAN.md](PLAN.md) và thống nhất trước khi áp dụng.
+  - Restore thử sang DB mới; kiểm tra quyền, schema và workflow; ghi RPO/RTO đo được. Xem các mục tiêu đề xuất trong [PLAN.md](../PLAN.md) và thống nhất trước khi áp dụng.
   - Ngày 24/11/2026, đã tải bản backup personal mã hóa 58.362 byte từ Google Drive, đối chiếu SHA-256 và giải mã. Restore vào PostgreSQL cô lập đạt revision `009` sau 12,91 giây tính từ lúc bắt đầu tải. Sau 19,34 giây, bản sao đạt `010` và qua kiểm tra quyền API/worker, index tìm kiếm và khóa ngoại. Bốn bảng `comments`, `review_cases`, `decisions` và `audit` đều có 0 bản ghi trước và sau migration.
   - Ngày 25/11/2026, diễn tập lại từ Drive trên PostgreSQL cô lập với API chạy bằng `ss_api` và brief chạy bằng `ss_worker`. Restore đạt `009` sau 14,78 giây và nâng lên `010` sau 20,46 giây tính từ lúc bắt đầu tải. Workflow với tài khoản giả, ML/LLM demo đạt trong 2,19 giây: đăng nhập, đọc API kiểm duyệt tài khoản và spam, gửi bình luận, tạo brief `READY`, quyết định `HIDE`, đối chiếu audit/notification và xác nhận bình luận ẩn không hiện trong feed. Còn cần đo với dữ liệu đại diện và xác minh lịch tự chạy lúc 12:00.
   - Cùng ngày, benchmark off-site với dữ liệu tổng hợp pilot ghi nhận archive mã hóa 821.167 byte, 5.100 comment, 1.000 case, 500 decision và 5.200 audit. Từ lúc bắt đầu tải Drive, restore đạt `009` sau 9,46 giây và clone lên `010` sau 14,37 giây. Số bản ghi giữ nguyên trước/sau migration. Workflow và endpoint kiểm duyệt chạy trong 4,37 giây. Đây là phép đo pilot nhỏ trên cùng host, còn cần phép đo phục hồi trên host khác và với tải/dung lượng mục tiêu trước khi xác nhận RTO cho 50 GB.

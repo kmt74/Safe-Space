@@ -9,6 +9,7 @@ import pytest
 from fake_llm_server import REAL_HTTPX_CLIENT
 from sqlalchemy import select
 
+from backend.brief_config import PROMPT_VERSION
 from backend.config import settings
 from backend.db import Session
 from backend.jobs import process_job
@@ -21,6 +22,8 @@ pytestmark = [pytest.mark.live, pytest.mark.fallback_case]
 def _require_explicit_live_opt_in(monkeypatch):
     if os.environ.get("RUN_LIVE_FALLBACK") != "1":
         pytest.skip("Set RUN_LIVE_FALLBACK=1 and explicitly select -m live to run external calls")
+    if not settings.llm_model.strip() or not settings.gemini_model.strip():
+        pytest.skip("Set LLM_MODEL and GEMINI_MODEL explicitly for the live evaluation")
     import httpx
 
     monkeypatch.setattr(httpx, "Client", REAL_HTTPX_CLIENT)
@@ -75,8 +78,8 @@ def _new_s10_job():
                 "content_version": 1,
                 "generation": {
                     "provider": "openrouter",
-                    "model": settings.llm_model or "openai/gpt-4o-mini",
-                    "prompt_version": "moderator-brief-v4",
+                    "model": settings.llm_model.strip(),
+                    "prompt_version": PROMPT_VERSION,
                 },
             },
         }

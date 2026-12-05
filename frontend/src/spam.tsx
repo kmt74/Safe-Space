@@ -1,8 +1,8 @@
 import React, { useEffect, useId, useRef, useState } from 'react';
 import { RotateCw, X } from 'lucide-react';
 
-type Item = Record<string, any>;
-type Call = (path: string, method?: string, body?: unknown) => Promise<any>;
+import type { ApiCall as Call, Item } from './api';
+import { useDialog } from './useDialog';
 
 function SpamDialog({
   children,
@@ -16,54 +16,8 @@ function SpamDialog({
   title?: string;
 }) {
   const panel = useRef<HTMLElement>(null);
-  const latest = useRef({ busy, onClose });
-  latest.current = { busy, onClose };
   const titleId = useId();
-  useEffect(() => {
-    const previousFocus = document.activeElement as HTMLElement | null;
-    const overflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    panel.current?.focus();
-    function keydown(event: KeyboardEvent) {
-      if (event.key === 'Escape') {
-        event.preventDefault();
-        event.stopPropagation();
-        if (!latest.current.busy) latest.current.onClose();
-      }
-      if (event.key === 'Tab') {
-        const items = Array.from(
-          panel.current?.querySelectorAll<HTMLElement>(
-            'button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), summary, [tabindex="0"]',
-          ) || [],
-        ).filter((item) => item.tabIndex >= 0 && item.getClientRects().length);
-        const first = items[0];
-        const last = items.at(-1);
-        if (!first) {
-          event.preventDefault();
-          return;
-        }
-        if (
-          event.shiftKey &&
-          (document.activeElement === first || document.activeElement === panel.current)
-        ) {
-          event.preventDefault();
-          last?.focus();
-        } else if (
-          !event.shiftKey &&
-          (document.activeElement === last || document.activeElement === panel.current)
-        ) {
-          event.preventDefault();
-          first.focus();
-        }
-      }
-    }
-    document.addEventListener('keydown', keydown, true);
-    return () => {
-      document.removeEventListener('keydown', keydown, true);
-      document.body.style.overflow = overflow;
-      if (previousFocus?.isConnected) previousFocus.focus();
-    };
-  }, []);
+  useDialog(true, panel, onClose, busy);
   return (
     <div className="threads-modal-overlay spam-overlay" onClick={() => !busy && onClose()}>
       <section

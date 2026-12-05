@@ -4,6 +4,7 @@ from typing import Literal
 from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from .llm_config import fallback_selection, provider_model
 from .ml_modes import MLMode, normalize_ml_mode
 
 
@@ -86,19 +87,10 @@ class Settings(BaseSettings):
 
     def brief_time_limits(self):
         """Cover sequential primary/fallback calls, then worker and recovery overhead."""
-        has_fallback = (
-            self.llm_provider != "demo"
-            and self.llm_fallback_provider in ("gemini", "anthropic", "openrouter")
-            and bool(self.llm_fallback_model.strip())
-            and (
-                self.llm_fallback_provider != self.llm_provider
-                or self.llm_fallback_model.strip()
-                != {
-                    "gemini": self.gemini_model,
-                    "anthropic": self.anthropic_model,
-                    "openrouter": self.llm_model,
-                }.get(self.llm_provider, "").strip()
-            )
+        has_fallback = fallback_selection(
+            self,
+            {"provider": self.llm_provider, "model": provider_model(self)},
+            require_key=False,
         )
         soft = math.ceil(self.llm_timeout_seconds * (2 if has_fallback else 1)) + 15
         hard = soft + 10

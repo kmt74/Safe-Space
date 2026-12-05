@@ -15,9 +15,7 @@ from backend.releases import artifact_files, fingerprint, load_release
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument(
-        "--output", type=Path, default=root.parent / "outputs" / "SafeSpace_Source.zip"
-    )
+    parser.add_argument("--output", type=Path, default=root / "output" / "SafeSpace_Source.zip")
     parser.add_argument("--model", type=Path)
     args = parser.parse_args()
     target = args.output.resolve()
@@ -30,13 +28,10 @@ def main():
         .decode()
         .split("\0")
     )
-    excluded = {
+    excluded_directories = {
         ".venv",
         "node_modules",
         "dist",
-        "data",
-        "artifacts",
-        "logs",
         ".git",
         ".pytest_cache",
         ".cache",
@@ -44,8 +39,10 @@ def main():
         "__pycache__",
         "test-results",
         "playwright-report",
-        "backups",
+        ".vercel",
+        ".aws",
     }
+    excluded_roots = {"data", "artifacts", "logs", "backups", "output", "outputs", "tmp"}
     target.parent.mkdir(parents=True, exist_ok=True)
     model = None
     if args.model:
@@ -61,13 +58,16 @@ def main():
                 or not file.is_file()
                 or file.resolve() == target
                 or file.is_symlink()
-                or any(p in excluded for p in relative.parts)
+                or not file.resolve().is_relative_to(root.resolve())
+                or relative.parts[0] in excluded_roots
+                or any(p in excluded_directories for p in relative.parts)
             ):
                 continue
             if (
                 (relative.name.startswith(".env") and relative.name != ".env.example")
                 or relative.name == ".local-pids.json"
-                or relative.suffix in {".pyc", ".tsbuildinfo", ".key", ".pem"}
+                or relative.suffix.lower()
+                in {".pyc", ".tsbuildinfo", ".key", ".pem", ".db", ".dump", ".env"}
             ):
                 continue
             archive.write(file, "safespace/" + relative.as_posix())
