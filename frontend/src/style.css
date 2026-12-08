@@ -2925,6 +2925,91 @@ select:focus-visible {
   gap: 18px;
   min-width: 0;
 }
+.banned-accounts {
+  display: grid;
+  gap: 18px;
+  min-width: 0;
+}
+.spam-list-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+.spam-list-heading > div {
+  flex: 1 1 220px;
+  min-width: 0;
+}
+.spam-list-heading p {
+  margin-top: 8px;
+  line-height: 1.6;
+}
+.spam-count,
+.spam-ban-remaining {
+  border: 1px solid var(--border-strong);
+  border-radius: 12px;
+  padding: 7px 10px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.spam-ban-remaining {
+  color: var(--accent-yellow);
+}
+.spam-ban-card {
+  padding: 20px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--bg-card);
+  min-width: 0;
+}
+.spam-ban-card small {
+  color: var(--text-dim);
+}
+.spam-ban-reason {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  margin: 14px 0;
+  line-height: 1.65;
+}
+.moderation-reason-details {
+  margin-top: 12px;
+  min-width: 0;
+}
+.moderation-reason-details > summary {
+  cursor: pointer;
+  color: var(--text-dim);
+  font-size: 12px;
+  padding: 6px 0;
+  width: fit-content;
+}
+.moderation-reason-details > summary:hover {
+  color: var(--text-primary);
+}
+.moderation-reason-details > summary:focus-visible {
+  outline: 2px solid var(--text-dim);
+  outline-offset: 4px;
+  border-radius: 3px;
+}
+.moderation-reason-details > div {
+  padding: 0 0 8px 14px;
+  border-left: 1px solid var(--border-strong);
+  overflow-wrap: anywhere;
+}
+.spam-ban-search {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.spam-ban-search input {
+  flex: 1 1 180px;
+  min-width: 0;
+  border: 1px solid var(--border-strong);
+  border-radius: 12px;
+  padding: 12px;
+  background: var(--bg-input);
+  font: inherit;
+}
 .spam-toolbar {
   display: flex;
   flex-wrap: wrap;
@@ -2932,7 +3017,8 @@ select:focus-visible {
   gap: 10px;
   margin: 12px 0;
 }
-.spam-toolbar [aria-pressed='true'] {
+.spam-toolbar [aria-pressed='true'],
+.spam-toolbar [aria-pressed='true']:hover {
   background: var(--text-primary, #f5f5f5);
   color: #111;
 }
@@ -3053,6 +3139,7 @@ select:focus-visible {
   outline: none;
 }
 .spam-dialog-header {
+  flex-shrink: 0;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -3065,11 +3152,20 @@ select:focus-visible {
 }
 .spam-dialog-content {
   display: grid;
+  flex: 1 1 auto;
+  align-content: start;
   gap: 18px;
   padding: 20px;
   min-height: 0;
   overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
   overflow-wrap: anywhere;
+}
+.spam-dialog-navigation {
+  flex-shrink: 0;
+  padding: 0 20px;
+  background: var(--bg-card);
 }
 .spam-dialog .threads-card-panel {
   padding: 0;
@@ -3104,9 +3200,6 @@ select:focus-visible {
   color: var(--text-dim);
 }
 .spam-tabs {
-  position: sticky;
-  top: 0;
-  z-index: 1;
   display: flex;
   gap: 20px;
   background: var(--bg-card);

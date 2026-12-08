@@ -319,6 +319,20 @@ class ModerationUser(ApiResponse):
     role: str
 
 
+class BannedAccountResponse(ApiResponse):
+    user: ModerationUser
+    restriction: RestrictionResponse
+    created: float | None
+    actor: str
+    can_manage: bool
+
+
+class BannedAccountsResponse(ApiResponse):
+    items: list[BannedAccountResponse]
+    total: int
+    server_time: float
+
+
 class ModerationDecision(ApiResponse):
     action: str
     reason: str

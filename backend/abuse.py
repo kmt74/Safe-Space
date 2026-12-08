@@ -8,6 +8,7 @@ from typing import Literal
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import Field, model_validator
 from sqlalchemy import func, select, update
+from sqlalchemy.orm import aliased
 
 from .accounts import lock_user
 from .auth import current_user, moderator
@@ -29,6 +30,7 @@ from .models import (
 from .responses import (
     AccountAppealResponse,
     AccountModerationResponse,
+    BannedAccountsResponse,
     CaseResponse,
     CommentDetail,
     ModerationUserHistory,
@@ -347,6 +349,44 @@ def alerts(
         .limit(20)
     )
     return [alert_view(db, a) for a in rows]
+
+
+@router.get("/moderation/bans", response_model=BannedAccountsResponse)
+def active_bans(
+    q: str = Query("", max_length=200),
+    offset: int = Query(0, ge=0),
+    u=Depends(moderator),
+    db=Depends(get_db),
+):
+    now = time.time()
+    filters = [User.posting_banned_until > now]
+    if q.strip():
+        filters.append(User.name.icontains(q.strip(), autoescape=True))
+    actor = aliased(User)
+    rows = db.execute(
+        select(User, AccountAction, actor.name)
+        .outerjoin(AccountAction, AccountAction.id == User.posting_ban_id)
+        .outerjoin(actor, actor.id == AccountAction.actor_id)
+        .where(*filters)
+        .order_by(User.posting_banned_until, User.id)
+        .offset(offset)
+        .limit(20)
+    ).all()
+    return {
+        "items": [
+            {
+                "user": {"id": user.id, "name": user.name, "role": user.role},
+                "restriction": restriction(user),
+                "created": action.created if action else None,
+                "actor": actor_name or "Moderator",
+                "can_manage": user.id != u.id
+                and (user.role not in ("admin", "moderator") or u.role == "admin"),
+            }
+            for user, action, actor_name in rows
+        ],
+        "total": db.scalar(select(func.count()).select_from(User).where(*filters)),
+        "server_time": now,
+    }
 
 
 @router.get("/moderation/spam-alerts/{alert_id}", response_model=SpamAlertDetail)

@@ -261,7 +261,7 @@ test('account history refreshes when a new moderation decision arrives while Act
   };
   await page.getByRole('button', { name: 'Hoạt động', exact: true }).click();
   await expect(
-    page.getByRole('button', { name: 'Khiếu nại quyết định', exact: true }),
+    page.getByRole('button', { name: 'Yêu cầu xem xét lại', exact: true }),
   ).toBeVisible();
 });
 

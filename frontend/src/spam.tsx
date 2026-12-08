@@ -3,21 +3,31 @@ import { RotateCw, X } from 'lucide-react';
 
 import type { ApiCall as Call, Item } from './api';
 import { useDialog } from './useDialog';
+import { AccountAppealForm, BannedAccounts, ReasonDetails } from './accountModeration';
+import { accountDecisionPresets, type AccountAction } from './moderation';
 
 function SpamDialog({
   children,
+  navigation,
+  view,
   busy,
   onClose,
   title = 'Kiểm duyệt spam',
 }: {
   children: React.ReactNode;
+  navigation?: React.ReactNode;
+  view?: string;
   busy: boolean;
   onClose: () => void;
   title?: string;
 }) {
   const panel = useRef<HTMLElement>(null);
+  const content = useRef<HTMLDivElement>(null);
   const titleId = useId();
   useDialog(true, panel, onClose, busy);
+  useEffect(() => {
+    content.current?.scrollTo({ top: 0 });
+  }, [view]);
   return (
     <div className="threads-modal-overlay spam-overlay" onClick={() => !busy && onClose()}>
       <section
@@ -40,7 +50,10 @@ function SpamDialog({
             <X size={20} />
           </button>
         </header>
-        <div className="spam-dialog-content">{children}</div>
+        {navigation && <div className="spam-dialog-navigation">{navigation}</div>}
+        <div className="spam-dialog-content" ref={content}>
+          {children}
+        </div>
       </section>
     </div>
   );
@@ -55,55 +68,23 @@ const contentStatus: Record<string, string> = {
   UNANALYZED: 'Chờ kiểm tra',
   PENDING_ANALYSIS: 'Đang phân tích',
   SPAM_HELD: 'Chờ phân tích lại',
-  APPEALED: 'Đang khiếu nại',
+  APPEALED: 'Đang chờ xem xét lại',
   HIDDEN: 'Đã ẩn',
   DELETED: 'Đã xóa',
 };
 const actionNames: Record<string, string> = {
-  DISMISS: 'Đóng cảnh báo: không phải spam',
+  DISMISS: 'Đóng cảnh báo nghi spam',
   WARN: 'Cảnh cáo',
   BAN: 'Cấm đăng nội dung',
   LIFT: 'Gỡ cấm sớm',
-  APPEAL_UPHELD: 'Giữ quyết định sau khiếu nại',
-  APPEAL_OVERTURNED: 'Hủy quyết định sau khiếu nại',
+  APPEAL_UPHELD: 'Giữ quyết định sau xem xét lại',
+  APPEAL_OVERTURNED: 'Hủy quyết định sau xem xét lại',
   APPROVE: 'Duyệt đăng',
   HIDE: 'Ẩn nội dung',
   UPHELD: 'Giữ quyết định ẩn',
   OVERTURNED: 'Hủy quyết định ẩn',
   REQUEST_MORE_REVIEW: 'Cần xem xét thêm',
 };
-const reasons = [
-  [
-    'harassment',
-    'Quấy rối hoặc công kích',
-    'Sau khi xem nội dung và ngữ cảnh, moderator xác nhận hành vi quấy rối hoặc công kích người khác vi phạm quy tắc cộng đồng. Tài khoản bị hạn chế đăng bài và phản hồi trong thời hạn được thông báo. Bạn có thể gửi khiếu nại nếu quyết định chưa xét đúng ngữ cảnh.',
-  ],
-  [
-    'threat',
-    'Đe dọa hoặc cổ vũ bạo lực',
-    'Moderator đã xem xét nội dung đe dọa hoặc cổ vũ bạo lực và quyết định hạn chế tài khoản theo quy tắc cộng đồng. Vui lòng dừng hành vi này. Bạn có thể gửi khiếu nại cùng ngữ cảnh bổ sung từ mục Hoạt động.',
-  ],
-  [
-    'duplicate',
-    'Gửi nội dung lặp',
-    'Bạn đã gửi nhiều nội dung giống hoặc gần giống nhau trong thời gian ngắn. Hành vi này làm gián đoạn thảo luận và tạo nhiều lượt xử lý trùng. Vui lòng không gửi lại liên tục; hãy chờ nội dung trước được xử lý.',
-  ],
-  [
-    'toxic',
-    'Liên tục gửi nội dung vi phạm',
-    'Sau khi kiểm tra các bình luận được liên kết và ngữ cảnh, moderator xác nhận bạn đã nhiều lần gửi nội dung công kích hoặc vi phạm quy tắc cộng đồng. Vui lòng dừng hành vi này và đọc lại quy tắc trước khi tiếp tục tham gia.',
-  ],
-  [
-    'burst',
-    'Gửi dồn gây gián đoạn',
-    'Bạn đã gửi nhiều nội dung liên tiếp trong một khoảng thời gian ngắn, gây gián đoạn cuộc thảo luận. Vui lòng giãn thời gian gửi và gộp các ý liên quan vào một nội dung thay vì đăng dồn.',
-  ],
-  [
-    'mistake',
-    'Cảnh báo hoặc quyết định chưa chính xác',
-    'Sau khi xem lại nội dung, ngữ cảnh và lịch sử xử lý, moderator nhận thấy bằng chứng chưa đủ để xác nhận hành vi spam hoặc duy trì hạn chế này. Cảnh báo hoặc quyết định liên quan được đóng hoặc hủy; nội dung được xem xét riêng theo quy tắc cộng đồng.',
-  ],
-];
 
 function HistoryEntry({ item }: { item: Item }) {
   return (
@@ -112,14 +93,20 @@ function HistoryEntry({ item }: { item: Item }) {
       <small>
         {when(item.created)} · {item.actor}
       </small>
-      <p>{item.reason}</p>
-      {item.expires && <p>Thời hạn ban đầu: {when(item.expires)}</p>}
-      {item.ended_at && <p>Kết thúc sớm: {when(item.ended_at)}</p>}
+      {item.action === 'BAN' ? (
+        <ReasonDetails>
+          <p>{item.reason}</p>
+          {item.expires && <p>Thời hạn ban đầu: {when(item.expires)}</p>}
+          {item.ended_at && <p>Kết thúc sớm: {when(item.ended_at)}</p>}
+        </ReasonDetails>
+      ) : (
+        <p>{item.reason}</p>
+      )}
       {item.overturned && <b>Đã hủy quyết định — không tính là vi phạm còn hiệu lực.</b>}
       {item.appeal && (
         <div className="spam-context">
           <strong>
-            Khiếu nại:{' '}
+            Yêu cầu xem xét lại:{' '}
             {item.appeal.outcome === 'UPHELD'
               ? 'Giữ quyết định'
               : item.appeal.outcome === 'OVERTURNED'
@@ -190,7 +177,7 @@ export function RestrictionNotice({
         </strong>
         <p>{value?.banned ? value.reason : latest!.reason}</p>
         <button className="threads-subtle-link" onClick={onOpen}>
-          Xem quyết định và khiếu nại
+          Xem quyết định và yêu cầu xem xét lại
         </button>
       </div>
     </div>
@@ -245,8 +232,8 @@ export function AccountHistory({
     <section className="threads-card-panel spam-workspace">
       <h3>Lịch sử xử lý tài khoản</h3>
       <p>
-        Cảnh cáo, thời hạn cấm và kết quả khiếu nại được lưu tại đây. Hết thời hạn cấm, bạn tự được
-        đăng lại.
+        Cảnh cáo, thời hạn cấm và kết quả xem xét lại được lưu tại đây. Hết thời hạn cấm, bạn tự
+        được đăng lại.
       </p>
       {error && <p role="alert">{error}</p>}
       {data?.actions.map((item: Item) => (
@@ -261,13 +248,13 @@ export function AccountHistory({
                 setReason('');
               }}
             >
-              Khiếu nại quyết định
+              Yêu cầu xem xét lại
             </button>
           )}
           {appealing === item.id && (
             <form onSubmit={appeal} className="spam-form">
               <label>
-                Lý do khiếu nại
+                Lý do đề nghị xem xét lại
                 <textarea
                   required
                   minLength={5}
@@ -277,7 +264,7 @@ export function AccountHistory({
                 />
               </label>
               <button className="threads-primary-pill" disabled={busy || reason.trim().length < 5}>
-                Gửi khiếu nại
+                Gửi yêu cầu
               </button>
               <button
                 type="button"
@@ -308,7 +295,7 @@ export function SpamWorkspace({
   call: Call;
   initialUserId?: string;
   initialAlertId?: string;
-  initialAction?: 'WARN' | 'BAN';
+  initialAction?: AccountAction;
   onClose?: () => void;
   onReview: (item: Item) => void;
 }) {
@@ -318,26 +305,67 @@ export function SpamWorkspace({
   const [profileOffset, setProfileOffset] = useState(0);
   const [userId, setUserId] = useState(initialUserId || '');
   const [alertId, setAlertId] = useState(initialAlertId || '');
-  const [view, setView] = useState(initialAction === 'BAN' ? 'action' : 'evidence');
+  const [view, setView] = useState(['BAN', 'LIFT'].includes(initialAction) ? 'action' : 'evidence');
   const [profile, setProfile] = useState<Item | null>(null);
   const [alert, setAlert] = useState<Item | null>(null);
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
-  const [action, setAction] = useState<string>(initialAction);
+  const [action, setAction] = useState<AccountAction>(initialAction);
   const [hours, setHours] = useState(1);
   const [reason, setReason] = useState('');
   const [preset, setPreset] = useState('');
   const [confirmed, setConfirmed] = useState(false);
   const [revision, setRevision] = useState(0);
-  const [appealId, setAppealId] = useState('');
-  const [outcome, setOutcome] = useState('UPHELD');
-  const [appealReason, setAppealReason] = useState('');
+  const [policy, setPolicy] = useState<Item | null>(null);
+  const [policyError, setPolicyError] = useState('');
   const [parentTexts, setParentTexts] = useState<Record<string, string>>({});
   const tabsId = useId();
   useEffect(() => {
-    if (initialUserId) return;
     let alive = true;
+    call('/policy')
+      .then((value) => {
+        if (alive) setPolicy(value);
+      })
+      .catch(() => {
+        if (alive)
+          setPolicyError(
+            'Không tải được policy hiện hành. Bạn vẫn có thể tự viết lý do sau khi đối chiếu quy tắc.',
+          );
+      });
+    return () => {
+      alive = false;
+    };
+  }, []);
+  const reasonOptions = accountDecisionPresets(
+    action,
+    policy?.clauses ?? [],
+    policy?.version,
+    hours,
+    Boolean(profile?.restriction.banned),
+  );
+  const selectedPreset = reasonOptions.find((option) => option.id === preset);
+  const actionAllowed =
+    Boolean(profile) &&
+    !loading &&
+    (action === 'BAN'
+      ? !profile?.restriction.banned
+      : action === 'LIFT'
+        ? profile?.restriction.banned
+        : action === 'DISMISS'
+          ? alert?.status === 'OPEN'
+          : true);
+  useEffect(() => {
+    if (!preset) return;
+    const option = reasonOptions.find((item) => item.id === preset);
+    setReason(option?.reason ?? '');
+    if (!option) setPreset('');
+  }, [action, hours, policy?.version, profile?.restriction.banned]);
+
+  useEffect(() => {
+    if (initialUserId || userId || scope === 'BANNED') return;
+    let alive = true;
+    setRows([]);
     setLoading(true);
     setError('');
     const path =
@@ -357,7 +385,7 @@ export function SpamWorkspace({
     return () => {
       alive = false;
     };
-  }, [scope, offset, revision]);
+  }, [scope, offset, revision, userId]);
   useEffect(() => {
     if (!userId) {
       setProfile(null);
@@ -366,7 +394,7 @@ export function SpamWorkspace({
     }
     let alive = true;
     setLoading(true);
-    setProfile(null);
+    setProfile((previous) => (previous?.user.id === userId ? previous : null));
     setAlert(null);
     setError('');
     call('/moderation/users/' + userId + '?offset=' + profileOffset)
@@ -414,11 +442,20 @@ export function SpamWorkspace({
   }
   async function decide(event: React.FormEvent) {
     event.preventDefault();
-    if (!profile || !confirmed) return;
+    if (
+      busy ||
+      !profile ||
+      !confirmed ||
+      !actionAllowed ||
+      reason.trim().length < 5 ||
+      reason.trim().length > 2000 ||
+      (preset && selectedPreset?.action !== action)
+    )
+      return;
     await run(async () => {
       await call('/moderation/users/' + userId + '/actions', 'POST', {
         action,
-        reason,
+        reason: reason.trim(),
         expected_version: profile.restriction.version,
         ...(action === 'BAN' ? { hours } : {}),
         ...(alert?.status === 'OPEN' && action !== 'LIFT' ? { alert_id: alert.id } : {}),
@@ -429,6 +466,48 @@ export function SpamWorkspace({
       setAction('WARN');
     });
   }
+  const dialogNavigation = profile ? (
+    <div className="spam-tabs" role="tablist" aria-label="Hồ sơ kiểm duyệt tài khoản">
+      {[
+        ['evidence', 'Bằng chứng'],
+        ['action', 'Quyết định'],
+        ['appeals', 'Xem xét lại'],
+        ['history', 'Lịch sử'],
+      ].map(([key, label]) => (
+        <button
+          key={key}
+          type="button"
+          role="tab"
+          id={`${tabsId}-${key}-tab`}
+          aria-controls={`${tabsId}-${key}-panel`}
+          aria-selected={view === key}
+          tabIndex={view === key ? 0 : -1}
+          onKeyDown={(event) => {
+            const keys = ['evidence', 'action', 'appeals', 'history'];
+            const index = keys.indexOf(key);
+            const next =
+              event.key === 'ArrowRight'
+                ? (index + 1) % keys.length
+                : event.key === 'ArrowLeft'
+                  ? (index + keys.length - 1) % keys.length
+                  : event.key === 'Home'
+                    ? 0
+                    : event.key === 'End'
+                      ? keys.length - 1
+                      : -1;
+            if (next >= 0) {
+              event.preventDefault();
+              setView(keys[next]);
+              (event.currentTarget.parentElement?.children[next] as HTMLElement)?.focus();
+            }
+          }}
+          onClick={() => setView(key)}
+        >
+          {label}
+        </button>
+      ))}
+    </div>
+  ) : null;
   return (
     <section className="spam-workspace">
       {!userId && error && (
@@ -444,7 +523,8 @@ export function SpamWorkspace({
               [
                 ['OPEN', 'Đang chờ'],
                 ['CLOSED', 'Đã xử lý'],
-                ['APPEALS', 'Khiếu nại tài khoản'],
+                ['BANNED', 'Đang bị cấm'],
+                ['APPEALS', 'Yêu cầu xem xét lại'],
               ] as const
             ).map(([key, name]) => (
               <button
@@ -453,6 +533,7 @@ export function SpamWorkspace({
                 key={key}
                 disabled={busy}
                 onClick={() => {
+                  if (scope !== key) setRows([]);
                   setScope(key);
                   setOffset(0);
                 }}
@@ -469,60 +550,86 @@ export function SpamWorkspace({
             </button>
           </div>
           <p className="threads-small-muted">
-            Chỉ chặn đăng sau khi moderator xác nhận và áp dụng lệnh cấm.
+            {scope === 'APPEALS'
+              ? 'Yêu cầu xét lại cảnh cáo hoặc lệnh cấm do người dùng gửi. Moderator xem bằng chứng và quyết định giữ hoặc hủy quyết định gốc.'
+              : 'Chỉ chặn đăng sau khi moderator xác nhận và áp dụng lệnh cấm.'}
           </p>
-          {rows.map((row) => (
-            <article className="spam-alert-row" key={row.id}>
-              <div>
-                <h3>{row.user_name}</h3>
-                <p>{row.reason}</p>
-                {scope !== 'APPEALS' ? (
-                  <small>
-                    {row.evidence_count} bằng chứng · {when(row.updated)}
-                  </small>
-                ) : (
-                  <small>
-                    Khiếu nại {actionNames[row.decision.action]} · {when(row.created)}
-                  </small>
-                )}
-              </div>
-              <button
-                className="threads-secondary-pill"
-                disabled={busy || loading}
-                onClick={() => {
-                  setUserId(row.user_id);
-                  setAlertId(scope === 'APPEALS' ? row.decision.alert_id || '' : row.id);
-                  setAppealId(scope === 'APPEALS' ? row.id : '');
-                  setProfileOffset(0);
-                  setReason('');
-                  setPreset('');
-                  setAppealReason('');
-                  setView(scope === 'APPEALS' ? 'action' : 'evidence');
-                  setAction('WARN');
-                  setHours(1);
-                }}
-              >
-                Xem hồ sơ
-              </button>
-            </article>
-          ))}
-          {!loading && !rows.length && <p>Không có mục trong danh sách này.</p>}
-          <Paging
-            offset={offset}
-            more={rows.length === 20}
-            busy={busy || loading}
-            change={setOffset}
-          />
+          {scope === 'BANNED' ? (
+            <BannedAccounts
+              call={call}
+              revision={revision}
+              onManage={(id, lift) => {
+                setUserId(id);
+                setAlertId('');
+                setProfileOffset(0);
+                setReason('');
+                setPreset('');
+                setConfirmed(false);
+                setAction(lift ? 'LIFT' : 'WARN');
+                setView(lift ? 'action' : 'history');
+              }}
+            />
+          ) : (
+            <>
+              {rows.map((row) => (
+                <article className="spam-alert-row" key={row.id}>
+                  <div>
+                    <h3>{row.user_name}</h3>
+                    <p>{row.reason}</p>
+                    {scope !== 'APPEALS' ? (
+                      <small>
+                        {row.evidence_count} bằng chứng · {when(row.updated)}
+                      </small>
+                    ) : (
+                      <small>
+                        Yêu cầu xem xét lại {actionNames[row.decision.action]} · {when(row.created)}
+                      </small>
+                    )}
+                  </div>
+                  <button
+                    className="threads-secondary-pill"
+                    disabled={busy || loading}
+                    onClick={() => {
+                      setUserId(row.user_id);
+                      setAlertId(scope === 'APPEALS' ? row.decision.alert_id || '' : row.id);
+                      setProfileOffset(0);
+                      setReason('');
+                      setPreset('');
+                      setView(scope === 'APPEALS' ? 'appeals' : 'evidence');
+                      setAction('WARN');
+                      setHours(1);
+                    }}
+                  >
+                    Xem hồ sơ
+                  </button>
+                </article>
+              ))}
+              {!loading && !rows.length && (
+                <p>
+                  {scope === 'APPEALS'
+                    ? 'Không có yêu cầu xem xét lại đang chờ xử lý.'
+                    : 'Không có mục trong danh sách này.'}
+                </p>
+              )}
+              <Paging
+                offset={offset}
+                more={rows.length === 20}
+                busy={busy || loading}
+                change={setOffset}
+              />
+            </>
+          )}
         </>
       )}
       {userId && (
         <SpamDialog
-          title={initialAction === 'BAN' ? 'Kiểm duyệt tài khoản' : 'Kiểm duyệt spam'}
+          navigation={dialogNavigation}
+          view={view}
+          title="Kiểm duyệt tài khoản"
           busy={busy}
           onClose={() => {
             setUserId('');
             setAlertId('');
-            setAppealId('');
             onClose?.();
           }}
         >
@@ -558,45 +665,6 @@ export function SpamWorkspace({
                   <RotateCw size={17} />
                 </button>
               </section>
-              <div className="spam-tabs" role="tablist" aria-label="Hồ sơ kiểm duyệt spam">
-                {[
-                  ['evidence', 'Bằng chứng'],
-                  ['action', 'Quyết định'],
-                  ['history', 'Lịch sử'],
-                ].map(([key, label]) => (
-                  <button
-                    key={key}
-                    type="button"
-                    role="tab"
-                    id={`${tabsId}-${key}-tab`}
-                    aria-controls={`${tabsId}-${key}-panel`}
-                    aria-selected={view === key}
-                    tabIndex={view === key ? 0 : -1}
-                    onKeyDown={(event) => {
-                      const keys = ['evidence', 'action', 'history'];
-                      const index = keys.indexOf(key);
-                      const next =
-                        event.key === 'ArrowRight'
-                          ? (index + 1) % 3
-                          : event.key === 'ArrowLeft'
-                            ? (index + 2) % 3
-                            : event.key === 'Home'
-                              ? 0
-                              : event.key === 'End'
-                                ? 2
-                                : -1;
-                      if (next >= 0) {
-                        event.preventDefault();
-                        setView(keys[next]);
-                        (event.currentTarget.parentElement?.children[next] as HTMLElement)?.focus();
-                      }
-                    }}
-                    onClick={() => setView(key)}
-                  >
-                    {label}
-                  </button>
-                ))}
-              </div>
               {view === 'evidence' && !alert && (
                 <p
                   className="threads-small-muted"
@@ -683,12 +751,21 @@ export function SpamWorkspace({
                 >
                   <form className="threads-card-panel spam-form" onSubmit={decide}>
                     <h3>Quyết định về tài khoản</h3>
+                    <p className="threads-small-muted">
+                      Chọn hình thức xử lý trước, rồi chọn mẫu lý do hoặc tự viết. Đổi hình thức sẽ
+                      xóa lý do cũ; đổi thời hạn sẽ tạo lại mẫu và yêu cầu xác nhận lại.
+                    </p>
                     <label>
                       Hình thức xử lý
                       <select
                         aria-label="Hình thức xử lý"
                         value={action}
-                        onChange={(e) => setAction(e.target.value)}
+                        disabled={busy}
+                        onChange={(e) => {
+                          setAction(e.target.value as AccountAction);
+                          setPreset('');
+                          setReason('');
+                        }}
                       >
                         <option value="WARN">Cảnh cáo</option>
                         <option value="BAN" disabled={profile.restriction.banned}>
@@ -708,7 +785,11 @@ export function SpamWorkspace({
                         <select
                           aria-label="Thời hạn cấm"
                           value={hours}
-                          onChange={(e) => setHours(Number(e.target.value))}
+                          disabled={busy}
+                          onChange={(e) => {
+                            setHours(Number(e.target.value));
+                            if (!preset) setReason('');
+                          }}
                         >
                           {[1, 3, 6, 24].map((n) => (
                             <option key={n} value={n}>
@@ -718,20 +799,34 @@ export function SpamWorkspace({
                         </select>
                       </label>
                     )}
+                    <p className="threads-small-muted">
+                      {action === 'BAN'
+                        ? `Cấm đăng bài và phản hồi mới trong ${hours} giờ; vẫn được đăng nhập, đọc và yêu cầu xem xét lại.`
+                        : action === 'WARN'
+                          ? 'Gửi cảnh cáo, không áp dụng thêm lệnh cấm. Lệnh cấm đang có, nếu có, không thay đổi.'
+                          : action === 'DISMISS'
+                            ? 'Đóng cảnh báo đang mở; không áp dụng hình phạt mới hoặc gỡ lệnh cấm đang có.'
+                            : 'Kết thúc lệnh cấm đang có; không tự khôi phục nội dung hoặc xóa lịch sử xử lý.'}
+                    </p>
+                    {policyError && <p role="status">{policyError}</p>}
                     <label>
                       Mẫu lý do
                       <select
                         aria-label="Mẫu lý do"
+                        disabled={busy}
                         value={preset}
                         onChange={(e) => {
                           setPreset(e.target.value);
-                          setReason(reasons.find((r) => r[0] === e.target.value)?.[2] || '');
+                          setReason(
+                            reasonOptions.find((option) => option.id === e.target.value)?.reason ||
+                              '',
+                          );
                         }}
                       >
                         <option value="">Tự viết lý do</option>
-                        {reasons.map((r) => (
-                          <option key={r[0]} value={r[0]}>
-                            {r[1]}
+                        {reasonOptions.map((option) => (
+                          <option key={option.id} value={option.id}>
+                            {option.label}
                           </option>
                         ))}
                       </select>
@@ -743,12 +838,18 @@ export function SpamWorkspace({
                         minLength={5}
                         maxLength={2000}
                         value={reason}
+                        disabled={busy}
                         onChange={(e) => setReason(e.target.value)}
                       />
                     </label>
+                    <p className="threads-small-muted">
+                      {reason.length}/2000 ký tự · Có thể sửa toàn bộ nội dung mẫu. Lý do này được
+                      gửi cho người dùng; cần ít nhất 5 ký tự.
+                    </p>
                     <label className="spam-confirm">
                       <input
                         type="checkbox"
+                        disabled={busy}
                         checked={confirmed}
                         onChange={(e) => setConfirmed(e.target.checked)}
                       />
@@ -756,62 +857,43 @@ export function SpamWorkspace({
                     </label>
                     <button
                       className="threads-primary-pill"
-                      disabled={busy || !confirmed || reason.trim().length < 5}
+                      disabled={
+                        busy ||
+                        !confirmed ||
+                        !actionAllowed ||
+                        reason.trim().length < 5 ||
+                        reason.trim().length > 2000 ||
+                        Boolean(preset && selectedPreset?.action !== action)
+                      }
                     >
                       Lưu quyết định tài khoản
                     </button>
                   </form>
-                  {profile.pending_appeals.map((a: Item) => (
-                    <form
-                      className="threads-card-panel spam-form"
-                      key={a.appeal.id}
-                      onSubmit={(e) => {
-                        e.preventDefault();
-                        void run(async () => {
-                          await call(
-                            '/moderation/account-appeals/' + a.appeal.id + '/resolve',
-                            'POST',
-                            {
-                              outcome,
-                              reason: appealReason,
-                              expected_version: profile.restriction.version,
-                            },
-                          );
-                          setAppealReason('');
-                          setAppealId('');
-                        });
-                      }}
-                    >
-                      <h3>Khiếu nại {appealId === a.appeal.id ? 'đang chọn' : ''}</h3>
-                      <HistoryEntry item={a} />
-                      <label>
-                        Kết quả
-                        <select
-                          aria-label="Kết quả"
-                          value={outcome}
-                          onChange={(e) => setOutcome(e.target.value)}
-                        >
-                          <option value="UPHELD">Giữ quyết định</option>
-                          <option value="OVERTURNED">Hủy quyết định</option>
-                        </select>
-                      </label>
-                      <label>
-                        Giải thích gửi cho người dùng
-                        <textarea
-                          required
-                          minLength={5}
-                          maxLength={2000}
-                          value={appealReason}
-                          onChange={(e) => setAppealReason(e.target.value)}
-                        />
-                      </label>
-                      <button
-                        className="threads-primary-pill"
-                        disabled={busy || appealReason.trim().length < 5}
-                      >
-                        Lưu kết quả khiếu nại
-                      </button>
-                    </form>
+                </div>
+              )}
+              {view === 'appeals' && (
+                <div
+                  className="spam-tab-panel"
+                  role="tabpanel"
+                  id={`${tabsId}-appeals-panel`}
+                  aria-labelledby={`${tabsId}-appeals-tab`}
+                >
+                  <p className="threads-small-muted">
+                    Xét lại quyết định gốc theo yêu cầu của người dùng. Kết quả và phản hồi được lưu
+                    vào lịch sử; hủy quyết định sẽ không xóa nội dung lịch sử.
+                  </p>
+                  {!profile.pending_appeals.length && (
+                    <p>Không có yêu cầu xem xét lại đang chờ xử lý.</p>
+                  )}
+                  {profile.pending_appeals.map((item: Item) => (
+                    <AccountAppealForm
+                      key={item.appeal.id}
+                      item={item}
+                      busy={busy || loading}
+                      version={profile.restriction.version}
+                      call={call}
+                      onSaved={run}
+                    />
                   ))}
                 </div>
               )}

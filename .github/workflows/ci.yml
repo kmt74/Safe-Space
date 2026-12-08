@@ -41,7 +41,7 @@ jobs:
       - run: npm --prefix frontend run build
       - run: npx playwright install --with-deps chromium
         working-directory: frontend
-      - run: npx playwright test e2e/product.spec.ts
+      - run: npx playwright test e2e/product.spec.ts e2e/account-moderation.spec.ts
         working-directory: frontend
         env:
           PLAYWRIGHT_START_SERVER: "1"

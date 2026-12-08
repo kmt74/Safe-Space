@@ -39,6 +39,16 @@ Brief là dữ liệu hỗ trợ; AI không trực tiếp ẩn bài hoặc cấm
 
 ## Cô lập dữ liệu và quyền
 
+### Kiểm duyệt tài khoản
+
+Trong Kiểm duyệt → Tài khoản và spam, danh sách Đang bị cấm lấy các hạn chế đăng còn hiệu lực từ `GET /api/moderation/bans`, tìm theo tên và phân trang 20 tài khoản. Danh sách dựa trên lệnh cấm hiện hành của tài khoản, không gom các quyết định BAN trong lịch sử. Thời gian còn lại được tính theo giờ server và cập nhật trên giao diện; hết hạn tự cho phép đăng lại. Gỡ cấm cần lý do và xác nhận trên hồ sơ mới nhất; backend kiểm tra quyền và moderation version để tránh gỡ nhầm khi có quyết định đồng thời.
+
+Mẫu lý do phụ thuộc hình thức xử lý: cảnh cáo không thêm lệnh cấm; cấm nêu đúng thời hạn 1/3/6/24 giờ; đóng cảnh báo không xác nhận vi phạm; gỡ cấm không tự hủy kết luận trước đó. Mẫu vi phạm điều khoản dùng cùng ID, tiêu đề, nội dung và phiên bản policy với duyệt bình luận. Moderator có thể sửa lý do trước khi gửi. Đổi hình thức xóa lý do cũ; đổi thời hạn tạo lại mẫu và bỏ xác nhận. Mỗi khiếu nại có form và lý do riêng theo quyết định gốc và kết quả giữ/hủy.
+
+Danh sách Yêu cầu xem xét lại chỉ chứa yêu cầu xét lại cảnh cáo hoặc lệnh cấm đang chờ xử lý. Mở yêu cầu vào thẳng tab Xem xét lại trong hồ sơ, tách khỏi form áp dụng quyết định mới. Hủy quyết định giữ lại lịch sử và chỉ gỡ hạn chế nếu lệnh cấm hiện hành chính là quyết định bị hủy; không gỡ nhầm một lệnh cấm khác.
+
+Quyết định tài khoản chỉ điều khiển quyền đăng bài/phản hồi mới. Không tự ẩn, xuất bản hoặc khôi phục nội dung; từng bình luận có quyết định, lịch sử và khiếu nại riêng. Tín hiệu spam/ML không tự chứng minh vi phạm hoặc tự cấm tài khoản.
+
 PostgreSQL dùng `ss_owner` cho migration/grants, `ss_api` cho API/dispatcher và `ss_worker` cho worker. Các topology ứng dụng và test dùng project/volume riêng; [test quyền](TESTING.md) chạy trên container tạm. Lịch sử migration có nhánh merge được giữ để nâng DB cũ đúng đường đi.
 
 LLM chỉ nhận context theo allowlist. PII/credential nhận diện được thay bằng placeholder; mapping chỉ ở memory của lần gọi. Quote được kiểm tra trên bản đã che rồi server ánh xạ về đoạn gốc cho moderator có quyền xem. Brief/snapshot trong DB vẫn thuộc retention của ứng dụng; redaction khi gửi LLM không có nghĩa toàn bộ database đã ẩn danh.

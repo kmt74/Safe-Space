@@ -31,6 +31,73 @@ def decide(client, user_id, action="BAN", **extra):
     )
 
 
+def test_active_bans_are_private_and_follow_current_restrictions(client):
+    path = "/api/moderation/bans"
+    assert client.get(path).status_code == 401
+    author = login(client)
+    assert client.get(path).status_code == 403
+    other = login(client, "other@test.local")
+    login(client, "mod@test.local")
+    old = decide(client, author["id"], hours=1).json()["action"]
+    decide(client, author["id"], action="LIFT")
+    current = decide(client, author["id"], hours=6).json()["action"]
+    decide(client, other["id"], hours=1)
+    with Session() as db:
+        db.get(User, other["id"]).posting_banned_until = time.time() - 1
+        db.commit()
+    before = time.time()
+    response = client.get(path)
+    assert response.status_code == 200, response.text
+    data = response.json()
+    assert before <= data["server_time"] <= time.time()
+    assert data["total"] == 1
+    row = data["items"][0]
+    assert row["user"]["id"] == author["id"]
+    assert row["restriction"]["action_id"] == current["id"] != old["id"]
+    assert row["restriction"]["reason"] == current["reason"]
+    assert row["can_manage"] is True
+    assert "password_hash" not in str(data) and "email" not in row["user"]
+    assert client.get(path + "?offset=-1").status_code == 422
+    assert client.get(path + "?q=" + "x" * 201).status_code == 422
+    decide(client, author["id"], action="LIFT")
+    assert client.get(path).json()["items"] == []
+    assert client.get(path).json()["total"] == 0
+
+
+def test_active_bans_search_pagination_order_and_staff_permissions(client):
+    moderator = login(client, "mod@test.local")
+    with Session() as db:
+        password = db.get(User, moderator["id"]).password_hash
+        now = time.time()
+        for index in range(23):
+            user = User(
+                name=f"Banned {index:02d}" if index else "Literal %_ name",
+                email=f"banned-{index}@test.local",
+                role="author",
+                password_hash=password,
+                posting_banned_until=now + 3600 + index,
+            )
+            db.add(user)
+        db.get(User, moderator["id"]).posting_banned_until = now + 7200
+        db.commit()
+    first = client.get("/api/moderation/bans").json()
+    second = client.get("/api/moderation/bans?offset=20").json()
+    assert first["total"] == second["total"] == 24
+    assert len(first["items"]) == 20 and len(second["items"]) == 4
+    rows = first["items"] + second["items"]
+    assert len({row["user"]["id"] for row in rows}) == 24
+    assert [row["restriction"]["until"] for row in rows] == sorted(
+        row["restriction"]["until"] for row in rows
+    )
+    assert rows[-1]["user"]["id"] == moderator["id"]
+    assert rows[-1]["can_manage"] is False  # Cannot lift one's own restriction.
+    literal = client.get("/api/moderation/bans", params={"q": "%_"}).json()
+    assert literal["total"] == 1 and literal["items"][0]["user"]["name"] == "Literal %_ name"
+    login(client, "admin@test.local")
+    staff = client.get("/api/moderation/bans", params={"q": moderator["name"]}).json()
+    assert staff["total"] == 1 and staff["items"][0]["can_manage"] is True
+
+
 def test_duplicate_alert_preserves_normal_analysis_and_publication(client, monkeypatch):
     author = login(client)
     calls = []

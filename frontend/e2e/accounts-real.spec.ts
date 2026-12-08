@@ -82,7 +82,7 @@ test('moderator hides a published reply and bans its author directly without an 
   await card.getByRole('button', { name: 'Cấm tài khoản', exact: true }).click();
   const account = page.getByRole('dialog', { name: 'Kiểm duyệt tài khoản', exact: true });
   await expect(account.getByLabel('Hình thức xử lý')).toHaveValue('BAN');
-  await account.getByLabel('Mẫu lý do', { exact: true }).selectOption('harassment');
+  await account.getByLabel('Mẫu lý do', { exact: true }).selectOption('violation:P01');
   await account
     .getByLabel('Lý do gửi cho người dùng')
     .fill('Synthetic direct account restriction. ' + marker);
@@ -139,7 +139,7 @@ test('spam popup preserves model routing until a moderator bans the account', as
   await page.getByRole('button', { name: 'Kiểm duyệt', exact: true }).click();
   const shortcut = page.getByRole('button', { name: 'Nghi spam · Xem hồ sơ', exact: true });
   await shortcut.click();
-  const dialog = page.getByRole('dialog', { name: 'Kiểm duyệt spam', exact: true });
+  const dialog = page.getByRole('dialog', { name: 'Kiểm duyệt tài khoản', exact: true });
   await expect(dialog.getByRole('heading', { name: 'Hồ sơ: ' + name })).toBeVisible();
   await expect(dialog.getByText(text, { exact: true })).toHaveCount(3);
   await expect(dialog.getByLabel('Hình thức xử lý')).toHaveCount(0);
@@ -175,7 +175,7 @@ test('spam popup preserves model routing until a moderator bans the account', as
   await page.screenshot({ path: testInfo.outputPath('spam-decision-mobile.png') });
   expect(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)).toBeFalsy();
   expect(await dialog.evaluate((element) => element.scrollWidth > element.clientWidth)).toBeFalsy();
-  await dialog.getByRole('button', { name: 'Đóng kiểm duyệt spam' }).click();
+  await dialog.getByRole('button', { name: 'Đóng kiểm duyệt tài khoản' }).click();
   await expect(page.getByRole('heading', { name: 'Xem xét bình luận', exact: true })).toBeVisible();
   await loginAs(email, password);
   await expect(page.getByText(/^Tạm ngưng đăng bài và phản hồi đến/)).toBeVisible();
@@ -186,17 +186,19 @@ test('spam popup preserves model routing until a moderator bans the account', as
   expect(rejected.status()).toBe(403);
   await page.getByRole('button', { name: 'Menu', exact: true }).click();
   await page.getByRole('button', { name: 'Hoạt động', exact: true }).click();
-  await page.getByRole('button', { name: 'Khiếu nại quyết định' }).click();
+  await page.getByRole('button', { name: 'Yêu cầu xem xét lại', exact: true }).click();
   await page
-    .getByLabel('Lý do khiếu nại', { exact: true })
+    .getByLabel('Lý do đề nghị xem xét lại', { exact: true })
     .fill('I repeated this by mistake. Please reconsider the duration.');
-  await page.getByRole('button', { name: 'Gửi khiếu nại', exact: true }).click();
-  await expect(page.getByText('Khiếu nại: Đang chờ xử lý', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Gửi yêu cầu', exact: true }).click();
+  await expect(
+    page.getByText('Yêu cầu xem xét lại: Đang chờ xử lý', { exact: true }),
+  ).toBeVisible();
   await page.setViewportSize({ width: 1280, height: 900 });
   await loginAs('moderation-fixture@example.test', 'FixtureModerator42!');
   await page.getByRole('button', { name: 'Kiểm duyệt', exact: true }).click();
-  await page.getByRole('button', { name: /^Cảnh báo spam/ }).click();
-  await page.getByRole('button', { name: 'Khiếu nại tài khoản', exact: true }).click();
+  await page.getByRole('button', { name: /^Tài khoản và spam/ }).click();
+  await page.getByRole('button', { name: 'Yêu cầu xem xét lại', exact: true }).click();
   await page
     .locator('.spam-alert-row')
     .filter({ has: page.getByRole('heading', { name, exact: true }) })
@@ -206,7 +208,7 @@ test('spam popup preserves model routing until a moderator bans the account', as
   await page
     .getByLabel('Giải thích gửi cho người dùng')
     .fill('The repeated submission was accidental. This ban is overturned.');
-  await page.getByRole('button', { name: 'Lưu kết quả khiếu nại' }).click();
+  await page.getByRole('button', { name: 'Lưu kết quả xem xét lại' }).click();
   await expect(page.getByText('Hiện được phép đăng nội dung', { exact: true })).toBeVisible();
   await loginAs(email, password);
   const allowed = await page.request.post('/api/comments', {
@@ -215,6 +217,73 @@ test('spam popup preserves model routing until a moderator bans the account', as
   });
   expect(allowed.status()).toBe(201);
   expect((await allowed.json()).status).toBe('PUBLISHED');
+});
+
+test('manage an active ban from the searchable list and restore posting after lifting it', async ({
+  page,
+}) => {
+  const marker = Date.now();
+  const email = `ban-list-${marker}@example.test`;
+  const name = `Ban List ${marker}`;
+  const password = 'BanListBrowser42!';
+  const registered = await page.request.post('/api/auth/register', {
+    data: { email, name, password },
+  });
+  expect(registered.status()).toBe(201);
+  const user = await registered.json();
+  await page.request.post('/api/auth/logout');
+  expect(
+    (
+      await page.request.post('/api/auth/login', {
+        data: { email: 'moderation-fixture@example.test', password: 'FixtureModerator42!' },
+      })
+    ).status(),
+  ).toBe(200);
+  const profile = await (await page.request.get('/api/moderation/users/' + user.id)).json();
+  const ban = await page.request.post('/api/moderation/users/' + user.id + '/actions', {
+    data: {
+      action: 'BAN',
+      hours: 1,
+      reason: 'Confirmed synthetic behavior for the ban-management test.',
+      expected_version: profile.restriction.version,
+    },
+  });
+  expect(ban.status()).toBe(201);
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Kiểm duyệt', exact: true }).click();
+  await page.getByRole('button', { name: /^Tài khoản và spam/ }).click();
+  await page.getByRole('button', { name: 'Đang bị cấm', exact: true }).click();
+  const list = page.getByRole('region', { name: 'Danh sách tài khoản đang bị cấm' });
+  await list.getByLabel('Tìm tài khoản bị cấm').fill(name);
+  await list.getByRole('button', { name: 'Tìm', exact: true }).click();
+  await expect(list.getByText('1 tài khoản', { exact: true })).toBeVisible();
+  await expect(list.getByRole('heading', { name, exact: true })).toBeVisible();
+  await expect(list.getByText(/^Còn /)).toBeVisible();
+  await list.getByRole('button', { name: 'Gỡ cấm', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Kiểm duyệt tài khoản', exact: true });
+  await expect(dialog.getByLabel('Hình thức xử lý')).toHaveValue('LIFT');
+  await dialog
+    .getByLabel('Mẫu lý do', { exact: true })
+    .selectOption('restriction_no_longer_needed');
+  await dialog.getByRole('checkbox').check();
+  await dialog.getByRole('button', { name: 'Lưu quyết định tài khoản', exact: true }).click();
+  await expect(dialog.getByText('Hiện được phép đăng nội dung', { exact: true })).toBeVisible();
+  await dialog.getByRole('button', { name: 'Đóng kiểm duyệt tài khoản' }).click();
+  await expect(list.getByRole('heading', { name, exact: true })).toHaveCount(0);
+  const current = await (await page.request.get('/api/moderation/users/' + user.id)).json();
+  expect(current.restriction.banned).toBe(false);
+  expect(current.actions[0].action).toBe('LIFT');
+  expect(current.actions[1].ended_at).toBeGreaterThan(0);
+  await page.request.post('/api/auth/logout');
+  expect((await page.request.post('/api/auth/login', { data: { email, password } })).status()).toBe(
+    200,
+  );
+  const sent = await page.request.post('/api/comments', {
+    headers: { 'Idempotency-Key': `after-list-lift-${marker}` },
+    data: { text: 'Thank you for reviewing the situation thoughtfully.' },
+  });
+  expect(sent.status()).toBe(201);
+  expect((await sent.json()).status).toBe('PUBLISHED');
 });
 
 test.skip(

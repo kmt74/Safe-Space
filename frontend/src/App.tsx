@@ -817,8 +817,8 @@ export default function App() {
           {canReview && (spamPending > 0 || accountAppealsPending > 0) && tab !== 'review' && (
             <div className="spam-mod-notice" role="status">
               <span>
-                {spamPending} cảnh báo nghi ngờ spam · {accountAppealsPending} khiếu nại tài khoản
-                đang chờ.
+                {spamPending} cảnh báo nghi ngờ spam · {accountAppealsPending} yêu cầu xem xét lại
+                xử lý tài khoản đang chờ.
               </span>
               <button
                 className="threads-subtle-link"
@@ -1233,7 +1233,7 @@ export default function App() {
                       setSelected(null);
                     }}
                   >
-                    Cảnh báo spam{' '}
+                    Tài khoản và spam{' '}
                     {spamPending + accountAppealsPending > 0
                       ? `(${spamPending + accountAppealsPending})`
                       : ''}
@@ -1250,14 +1250,14 @@ export default function App() {
                       {selected
                         ? 'Xem xét bình luận'
                         : reviewPane === 'spam'
-                          ? 'Cảnh báo spam và lịch sử tài khoản'
+                          ? 'Quản lý tài khoản và spam'
                           : 'Hàng đợi kiểm duyệt'}
                     </h1>
                     <p className="threads-hero-subheading">
                       {selected
                         ? 'Đọc nguồn, kiểm tra bằng chứng và đưa ra quyết định của bạn.'
                         : reviewPane === 'spam'
-                          ? 'Xem bằng chứng và lịch sử trước khi cảnh cáo hoặc cấm tài khoản.'
+                          ? 'Xem bằng chứng, quản lý lệnh cấm còn hiệu lực và xử lý yêu cầu xem xét lại xử lý tài khoản.'
                           : queueSort === 'newest'
                             ? 'Hiển thị các ca được tạo gần đây nhất trước.'
                             : queueSort === 'oldest'

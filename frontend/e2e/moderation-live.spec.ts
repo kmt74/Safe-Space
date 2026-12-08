@@ -98,7 +98,7 @@ test('live moderator hides and bans from a published thread without an ML alert'
     await rootCard.getByRole('button', { name: 'Cấm tài khoản', exact: true }).click();
     const account = admin.getByRole('dialog', { name: 'Kiểm duyệt tài khoản', exact: true });
     await expect(account.getByLabel('Hình thức xử lý')).toHaveValue('BAN');
-    await account.getByLabel('Mẫu lý do', { exact: true }).selectOption('harassment');
+    await account.getByLabel('Mẫu lý do', { exact: true }).selectOption('violation:P01');
     await account
       .getByLabel('Lý do gửi cho người dùng')
       .fill('Synthetic restriction for direct moderator smoke. ' + marker);
