@@ -24,7 +24,7 @@ def test_every_api_success_has_a_json_schema(client):
                     method,
                     path,
                 )
-    assert operations == 51
+    assert operations == 52
 
 
 @pytest.mark.parametrize(
@@ -91,5 +91,5 @@ def test_personal_feed_keeps_private_fields_absent_from_someone_elses_repost(cli
 
     assert response.status_code == 200
     items = {item["id"]: item for item in response.json()}
-    assert {"prediction", "case_id", "decisions"} <= items[own["id"]].keys()
-    assert not {"prediction", "case_id", "decisions"} & items[repost["id"]].keys()
+    assert {"prediction", "reanalysis", "case_id", "decisions"} <= items[own["id"]].keys()
+    assert not {"prediction", "reanalysis", "case_id", "decisions"} & items[repost["id"]].keys()

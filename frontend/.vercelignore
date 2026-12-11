@@ -5,6 +5,7 @@ test-results/
 playwright-report/
 .env*
 *.tsbuildinfo
+*.log
 Dockerfile
 nginx*.conf
 playwright.config.ts

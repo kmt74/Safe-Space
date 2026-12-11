@@ -61,6 +61,100 @@ def test_worker_can_select_allowed_tables_and_update_jobs():
     execute_as(WORKER_URL, "SELECT 1 FROM review_cases WHERE false")
     execute_as(WORKER_URL, "SELECT 1 FROM brief_jobs WHERE false")
     execute_as(WORKER_URL, "UPDATE brief_jobs SET status = status WHERE false")
+    execute_as(
+        WORKER_URL,
+        "UPDATE brief_jobs SET status='READY', result='{}'::json, error=NULL, "
+        "updated=0, duration_ms=1, model=model, provider=provider, snapshot=snapshot WHERE false",
+    )
+
+
+def test_worker_persists_ready_brief_and_generation_audit_with_actual_role(monkeypatch):
+    from sqlalchemy import create_engine, delete, select
+    from sqlalchemy.orm import Session, sessionmaker
+
+    from backend import jobs
+    from backend.brief_config import PROMPT_VERSION
+    from backend.models import BriefJob, Comment, Policy, ReviewCase, User
+    from backend.schemas import LABELS
+
+    owner_engine = create_engine(OWNER_URL)
+    worker_engine = create_engine(WORKER_URL)
+    monkeypatch.setattr(jobs, "WorkerSession", sessionmaker(worker_engine, expire_on_commit=False))
+    user_id = comment_id = case_id = job_id = None
+    try:
+        with Session(owner_engine) as db:
+            policy = db.scalar(select(Policy))
+            user = User(
+                name="Brief role test",
+                email=f"brief-{uuid.uuid4().hex}@example.test",
+                role="author",
+                password_hash="unused",
+            )
+            db.add(user)
+            db.flush()
+            user_id = user.id
+            comment = Comment(
+                author_id=user.id,
+                text="You are an idiot.",
+                status="HELD",
+                idempotency_key=uuid.uuid4().hex,
+            )
+            db.add(comment)
+            db.flush()
+            comment_id = comment.id
+            case = ReviewCase(
+                comment_id=comment.id,
+                reason="Synthetic privilege regression",
+                policy_version=policy.id,
+            )
+            db.add(case)
+            db.flush()
+            case_id = case.id
+            snapshot = {
+                "text": comment.text,
+                "scores": dict.fromkeys(LABELS, 0.9),
+                "policy": {"version": policy.id, "clauses": policy.clauses},
+                "metadata": {
+                    "content_version": 1,
+                    "generation": {
+                        "provider": "demo",
+                        "model": "demo-template-v1",
+                        "prompt_version": PROMPT_VERSION,
+                    },
+                },
+            }
+            job = BriefJob(
+                case_id=case.id,
+                context_version=case.context_version,
+                snapshot=snapshot,
+                provider="demo",
+                model="demo-template-v1",
+            )
+            db.add(job)
+            db.flush()
+            job_id = job.id
+            db.commit()
+        # The local demo generator exercises persistence without sending data to a provider.
+        jobs.process_job(job_id)
+        with Session(owner_engine) as db:
+            job = db.get(BriefJob, job_id)
+            assert job.status == "READY" and job.result and job.error is None
+            assert job.snapshot["metadata"]["generation"]["provider"] == "demo"
+            assert job.provider == "demo" and job.attempts == 1
+            assert db.get(Comment, comment_id).status == "HELD"
+    finally:
+        with Session(owner_engine) as db:
+            if job_id:
+                db.execute(delete(BriefJob).where(BriefJob.id == job_id))
+            if case_id:
+                db.execute(delete(ReviewCase).where(ReviewCase.id == case_id))
+            if comment_id:
+                db.execute(delete(Comment).where(Comment.id == comment_id))
+            if user_id:
+                db.execute(delete(User).where(User.id == user_id))
+            db.commit()
+        worker_engine.dispose()
+        owner_engine.dispose()
 
 
 def test_api_can_update_comment_status_but_not_content():
@@ -81,6 +175,41 @@ def test_api_can_recover_expired_worker_leases():
     )
     with pytest.raises(psycopg.errors.InsufficientPrivilege):
         execute_as(API_URL, "UPDATE brief_jobs SET result = '{}'::json WHERE false")
+
+
+def test_api_can_manage_reanalysis_without_rewriting_identity_or_deleting_history():
+    execute_as(API_URL, "INSERT INTO reanalysis_jobs (id) SELECT '' WHERE false")
+    execute_as(API_URL, "SELECT * FROM reanalysis_jobs WHERE false")
+    execute_as(
+        API_URL,
+        "UPDATE reanalysis_jobs SET status=status, attempts=attempts, "
+        "next_attempt=next_attempt, lease=NULL, result=result, error=NULL, "
+        "updated=updated WHERE false",
+    )
+    for sql in (
+        "DELETE FROM reanalysis_jobs WHERE false",
+        "UPDATE reanalysis_jobs SET comment_id=comment_id WHERE false",
+        "UPDATE reanalysis_jobs SET content_version=content_version WHERE false",
+    ):
+        with pytest.raises(psycopg.errors.InsufficientPrivilege):
+            execute_as(API_URL, sql)
+    with pytest.raises(psycopg.errors.InsufficientPrivilege):
+        execute_as(WORKER_URL, "SELECT * FROM reanalysis_jobs WHERE false")
+
+
+def test_api_and_worker_can_persist_operational_alerts():
+    for role in (API_URL, WORKER_URL):
+        execute_as(role, "SELECT * FROM admin_alerts WHERE false")
+        execute_as(role, "INSERT INTO admin_alerts (id) SELECT '' WHERE false")
+        execute_as(
+            role,
+            "UPDATE admin_alerts SET severity=severity, details=details, "
+            "count=count, last_seen=last_seen, acknowledged_at=NULL, "
+            "acknowledged_by=NULL WHERE false",
+        )
+    execute_as(API_URL, "UPDATE admin_alerts SET resolved_at=NULL WHERE false")
+    with pytest.raises(psycopg.errors.InsufficientPrivilege):
+        execute_as(WORKER_URL, "UPDATE admin_alerts SET resolved_at=NULL WHERE false")
 
 
 def test_api_cannot_modify_decisions_or_run_ddl():

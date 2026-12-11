@@ -82,6 +82,10 @@ def tick():
         with Session() as db:
             db.execute(update(Outbox).where(Outbox.job_id == job_id).values(last_sent=time.time()))
             db.commit()
+    # Recovery checks use a small batch after new content and brief dispatch.
+    from .reanalysis import tick as reanalysis_tick
+
+    reanalysis_tick()
 
 
 if __name__ == "__main__":

@@ -27,6 +27,7 @@ from .models import (
     Outbox,
     Policy,
     Prediction,
+    ReanalysisJob,
     Report,
     ReviewCase,
     SpamAlert,
@@ -350,6 +351,9 @@ def _analyze(comment_id, cache_scope):
             )
         else:
             c.status = "PUBLISHED"
+        if c.status == "PUBLISHED" and fallback_reason is not None:
+            # Durable recovery work is committed atomically with the fallback verdict.
+            db.add(ReanalysisJob(comment_id=c.id, content_version=version))
         db.add(
             Prediction(
                 comment_id=c.id,
@@ -401,6 +405,36 @@ def _analyze(comment_id, cache_scope):
         )
 
 
+def review_prediction(db, c):
+    """Use primary recovery evidence for review, retaining the original prediction."""
+    job = db.scalar(
+        select(ReanalysisJob).where(
+            ReanalysisJob.comment_id == c.id,
+            ReanalysisJob.content_version == c.content_version,
+            ReanalysisJob.status == "DONE",
+        )
+    )
+    if job and job.result and job.result.get("applied"):
+        return {**job.result, "reanalysis_job_id": job.id}
+    prediction = db.scalar(select(Prediction).where(Prediction.comment_id == c.id))
+    if not prediction:
+        return None
+    return {
+        key: getattr(prediction, key)
+        for key in (
+            "scores",
+            "model_version",
+            "threshold_version",
+            "policy_version",
+            "content_version",
+            "duration_ms",
+            "error",
+            "mode",
+            "thresholds",
+        )
+    }
+
+
 def make_job(db, case, retry=False):
     existing = db.scalar(
         select(BriefJob).where(
@@ -429,16 +463,17 @@ def make_job(db, case, retry=False):
     p = db.get(Policy, case.policy_version) if case.policy_version else None
     if not p:
         raise HTTPException(503, "Policy không có sẵn. Vẫn có thể review thủ công.")
-    prediction = db.scalar(select(Prediction).where(Prediction.comment_id == c.id))
+    prediction = review_prediction(db, c)
     config = generation_config()
     snapshot = {
         "text": c.text,
-        "scores": prediction.scores if prediction else None,
+        "scores": prediction.get("scores") if prediction else None,
         "policy": {"version": p.id, "clauses": p.clauses},
         "metadata": {
             "content_version": c.content_version,
-            "model_version": prediction.model_version if prediction else None,
-            "threshold_version": prediction.threshold_version if prediction else None,
+            "model_version": prediction.get("model_version") if prediction else None,
+            "threshold_version": prediction.get("threshold_version") if prediction else None,
+            "reanalysis_job_id": prediction.get("reanalysis_job_id") if prediction else None,
             "case_reason": case.reason,
             "generation": config,
         },
@@ -575,10 +610,17 @@ def comments_view(db, comments, full=False, user_id=None, case_lookup=None):
     author_ids = list(set(c.author_id for c in comments))
     authors = {u.id: u.name for u in db.scalars(select(User).where(User.id.in_(author_ids))).all()}
     predictions = {}
+    reanalyses = {}
     routed_audits = {}
     cases_by_comment = case_lookup or {}
     decisions_by_case = defaultdict(list)
     if full:
+        reanalyses = {
+            (job.comment_id, job.content_version): job
+            for job in db.scalars(
+                select(ReanalysisJob).where(ReanalysisJob.comment_id.in_(comment_ids))
+            )
+        }
         predictions = {
             prediction.comment_id: prediction
             for prediction in db.scalars(
@@ -639,6 +681,15 @@ def comments_view(db, comments, full=False, user_id=None, case_lookup=None):
             "reposts_count": repost_counts.get(c.id, 0),
         }
         if full:
+            job = reanalyses.get((c.id, c.content_version))
+            res["reanalysis"] = (
+                {
+                    key: getattr(job, key)
+                    for key in ("id", "status", "attempts", "next_attempt", "error", "result")
+                }
+                if job
+                else None
+            )
             pred = predictions.get(c.id)
             if not pred:
                 res["prediction"] = None

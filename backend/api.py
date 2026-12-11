@@ -35,6 +35,7 @@ from .models import (
     Notification,
     Policy,
     Prediction,
+    ReanalysisJob,
     Report,
     ReviewCase,
     User,
@@ -80,6 +81,7 @@ from .services import (
     public_comment,
     public_comments,
     release_config,
+    review_prediction,
 )
 from .social import router as social_router
 from .telemetry import emit, request_context, span
@@ -513,6 +515,42 @@ def report(comment_id: str, data: Reason, u=Depends(current_user), db=Depends(ge
     return {"ok": True}
 
 
+@app.post("/api/comments/{comment_id}/reanalysis/retry", response_model=OkResponse)
+def retry_reanalysis(comment_id: str, u=Depends(moderator), db=Depends(get_db)):
+    c = db.get(Comment, comment_id)
+    if not c or c.status == "DELETED":
+        raise HTTPException(404, "Không tìm thấy nội dung.")
+    changed = db.execute(
+        update(ReanalysisJob)
+        .where(
+            ReanalysisJob.comment_id == c.id,
+            ReanalysisJob.content_version == c.content_version,
+            ReanalysisJob.status == "FAILED",
+        )
+        .values(
+            status="RETRY", attempts=0, next_attempt=0, error=None, lease=None, updated=time.time()
+        )
+    ).rowcount
+    if not changed:
+        raise HTTPException(409, "Chỉ thử lại tác vụ chấm ML đã thất bại.")
+    job_id = db.scalar(
+        select(ReanalysisJob.id).where(
+            ReanalysisJob.comment_id == c.id, ReanalysisJob.content_version == c.content_version
+        )
+    )
+    db.execute(
+        update(AdminAlert)
+        .where(
+            AdminAlert.key == "ML_REANALYSIS_FAILED:" + job_id,
+            AdminAlert.resolved_at.is_(None),
+        )
+        .values(resolved_at=time.time())
+    )
+    audit(db, u.id, "REANALYSIS_MANUAL_RETRY", c.id)
+    db.commit()
+    return {"ok": True}
+
+
 @app.post("/api/comments/{comment_id}/appeal", response_model=OkResponse)
 def appeal(comment_id: str, data: Reason, u=Depends(current_user), db=Depends(get_db)):
     c = db.get(Comment, comment_id)
@@ -720,14 +758,15 @@ def decide(case_id: str, data: Decide, u=Depends(moderator), db=Depends(get_db))
     if data.action not in allowed:
         raise HTTPException(422, "Hành động không phù hợp với loại case.")
     c = db.get(Comment, case.comment_id)
-    pred = db.scalar(select(Prediction).where(Prediction.comment_id == c.id))
+    pred = review_prediction(db, c)
     versions = {
         "content_version": c.content_version,
         "case_version": case.version,
         "context_version": case.context_version,
         "policy_version": case.policy_version,
-        "model_version": pred.model_version if pred else None,
-        "threshold_version": pred.threshold_version if pred else None,
+        "model_version": pred.get("model_version") if pred else None,
+        "threshold_version": pred.get("threshold_version") if pred else None,
+        "reanalysis_job_id": pred.get("reanalysis_job_id") if pred else None,
     }
     db.add(
         Decision(
@@ -1050,6 +1089,11 @@ def operations(u=Depends(admin), db=Depends(get_db)):
         ),
         "ml_fallback": fallback_status(),
         "ml_circuit": primary_circuit.snapshot(),
+        "reanalysis_jobs": dict(
+            db.execute(
+                select(ReanalysisJob.status, func.count()).group_by(ReanalysisJob.status)
+            ).all()
+        ),
         "expired_worker_leases": db.scalar(
             select(func.count())
             .select_from(BriefJob)
