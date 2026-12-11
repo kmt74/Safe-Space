@@ -27,6 +27,10 @@ class Settings(BaseSettings):
     ml_analysis_max_retries: int = Field(3, ge=0, le=5)
     ml_analysis_retry_seconds: float = Field(30, ge=1, le=600)
     ml_rules_shadow_enabled: bool = True
+    ml_reanalysis_enabled: bool = True
+    ml_reanalysis_batch_size: int = Field(2, ge=1, le=20)
+    ml_reanalysis_max_attempts: int = Field(8, ge=1, le=20)
+    ml_reanalysis_retry_seconds: float = Field(30, ge=1, le=3600)
     llm_provider: str = "demo"
     llm_model: str = ""
     openrouter_api_key: str = ""

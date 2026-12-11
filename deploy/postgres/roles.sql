@@ -24,6 +24,9 @@ GRANT UPDATE (name) ON policies TO ss_api;
 GRANT SELECT, INSERT ON comments TO ss_api;
 GRANT UPDATE (status, deleted_at, analysis_attempts, analysis_next_attempt) ON comments TO ss_api;
 GRANT SELECT, INSERT ON predictions TO ss_api;
+GRANT SELECT, INSERT ON reanalysis_jobs TO ss_api;
+GRANT UPDATE (status, attempts, next_attempt, lease, result, error, updated)
+    ON reanalysis_jobs TO ss_api;
 GRANT SELECT, INSERT ON review_cases TO ss_api;
 GRANT UPDATE (status, kind, reason, priority, version, context_version, policy_version, assigned_to)
     ON review_cases TO ss_api;
@@ -39,7 +42,11 @@ GRANT SELECT, INSERT ON audit TO ss_api;
 GRANT SELECT, INSERT ON notifications TO ss_api;
 GRANT UPDATE (read) ON notifications TO ss_api;
 GRANT SELECT, INSERT, DELETE ON comment_likes, comment_saves, comment_reposts TO ss_api;
+GRANT SELECT, INSERT ON admin_alerts TO ss_api, ss_worker;
+GRANT UPDATE (severity, details, count, last_seen, acknowledged_at, acknowledged_by)
+    ON admin_alerts TO ss_api, ss_worker;
+GRANT UPDATE (resolved_at) ON admin_alerts TO ss_api;
 
 GRANT SELECT ON review_cases, brief_jobs TO ss_worker;
-GRANT UPDATE (status, attempts, lease, updated, result, error, model, duration_ms)
+GRANT UPDATE (status, attempts, lease, updated, result, error, model, duration_ms, provider, snapshot)
     ON brief_jobs TO ss_worker;

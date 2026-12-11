@@ -10,6 +10,7 @@ from .models import AdminAlert, uid
 
 log = logging.getLogger("admin.alerts")
 ALLOWED_DETAILS = {
+    "comment_id",
     "job_id",
     "case_id",
     "provider",

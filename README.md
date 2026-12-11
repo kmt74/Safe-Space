@@ -34,6 +34,10 @@ flowchart LR
 
 ML dùng baseline TF-IDF + Logistic Regression hoặc bundle Transformers như MiniLM. LLM có thể dùng model dự phòng cùng provider hoặc provider khác. Nếu AI không khả dụng, moderator vẫn xử lý thủ công; nội dung chờ phân tích không tự xuất bản do lỗi dịch vụ.
 
+Khi bật dự phòng cho chế độ transformer, bình luận được TF-IDF cho đăng sẽ có tác vụ chấm lại bằng ML chính. Dispatcher xử lý tối đa `ML_REANALYSIS_BATCH_SIZE` tác vụ mỗi lượt (mặc định 2), sau công việc mới. Bình luận vẫn hiển thị khi chờ; nếu ML chính phát hiện vượt ngưỡng thì chuyển `HELD` để moderator duyệt. Quyết định đã có của moderator không bị tự đảo. Kết quả ban đầu và kết quả chấm lại được lưu riêng, hiển thị trong hồ sơ kiểm duyệt và dùng đúng phiên bản khi tạo brief/quyết định.
+
+Chạy `python -m alembic -c config/alembic.ini upgrade head` trước khi khởi động phiên bản này; migration `013` cũng tạo tác vụ cho bình luận cũ còn hiển thị có audit xác nhận đã dùng dự phòng. Cần chạy `python -m backend.dispatcher` để xử lý hàng đợi. Có thể tạm dừng xử lý bằng `ML_REANALYSIS_ENABLED=false` mà vẫn giữ tác vụ đã ghi. Chấm lại dùng phiên bản transformer đang được cấu hình, kiểm tra release/ngưỡng và không gọi lại TF-IDF. Lỗi ML được thử lại tối đa 8 lần, chờ tăng dần từ 30 giây đến tối đa 1 giờ; thời gian chờ circuit/công suất không tính vào số lần lỗi. Hết lượt sẽ có cảnh báo admin; moderator có thể thử lại qua `POST /api/comments/{id}/reanalysis/retry`. `/api/ops` trả thống kê `reanalysis_jobs` theo trạng thái.
+
 ## Chạy local
 
 Yêu cầu **Python 3.12** và **Node.js 22**. Chạy PowerShell từ thư mục gốc repository:

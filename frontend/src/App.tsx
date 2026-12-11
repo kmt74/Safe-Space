@@ -653,6 +653,11 @@ export default function App() {
       }
     : null;
 
+  const reanalysis = selected?.comment?.reanalysis;
+  const selectedPrediction = reanalysis?.result?.applied
+    ? reanalysis.result
+    : selected?.comment?.prediction;
+
   if (!ready) {
     return (
       <div className="threads-splash">
@@ -1497,10 +1502,10 @@ export default function App() {
 
                       <div className="threads-card-panel">
                         <h3>Điểm phân loại ML</h3>
-                        {selected.comment.prediction?.scores ? (
+                        {selectedPrediction?.scores ? (
                           labels.map((l) => {
-                            const s = selected.comment.prediction.scores[l];
-                            const t = selected.comment.prediction.thresholds[l];
+                            const s = selectedPrediction.scores[l];
+                            const t = selectedPrediction.thresholds[l];
                             return (
                               <div className="threads-score-row" key={l}>
                                 <div className="threads-score-info">
@@ -1526,10 +1531,67 @@ export default function App() {
                         )}
                         <p className="threads-small-muted">
                           Vạch đứng: ngưỡng định tuyến ·{' '}
-                          {selected.comment.prediction?.model_version || 'Không có model'}
+                          {selectedPrediction?.model_version || 'Không có model'}
                           <br />
                           Không có nhãn độc hại không bảo đảm nội dung an toàn.
                         </p>
+                        {reanalysis && (
+                          <div className="threads-decision-note">
+                            <strong>
+                              Chấm lại bằng ML chính:{' '}
+                              {(
+                                {
+                                  QUEUED: 'Đang chờ',
+                                  RUNNING: 'Đang chấm',
+                                  RETRY: 'Chờ thử lại',
+                                  DONE: 'Hoàn tất',
+                                  FAILED: 'Chưa hoàn tất',
+                                  SKIPPED: 'Đã bỏ qua',
+                                } as Record<string, string>
+                              )[reanalysis.status] || reanalysis.status}
+                            </strong>
+                            {reanalysis.result && !reanalysis.result.applied && (
+                              <p>Kết quả tham khảo; trạng thái kiểm duyệt được giữ nguyên.</p>
+                            )}
+                            {[
+                              ['Điểm ban đầu', selected.comment.prediction],
+                              ['Điểm ML chính', reanalysis.result],
+                            ].map(
+                              ([title, prediction]) =>
+                                prediction?.scores && (
+                                  <details key={title}>
+                                    <summary>
+                                      {title} · {prediction.model_version}
+                                    </summary>
+                                    {labels.map((label) => (
+                                      <div key={label}>
+                                        {label}: {(prediction.scores[label] * 100).toFixed(1)}%
+                                        {' / ngưỡng '}
+                                        {(prediction.thresholds[label] * 100).toFixed(1)}%
+                                      </div>
+                                    ))}
+                                  </details>
+                                ),
+                            )}
+                            {reanalysis.status === 'FAILED' && (
+                              <button
+                                className="threads-subtle-link"
+                                disabled={busy}
+                                onClick={() =>
+                                  action(async () => {
+                                    await api(
+                                      '/comments/' + selected.comment.id + '/reanalysis/retry',
+                                      'POST',
+                                    );
+                                    setSelected(await api('/cases/' + selected.id));
+                                  })
+                                }
+                              >
+                                Thử chấm lại ML
+                              </button>
+                            )}
+                          </div>
+                        )}
                       </div>
 
                       <div className="threads-card-panel">
@@ -1966,6 +2028,24 @@ export default function App() {
                         <p>{a.message}</p>
                         {a.hint && <small>{a.hint}</small>}
                         <small>{date(a.last_seen)}</small>
+                        {String(a.key).startsWith('ML_REANALYSIS_FAILED:') &&
+                          a.details?.comment_id && (
+                            <button
+                              className="threads-secondary-pill"
+                              disabled={busy}
+                              onClick={() =>
+                                void action(async () => {
+                                  await api(
+                                    '/comments/' + a.details.comment_id + '/reanalysis/retry',
+                                    'POST',
+                                  );
+                                  setAdminAlerts((rows) => rows.filter((row) => row.id !== a.id));
+                                })
+                              }
+                            >
+                              Thử chấm lại ML
+                            </button>
+                          )}
                         {!a.acknowledged_at && (
                           <button
                             className="threads-secondary-pill"

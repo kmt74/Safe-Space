@@ -6,6 +6,7 @@ from sqlalchemy import (
     Boolean,
     Float,
     ForeignKey,
+    Index,
     Integer,
     String,
     Text,
@@ -109,6 +110,25 @@ class Prediction(Base):
     duration_ms: Mapped[float] = mapped_column(Float)
     error: Mapped[str | None] = mapped_column(Text, nullable=True)
     mode: Mapped[str] = mapped_column(String(40))
+
+
+class ReanalysisJob(Base):
+    __tablename__ = "reanalysis_jobs"
+    __table_args__ = (
+        UniqueConstraint("comment_id", "content_version"),
+        Index("ix_reanalysis_due", "status", "next_attempt", "created"),
+    )
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    comment_id: Mapped[str] = mapped_column(ForeignKey("comments.id"))
+    content_version: Mapped[int] = mapped_column(Integer)
+    status: Mapped[str] = mapped_column(String(20), default="QUEUED")
+    attempts: Mapped[int] = mapped_column(Integer, default=0)
+    next_attempt: Mapped[float] = mapped_column(Float, default=0)
+    lease: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    result: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    error: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    created: Mapped[float] = mapped_column(Float, default=time.time)
+    updated: Mapped[float] = mapped_column(Float, default=time.time)
 
 
 class ReviewCase(Base):

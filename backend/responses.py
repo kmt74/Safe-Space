@@ -58,8 +58,24 @@ class DecisionResponse(ApiResponse):
     versions: dict
 
 
+class ReanalysisResult(PredictionResponse):
+    release_id: str
+    content_version: int
+    applied: bool
+
+
+class ReanalysisResponse(ApiResponse):
+    id: str
+    status: str
+    attempts: int
+    next_attempt: float
+    error: str | None
+    result: ReanalysisResult | None
+
+
 class CommentDetail(CommentResponse):
     prediction: PredictionResponse | None
+    reanalysis: ReanalysisResponse | None = None
     case_id: str | None
     decisions: list[DecisionResponse]
 
@@ -216,6 +232,7 @@ class ConversationResponse(ApiResponse):
 class PersonalFeedItem(FeedItem):
     # These fields are present for the viewer's own posts and absent for other users' reposts.
     prediction: PredictionResponse | None = None
+    reanalysis: ReanalysisResponse | None = None
     case_id: str | None = None
     decisions: list[DecisionResponse] | None = None
 
@@ -289,6 +306,7 @@ class OperationsResponse(ApiResponse):
     oldest_active_job_seconds: float | None
     pending_analysis: int
     deferred_analysis: int
+    reanalysis_jobs: dict[str, int]
     ml_fallback: MlFallbackResponse
     ml_circuit: MlCircuitResponse
     expired_worker_leases: int
