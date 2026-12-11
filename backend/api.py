@@ -766,8 +766,9 @@ def decide(case_id: str, data: Decide, u=Depends(moderator), db=Depends(get_db))
         "policy_version": case.policy_version,
         "model_version": pred.get("model_version") if pred else None,
         "threshold_version": pred.get("threshold_version") if pred else None,
-        "reanalysis_job_id": pred.get("reanalysis_job_id") if pred else None,
     }
+    if pred and pred.get("reanalysis_job_id"):
+        versions["reanalysis_job_id"] = pred["reanalysis_job_id"]
     db.add(
         Decision(
             case_id=case.id,
